@@ -80,7 +80,7 @@ script through `uv`, which must be available to the agent client, as for the res
 |---|---|---|
 | `gate_learnings_drain` | Removing entries from the learnings store, the legacy buffer `.ai/learnings.md` or a top-level `*.md` file of `.ai/learnings/` other than its `README.md` (an Edit, MultiEdit or Write that drops entries, or a shell call shaped like a rewrite or a removal of the file), or rewriting a store file it cannot read, while no approved consolidation plan is recorded for the day. Adding entries is never blocked. | Registered whenever Core is enabled; there is no switch. |
 | `gate_shell_prefix` | Shell calls (the Bash and PowerShell tools) that move the persistent working directory, start with a variable assignment, or shadow `cd`; by option, also three reads whose wrong answer looks right. | Off by default: it does nothing until a project switches it on, except one message per session if its script is missing. |
-| `nudge_learnings_drain` | Nothing: when a session opens it prints a line if the learnings store is due for a drain, a line if the newest retrospective is overdue, and one to the person if the installed kit has an update waiting or was not checked for updates lately. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
+| `nudge_learnings_drain` | Nothing: when a session opens it prints a line if the learnings store is due for a drain, a line if the newest retrospective is overdue, and one to the person if the installed kit has an update waiting or was not checked for updates lately. | Off by default: it prints nothing until a project or a setting switches it on, except one message per session if its script is missing or a line of the settings does not count. |
 | `remind_memory_lessons` | Nothing: after a Write, Edit or MultiEdit of a memory note it adds one line to the session's context, which asks for a lesson in the note to be recorded in the shared intake as well. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
 | `remind_readme_reads` | Nothing: in Claude Code, with each prompt it adds one line to the session's context, which says to read a folder's README before editing under that folder, when git tracks a README below the project root. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
 | `reorient_after_compact` | Nothing: in Claude Code, after a compaction it adds a card of at most 2,000 characters to the session's context: the hand-off note the session wrote, else the newest that lists it, with its status and next step, or the open review starts of the last 14 days when no note lists it. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
@@ -266,7 +266,9 @@ run that comes too soon after the newest report, and no skill says that a retros
 
 It is off by default. Except for the missing-script message (see [Registration](#registration)),
 it prints nothing until the project holds `.ai/drain-nudge-hook.json` with
-`{"enabled": true}`; the file is read at every session start, so a change takes effect at the next
+`{"enabled": true}`, or until [a setting](#settings) switches one of the first two arms on. The update arm speaks
+when at least one of the two is on. A line of the settings that does not count gives one message to the person, with
+the hook off too: `lemmi-ai-kit: a setting does not count: ` and the first such line. The files are read at every session start, so a change takes effect at the next
 session start and needs no change to the plugin. A file the hook cannot use (not UTF-8 JSON, not an
 object, an unknown key, a value that is not a boolean) never blocks and never passes in silence: one
 warning message says what is wrong with the file, and nothing else is checked.
@@ -283,8 +285,8 @@ With no drain recorded the age rule stays quiet, and a store over the entry coun
 `no drain recorded` in place of the age. A part of the store it cannot read (a file it cannot open,
 a file where the folder `.ai/learnings/` should be, a folder it cannot list) is never counted as
 empty or skipped: the drain arm prints `intake not counted: <path> cannot be read` for the first
-such part in that order, and no count. It reads no stash, branch or backup copy of the store, and a
-project cannot change these numbers.
+such part in that order, and no count. It reads no stash, branch or backup copy of the store. The setting
+`remind-lessons` puts one number in place of both.
 
 The retrospective arm reads the file names in `.ai/retrospectives/`, where `session-retrospective`
 writes `{date}-retrospective.md`. Only a name of that form, `YYYY-MM-DD-retrospective.md` with a
@@ -292,7 +294,7 @@ real day, dates a report, and the newest date wins; the modification time is nev
 copy or a checkout gives every file one. Any other name is ignored, a dated one too (a kit report a
 consumer project sent, or the skill's own `{date}-kit-report.md`), and a date in the future counts
 as today. The arm
-speaks when the newest report is 14 days old or more, the default window of `session-retrospective`,
+speaks when the newest report is 14 days old or more (or as old as the setting `remind-retrospective` says), the default window of `session-retrospective`,
 and a test fails when the hook or this section disagrees with it. A folder that is missing, empty or
 without such a name counts as no report. A folder it cannot list (the path is a file, for
 example) silences this arm alone: the drain line is still printed and the exit code is still 0.

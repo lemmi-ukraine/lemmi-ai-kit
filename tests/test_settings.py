@@ -13,6 +13,7 @@ review of this file ("Adding a setting" in CONTRIBUTING.md).
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -31,6 +32,7 @@ from lemmi_ai_kit.cli import main
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 REVIEW_WEIGHT = "plugins/core/skills/post-task-review/scripts/review_weight.py"
+HOOK = "plugins/core/hooks/nudge_learnings_drain.py"
 CLOSE_STATE = REPO_ROOT / "plugins/core/skills/post-task-review/scripts/close_state.py"
 PAGE = REPO_ROOT / "plugins/core/skills/kit-setup/references/settings.md"
 BEGIN = "# --- kit settings: begin"
@@ -40,11 +42,19 @@ REPORT = f".ai/tmp/readers/{SLUG}.md"
 OWED = "Owed: the full closing review"
 
 # Every setting the reader knows, in the order of the block.
-NAMES = ["small-tasks", "risk-paths", "locked"]
+NAMES = [
+    "small-tasks",
+    "risk-paths",
+    "locked",
+    "remind-lessons",
+    "remind-retrospective",
+    "close-steps",
+]
 # Every file that holds the block, from the top of the repository. Never a `gate_*` hook.
 COPIES = [
     "plugins/core/src/lemmi_ai_kit/settings.py",
     "plugins/core/skills/post-task-review/scripts/review_weight.py",
+    "plugins/core/hooks/nudge_learnings_drain.py",
 ]
 
 
@@ -110,11 +120,43 @@ def _locked(project: Path, home: Path, value: str) -> tuple[Any, ...]:
     return _close_reason(project, text, ["a.py"])
 
 
+def _at_start(project: Path, team_text: str) -> tuple[Any, ...]:
+    """What the reminder hook, the code that acts at a session start, prints in a project with three
+    lessons, no retrospective and no switch file."""
+    team(project, team_text)
+    write(
+        project / ".ai" / "learnings.md",
+        "".join(f"### [2026-03-01] Lesson {number}\n" for number in range(3)),
+    )
+    payload = json.dumps({"hook_event_name": "SessionStart", "cwd": str(project)})
+    environ = {"CLAUDE_PROJECT_DIR": str(project)}
+    return (load(HOOK).decide(payload.encode(), environ),)
+
+
+def _remind_lessons(project: Path, home: Path, value: str) -> tuple[Any, ...]:
+    return _at_start(project, f"[settings]\nremind-lessons = {value}\n")
+
+
+def _remind_retrospective(project: Path, home: Path, value: str) -> tuple[Any, ...]:
+    return _at_start(project, f"[settings]\nremind-retrospective = {value}\n")
+
+
+def _close_steps(project: Path, home: Path, value: str) -> tuple[Any, ...]:
+    team(
+        project,
+        f'[settings]\n\n[[settings.close-steps]]\nwhen = ["{value}"]\ndo = "Run it."\n',
+    )
+    return tuple(load(REVIEW_WEIGHT).project_steps(str(project), ["app/a.py"]))
+
+
 Effect = Callable[[Path, Path, str], tuple[Any, ...]]
 EFFECTS: list[tuple[str, str, str, Effect]] = [
     ("small-tasks", "short", "reader", _small_tasks),
     ("risk-paths", "docs", "app", _risk_paths),
     ("locked", "", '"small-tasks"', _locked),
+    ("remind-lessons", "0", '"off"', _remind_lessons),
+    ("remind-retrospective", "21", '"off"', _remind_retrospective),
+    ("close-steps", "docs", "app", _close_steps),
 ]
 
 
@@ -328,6 +370,9 @@ GOOD = 'risk-paths = ["app"]'
 TAKES = 'takes "short", "reader" or "full"'
 PATHS = "takes a list of paths"
 NAMES_TAKEN = 'takes a list of names such as ["small-tasks"]'
+LESSONS = 'takes a whole number or "off"'
+DAYS = 'takes a whole number of days or "off"'
+STEPS = 'takes when = ["<path>"] and do = "<one line>"'
 
 
 @pytest.mark.parametrize(
@@ -363,6 +408,38 @@ NAMES_TAKEN = 'takes a list of names such as ["small-tasks"]'
         (
             f'[settings]\n{GOOD}\nsmall-tasks = "short"\nsmall = 1\n',
             "line 4: 'small' is not known here",
+        ),
+        (
+            f"[settings]\n{GOOD}\nremind-lessons = -1\n",
+            f"line 3: 'remind-lessons' {LESSONS}",
+        ),
+        (
+            f"[settings]\n{GOOD}\nremind-lessons = true\n",
+            f"line 3: 'remind-lessons' {LESSONS}",
+        ),
+        (
+            f"[settings]\n{GOOD}\nremind-lessons = 2.5\n",
+            f"line 3: 'remind-lessons' {LESSONS}",
+        ),
+        (
+            f'[settings]\n{GOOD}\nremind-retrospective = "never"\n',
+            f"line 3: 'remind-retrospective' {DAYS}",
+        ),
+        (
+            f'[settings]\n{GOOD}\n\n[[settings.close-steps]]\nwhen = ["prompts"]\n',
+            f"line 4: 'close-steps' {STEPS}",
+        ),
+        (
+            f'[settings]\n{GOOD}\n\n[[settings.close-steps]]\nwhen = "prompts"\ndo = "Run it."\n',
+            f"line 4: 'close-steps' {STEPS}",
+        ),
+        (
+            f'[settings]\n{GOOD}\n\n[[settings.close-steps]]\nwhen = ["a"]\ndo = "Two\\nlines"\n',
+            f"line 4: 'close-steps' {STEPS}",
+        ),
+        (
+            f'[settings]\n{GOOD}\n\n[[settings.close-steps]]\nwhen = ["a"]\ndo = "Run it."\nrun = "x"\n',
+            "line 7: 'run' is not known here",
         ),
     ],
 )
@@ -421,6 +498,11 @@ def test_a_team_file_that_cannot_be_read_gives_one_line_with_the_reason(
             "line 3: 'risk-paths' is not known here",
         ),
         ('[settings]\nsmall-tasks = "full"\n[settings\n', None),
+        (
+            '[settings]\nsmall-tasks = "full"\n\n[[settings.close-steps]]\n'
+            'when = ["a"]\ndo = "Run it."\n',
+            "line 4: 'close-steps' is not known here",
+        ),
     ],
 )
 def test_a_line_of_a_persons_file_that_cannot_be_used_leaves_out_only_that_line(
@@ -612,6 +694,12 @@ small-tasks = reader   (the team's, locked; your own, short, does not count)
   what a finished small task owes: short, a second reader where the change is risky; reader, always one; full, that and the full closing review
 risk-paths = app/session (files: 1), **/*Token* (files: 1)   (the team's)
   a small task that touches one owes a second reader
+remind-lessons = 40   (yours)
+  a line at the start of a session when more lessons than this wait
+remind-retrospective = not set   (the kit's own; .ai/drain-nudge-hook.json decides)
+  a line at the start of a session when the last retrospective is this old, or there is none
+close-steps = prompts/ (files: 3)   (the team's)
+  the closing lines of a finished task show the sentence when it touches one of the paths
 
 Decided elsewhere, shown only:
   AGENTS.md: Test command, Tests in CI (an agent reads these; nothing enforces them)
@@ -626,6 +714,12 @@ small-tasks = short   (the kit's own; but AGENTS.md says that the short way is o
   what a finished small task owes: short, a second reader where the change is risky; reader, always one; full, that and the full closing review
 risk-paths = not set   (the kit's own)
   a small task that touches one owes a second reader
+remind-lessons = not set   (the kit's own; .ai/drain-nudge-hook.json decides)
+  a line at the start of a session when more lessons than this wait
+remind-retrospective = not set   (the kit's own; .ai/drain-nudge-hook.json decides)
+  a line at the start of a session when the last retrospective is this old, or there is none
+close-steps = not set   (the kit's own)
+  the closing lines of a finished task show the sentence when it touches one of the paths
 
 Decided elsewhere, shown only:
   .ai/drain-nudge-hook.json: on
@@ -642,6 +736,12 @@ small-tasks = full   (the team's file has a mistake)
   what a finished small task owes: short, a second reader where the change is risky; reader, always one; full, that and the full closing review
 risk-paths = ap/session (no such file in this repository)   (the team's)
   a small task that touches one owes a second reader
+remind-lessons = not set   (the kit's own; .ai/drain-nudge-hook.json decides)
+  a line at the start of a session when more lessons than this wait
+remind-retrospective = not set   (the kit's own; .ai/drain-nudge-hook.json decides)
+  a line at the start of a session when the last retrospective is this old, or there is none
+close-steps = not set   (the kit's own)
+  the closing lines of a finished task show the sentence when it touches one of the paths
 
 To change one: a line below [settings] in one of the two files, such as small-tasks = "reader".
 """
@@ -656,10 +756,14 @@ def test_the_command_prints_the_three_examples_and_writes_nothing(
         git(folder, "init", "-q")
     write(shop / "app" / "session" / "s.py", "x\n")
     write(shop / "core" / "TokenService.cs", "x\n")
+    for name in ("a.yaml", "b.yaml", "x/c.md"):
+        write(shop / "prompts" / name, "x\n")
     team(
         shop,
         'release = "1.6.0"\n\n[settings]\nsmall-tasks = "reader"\n'
-        'risk-paths = ["app/session", "**/*Token*"]\nlocked = ["small-tasks"]\n',
+        'risk-paths = ["app/session", "**/*Token*"]\nlocked = ["small-tasks"]\n\n'
+        '[[settings.close-steps]]\nwhen = ["prompts/"]\n'
+        'do = "Run the project skill review-prompts on the changed templates."\n',
     )
     write(shop / "AGENTS.md", "- Test command: uv run pytest\n- **Tests in CI:** all\n")
     write(bare / ".ai" / "drain-nudge-hook.json", '{"enabled": true}\n')
@@ -672,7 +776,7 @@ def test_the_command_prints_the_three_examples_and_writes_nothing(
         'release = "1.6.0"\n\n[Settings]\nsmall-tasks = "reader"\n\n[settings]\nrisk-paths = ["ap/session"]\n',
     )
     expected = {
-        shop: (SHOP, '[settings]\nsmall-tasks = "short"\n'),
+        shop: (SHOP, '[settings]\nsmall-tasks = "short"\nremind-lessons = 40\n'),
         bare: (BARE, None),
         broken: (BROKEN, None),
     }
@@ -1209,6 +1313,125 @@ def test_without_a_line_of_ours_the_closing_lines_are_those_without_settings(
         assert "Setting" not in outputs[0]
 
 
+# --- the project's own close steps ----------------------------------------------------------------
+
+
+def step(when: str, do: str) -> str:
+    return f'\n[[settings.close-steps]]\nwhen = ["{when}"]\ndo = "{do}"\n'
+
+
+def said(where: str, do: str) -> str:
+    return f"Project step ({where}): {do} Say what came of it."
+
+
+REVIEW = "Run the project skill review-prompts."
+
+
+def test_a_close_step_prints_its_sentence_once_for_the_files_it_matches(
+    tmp_path: Path,
+) -> None:
+    text = f"[settings]\n{step('prompts/', REVIEW)}"
+    none = seeded(tmp_path, "none", team_text=text)
+    changed(none, "harmless")
+    one = seeded(tmp_path, "one", team_text=text)
+    lines_into(one, "prompts/a.yaml", 2)
+    commit(one)
+    three = seeded(tmp_path, "three", team_text=text)
+    for name in ("prompts/a.yaml", "prompts/b.yaml", "prompts/x/c.md"):
+        lines_into(three, name, 1)
+    commit(three)
+    two = seeded(
+        tmp_path,
+        "two",
+        team_text=f"[settings]\n{step('prompts', REVIEW)}{step('*.yaml', 'Lint it.')}",
+    )
+    lines_into(two, "prompts/a.yaml", 2)
+    commit(two)
+
+    assert close(none, "--paths", ".") == ["yes"]
+    assert close(one, "--paths", ".") == [said("prompts/a.yaml", REVIEW), "yes"]
+    assert close(three, "--paths", ".") == [
+        said("prompts/a.yaml and 2 more", REVIEW),
+        "yes",
+    ]
+    assert close(two, "--paths", ".") == [
+        said("prompts/a.yaml", REVIEW),
+        said("prompts/a.yaml", "Lint it."),
+        "yes",
+    ]
+
+
+def test_a_close_step_comes_right_above_the_last_line_and_changes_no_other(
+    tmp_path: Path,
+) -> None:
+    root = seeded(
+        tmp_path, team_text=f"[settings]\n{step('.githooks', 'Run the hook check.')}"
+    )
+    changed(root, "hook")
+    assert close(root, "--paths", ".") == [
+        owed("hooks: .githooks/pre-commit"),
+        said(".githooks/pre-commit", "Run the hook check."),
+        "no",
+    ]
+    spec = seeded(tmp_path, "spec", team_text=f"[settings]\n{step('src', REVIEW)}")
+    changed(spec, "spec")
+    assert close(spec, "--paths", ".") == [said("src/app.py", REVIEW), "yes"]
+
+
+def test_a_close_step_runs_nothing_and_says_nothing_without_finished(
+    tmp_path: Path,
+) -> None:
+    root = seeded(
+        tmp_path, team_text=f"[settings]\n{step('src', 'touch made-by-a-step.txt')}"
+    )
+    changed(root, "harmless")
+    assert close(root, "--paths", ".") == [
+        said("src/app.py", "touch made-by-a-step.txt"),
+        "yes",
+    ]
+    assert not (root / "made-by-a-step.txt").exists()
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            str(CLOSE_STATE),
+            "--slug",
+            SLUG,
+            "--no-fetch",
+            "--paths",
+            ".",
+        ],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+        timeout=120,
+    )
+    assert done.returncode == 0, done.stderr
+    assert "Project step" not in done.stdout
+    assert done.stdout.splitlines()[-1].startswith("Safe to close: ")
+
+
+def test_a_close_step_of_each_repository_sees_only_its_own_files(
+    tmp_path: Path,
+) -> None:
+    first = seeded(tmp_path, "first", team_text=f"[settings]\n{step('a', 'Do A.')}")
+    second = seeded(tmp_path, "second", team_text=f"[settings]\n{step('b', 'Do B.')}")
+    for root, names in ((first, ("a/x.py", "b/y.py")), (second, ("a/w.py", "b/z.py"))):
+        for name in names:
+            lines_into(root, name, 1)
+        commit(root)
+    found = close(
+        tmp_path, "--repo", "first", "--paths", ".", "--repo", "second", "--paths", "."
+    )
+    assert found == [
+        said("first/a/x.py", "Do A."),
+        said("second/b/z.py", "Do B."),
+        "yes",
+    ]
+
+
 def test_a_change_of_a_team_file_in_a_folder_below_owes_a_reader_too(
     tmp_path: Path,
 ) -> None:
@@ -1459,6 +1682,31 @@ def test_risk_paths_of_a_folder_with_its_own_ai_start_at_the_top_of_the_reposito
     ]
 
 
+def test_in_one_repository_each_file_brings_the_close_steps_of_its_own_kit_project(
+    tmp_path: Path,
+) -> None:
+    root = one_repository(tmp_path)
+    team(root, f"[settings]\n{step('apps', 'Do the root step.')}")
+    team(
+        root / "apps" / "web",
+        f"[settings]\n{step('src', 'Never.')}{step('apps/web/src', 'Do the web step.')}",
+    )
+    commit(root)
+    git(root, "push", "-q", "origin", "work:main")
+    lines_into(root, "apps/web/src/a.py", 2)
+    commit(root)
+    web = said("apps/web/src/a.py", "Do the web step.")
+    assert close(root, "--paths", ".") == [UNREAD, web, "yes"]
+    lines_into(root, "apps/api/src/a.py", 2)
+    write(root / ".specs" / SLUG / "spec.md", "# Spec\n")  # the steps come with one too
+    commit(root)
+    assert close(root, "--paths", ".") == [
+        said("apps/api/src/a.py", "Do the root step."),
+        web,
+        "yes",
+    ]
+
+
 def test_a_link_and_another_repository_are_no_kit_project_of_the_place_that_holds_them(
     tmp_path: Path,
 ) -> None:
@@ -1493,13 +1741,14 @@ def test_a_settings_file_nested_too_deep_to_read_keeps_the_closing_line(
     assert found[-1] == "no"
 
 
+@pytest.mark.parametrize("kind", ["harmless", "spec"])
 def test_a_team_map_that_does_not_read_keeps_the_closing_line_of_a_service(
-    tmp_path: Path,
+    tmp_path: Path, kind: str
 ) -> None:
     ws = specs_team_layout(tmp_path)
     specs, orders = ws / "specs", ws / "orders"
     with_origin(orders, tmp_path)
-    changed(orders, "harmless")
+    changed(orders, kind)
     map_file = specs / ".ai" / "team-map.md"
     text = map_file.read_text(encoding="utf-8")
     row = next(line for line in text.splitlines() if line.startswith("|--"))
@@ -1559,3 +1808,17 @@ def test_a_named_pipe_in_place_of_a_settings_file_holds_neither_the_close_nor_th
                 done.stderr,
             )
         pipe.unlink()
+
+
+def test_task_paths_that_did_not_change_bring_no_close_step_with_a_spec_or_without(
+    tmp_path: Path,
+) -> None:
+    for kind in ("spec", "harmless"):
+        root = seeded(
+            tmp_path, kind, team_text=f"[settings]\n{step('prompts', REVIEW)}"
+        )
+        write(root / "prompts" / "a.md", "a prompt\n")
+        commit(root)
+        git(root, "push", "-q", "origin", "work:main")
+        changed(root, kind)
+        assert close(root, "--paths", "src", "prompts") == ["yes"], kind

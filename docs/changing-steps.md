@@ -15,6 +15,7 @@ source of 0.180.0; only the lines that switch one skill off were run, with a tes
 | switch a whole pack off | one command; on Codex two lines in a file | the same, then commit | the host does it |
 | switch one skill off | one line in your settings; on Codex three | the same line in the team's settings; not on Codex | Claude cannot start it; a person who types it still can, except a skill that only Claude starts |
 | add a step of my own | two files | two files (one repository), then commit | a sentence |
+| have something done whenever certain files change | not alone, only as a sentence | three lines in `.ai/team-kit.toml` ([settings](faq.md#can-i-change-how-the-kit-behaves)), then commit | the closing command shows the sentence each time; that it was done is the agent's word |
 | add something to a kit step | one sentence | one sentence, then commit | a sentence |
 | put my own skill in place of a kit skill | a skill, a sentence and the "off" line | the same, then commit | the kit's skill is stopped (for a team: not on Codex); that yours runs is a sentence |
 
