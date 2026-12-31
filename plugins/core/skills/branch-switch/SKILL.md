@@ -148,10 +148,12 @@ If there are NO uncommitted changes, skip to Step 3. Else take the backup above,
    files by name and `--include-untracked` before the `--` for the new ones. Never without names: a stash
    of the whole tree takes a neighbour's files away while they are being written.
 4. **Check it:** `git stash list | head -1` shows the new stash, and `git status --short` no file of the
-   list any more.
+   list any more. When the stash is there and a file of the list still shows (a program held it open), that
+   stash holds everything: tell the user, and do not stash again.
 
-While a merge is stopped at a conflict no stash is possible (`needs merge`): tell the user, and offer
-`git merge --abort` or a commit once the conflicts are solved.
+While a merge is open git refuses the switch, and at a conflict the stash too (`needs merge`): tell the
+user, and offer a commit once the conflicts are solved, or `git merge --abort`; never run the
+`git merge --quit` of git's own hint, which drops the merge without a word.
 
 ### Step 3 — Switch Branch
 
@@ -166,17 +168,17 @@ in a scratch repository a diverged local branch made it exit 1 ("non-fast-forwar
 branch untouched.
 
 ```bash
-git checkout --no-overwrite-ignore {target-branch} --
+git switch --no-overwrite-ignore {target-branch}
 ```
 
-Leave out neither option (tried with git 2.55). Without `--no-overwrite-ignore` git replaces an ignored file
-that the target branch tracks, such as a local settings file, and says nothing; with it, it refuses and
-names the file. Without the ` --` at the end, a name that is no branch here but a folder or a file is taken
-for that path, and the unsaved text in it is gone, with exit 0.
+Run it as it stands (tried with git 2.39 and 2.55). Without `--no-overwrite-ignore` git replaces an ignored
+file that the target branch tracks, such as a local settings file, and says nothing; with it, it refuses
+and names the file. `git checkout <name>` cancels a merge that is solved but not committed; and when the
+name is no branch here but a folder or a file, it overwrites the unsaved text in that path. Both exit 0.
 
 If the branch doesn't exist locally:
 1. Check if it exists on remote: `git branch -r | grep {target-branch}`
-2. If remote exists: `git checkout --no-overwrite-ignore -b {target-branch} origin/{target-branch} --`
+2. If remote exists: `git switch --no-overwrite-ignore -c {target-branch} origin/{target-branch}`
 3. If not found anywhere: ask user if they want to create a new branch. Cut it with
    `git switch --no-overwrite-ignore -c {target-branch} --no-track origin/{base}` and push it by name
    (`git push -u origin {target-branch}`). Without `--no-track` the new branch tracks the base, and

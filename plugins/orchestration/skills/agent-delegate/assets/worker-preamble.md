@@ -154,8 +154,9 @@ Before a script edits files that matter, or stops processes, let it show what it
 - **A settings file is parsed before and after,** and only the values you named may differ.
 - **A script that stops processes runs once without its stop command** and prints its list: one process
   you know to be yours must stand on it, and one that is older than your run must not.
-- **Encode first, write beside the target, then swap it in** (`os.replace`). A write straight into the
-  target empties the file before the new text is there. When the disk is full, rewrite nothing.
+- **Encode first, write beside the target, copy its mode (`shutil.copymode`), then swap it in**
+  (`os.replace`), all at its real path: else a link is lost and a hook no longer starts. A write straight
+  into the target empties the file before the new text is there. When the disk is full, rewrite nothing.
 
 ---
 
