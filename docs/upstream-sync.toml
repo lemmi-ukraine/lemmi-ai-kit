@@ -710,6 +710,7 @@ note = [
     "Local override, 2026-12-30 (switched defaults, lock waits, lowered findings): references/review-dimensions.md asks who takes a switched default or can still set a removed settings key, and what bounds the wait for a table's lock; references/finding-format.md says that a finding a project's rule lowered is in none of the record line's three counts and is listed at the top. SKILL.md unchanged. Re-apply on the next sync.",
     "Local override, 2026-12-31 (specs, briefs and charters): references/requirements-guide.md says how a spec writes down the way it read the request, and keeps an actor who only feels the change; references/spec-folder.md says where the name of a private folder goes. Re-apply on the next sync.",
     "Local override, 2026-12-31 (a spec's lists): a new Step 2.10, List Check, runs spec-lists over a spec whose tasks.md is written, and the completeness-only pass on tasks.md includes it; Step 5 and references/finding-format.md name spec-lists beside spec-check and cite-check for a Major shown unfixed. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (the screens of a change): Dimension 4 of references/review-dimensions.md asks which part of the project's library each element of a screen is built from and looks it up in the catalogue, then in the code, and its question on the affected area names other screens with a changed part; references/dor-tables.md has a row on trial for a state of a screen without a row; references/requirements-guide.md says that a row of screens replaces no scenario. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -804,6 +805,7 @@ note = [
     "Local override, 2026-12-31 (branches, pull requests and hand-offs): scripts/review_core.py takes --tip, a commit or a tree, and reviews it in a copy of its own without the person's hooks, filter programs and file watcher; references/full-review.md says when to use it, and references/fresh-context-review.md has the brief name the work by an id; references/claim-boundaries.md reads the count of notes that the newest form judged. Re-apply on the next sync.",
     "Local override, 2026-12-31 (closing a session): the new page references/closing-a-session.md, with a pointer to it in references/full-review.md and in references/effort-weights.md section 3. Re-apply on the next sync.",
     "Local override, 2026-12-31 (a product's prompts): the new pages references/prompt-review.md and references/writing-a-prompt.md; step 7c-extra in references/full-review.md leads to both and starts for prompt text in code and in drafts too; references/review-checklist.md has a longer check 4 and checks 6 to 10. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (the screens of a change): new references/screen-list.md, the list of a change's screens before its code; question 4 of references/affected-area.md leads there and asks which other screens place a changed part and how a person gets to each. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -1177,6 +1179,7 @@ note = [
     "Local override, 2026-12-31 (specs, briefs and charters): a Medium spec starts from .ai/templates/spec.md in place of a list of sections out of two templates (which replaces that part of the overrides that added lines to the list); SKILL.md writes down how the request was read, announces the stops, asks big decisions by themselves, has a fifth response for a waived stop, and has a plan with a screen name the library's part for each element, an addition being a task before the screen; the parts on cutting and running phases moved to references/phased-execution.md; references/overview-and-changes.md has the size, the waived stop and the yes with a condition; references/multi-service.md says that merged is not live. Re-apply on the next sync.",
     "Local override, 2026-12-31 (a spec's lists): SKILL.md names plan-critic's Step 2.10 in the completeness-only pass of the tasks gate, where cases meet tasks.md (in place of the sentence on parallel authoring) and in Closing a Spec; references/multi-service.md takes several test paths in a Contract test cell and a wait marked (outside), in place of the way round each. Re-apply on the next sync.",
     "Local override, 2026-12-31 (a library of screen parts): step 4 of a Medium task names component-stories of the QA pack as the skill that builds an addition to the library. SKILL.md has as many lines as before. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (the screens of a change): new references/screens.md on building from a drawing, opened in Step 1.6 and before a screen's task is marked complete; SKILL.md names the section Screens for a Medium and a Large spec. Re-apply on the next sync.",
 ]
 
 [[skills]]

@@ -26,6 +26,14 @@
 - **Risk:** A run that could not measure is taken for a clean one, or a list is bent to the other until they agree, whichever was right. The verdict therefore names for each spec the exit code of every run, and for each repaired finding which of the two places was changed.
 - **Status:** PENDING
 - **Changelog ref:** 2026-12-31 — one command holds the lists of a spec to each other, and the drift check reads two test folders and a wait on another spec
+### [SKILL-MODIFIED] the screens of a change are listed before its code, a page says how one is built from a drawing, and the plan review looks up each part of the library
+- **Category:** Quality
+- **Hypothesis:** With one row for each state shown before the code, we expect people to correct a screen while it is still a line of text, and to meet few screens later that no row held, because a row is something they can say no to and a sentence about the change is not. On record before the change: of 44 faults that had passed review in one web app, a row could have shown at most 19 before the code (one reader, in hindsight); nobody has counted how often a list was corrected.
+- **Signal:** The first five lists that a person approves, each as shown and as approved, read at the fifth list by somebody who built none of the five, or in the look back over sessions due by 2027-01-22, whichever is later: lists with a row corrected before the code, and lists after which somebody met a screen that no row held. Confirmed when at least one of the five was corrected and at most two missed a screen; refuted when either fails; with fewer than five such lists by 2027-03-31, inconclusive. Counted beside it and deciding nothing: of the next ten screens built from a drawing, those sent back for a missing or swapped part (more than two speaks against the page on drawings).
+- **Risk:** A long list is approved unread, and "no row was corrected" then reads as a good list. The verdict therefore gives the number of rows and of guesses of each list beside the count.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-31 — the screens of a change are listed before its code, a page says how one is built from a drawing, and the plan review looks up each part of the library
+
 ### [SKILL-ADDED] a shared library of screen parts has a skill: the states first, one example for each, and an addition that a spec orders before its screen
 - **Category:** Quality
 - **Hypothesis:** With the part's states listed before the first example, we expect a change to a library to add no more states without an example, and no more examples whose steps check nothing a user could see, than the changes before it did, because a list made first shows the gap that a list made afterwards hides. On record before the change: nobody has counted the ten changes before it.
