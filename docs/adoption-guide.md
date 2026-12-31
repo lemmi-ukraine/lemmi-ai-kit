@@ -978,9 +978,9 @@ Against a project that already has an `AGENTS.md` of its own, that prints:
 
 ```text
 [dry-run] lemmi-ai-kit <version> scaffold -> /path/to/your/project
-[dry-run] written: 15  seeded: 9  overwritten: 0  unchanged: 0
+[dry-run] written: 16  seeded: 9  overwritten: 0  unchanged: 0
 
-[dry-run] written 15 new kit file(s):
+[dry-run] written 16 new kit file(s):
   - .ai/git-stacked-pr-workflow.md
   - ...
 
