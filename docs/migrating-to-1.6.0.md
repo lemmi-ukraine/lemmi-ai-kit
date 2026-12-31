@@ -163,6 +163,7 @@ git grep -nE 'lemmi-ai-kit-core[^ ]*[:/](product-brief|spec-driven-dev|test-plan
 grep -n 'lemmi-ai-kit-core[:/]' .claude/settings.local.json ~/.claude/settings.json ~/.claude/CLAUDE.md
 ```
 
-Put the new part in each place by the two tables, or ask your agent to do it and show you the diff. For the index in `CLAUDE.md` run
-`/lemmi-ai-kit-core:kit-setup refresh`. To be asked before a skill runs, write two `ask` rules, `Skill(skill:release-readiness)` and
-`Skill(skill:lemmi-ai-kit-qa:release-readiness)`; the form without `skill:` asks nobody under `ask`.
+Put the new part in each place by the two tables, or ask your agent to do it and show you the diff. For the skill list in `CLAUDE.md`
+run `/lemmi-ai-kit-core:kit-setup`, which offers the kit's current list in place of yours; where yours already stands between the kit's
+`skills-index` markers, run `/lemmi-ai-kit-core:kit-setup refresh`. To be asked before a skill runs, write two `ask` rules,
+`Skill(skill:release-readiness)` and `Skill(skill:lemmi-ai-kit-qa:release-readiness)`; the form without `skill:` asks nobody under `ask`.
