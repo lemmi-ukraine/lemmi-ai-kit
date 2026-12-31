@@ -6,10 +6,57 @@ import errno
 import os
 import stat
 import sys
+import time
 from pathlib import Path
 
 # The temporary file is named `.<name>.<process id>` plus this suffix, so two runs never share one.
 _TEMPORARY_SUFFIX = ".lemmi-tmp"
+# The pauses before a refused swap is asked again, in seconds: under a third of a second in all.
+SWAP_WAITS = (0.02, 0.04, 0.08, 0.16)
+
+
+def _last_write(path: str | os.PathLike[str]) -> tuple[int, int] | None:
+    """The size and the time of the last write of the file at `path`; None where they cannot be
+    asked, as for a file that is not there."""
+    try:
+        info = os.stat(path)
+    except OSError:
+        return None
+    return info.st_size, info.st_mtime_ns
+
+
+def swap_in(temporary: str | os.PathLike[str], dest: str | os.PathLike[str]) -> None:
+    """Put the finished file `temporary` in the place of `dest` with `os.replace`.
+
+    Windows refuses that while another program, an editor or a virus scanner for one, holds the
+    old file open, and such a hold is often over in a moment. So a `PermissionError` is tried again
+    after each pause in `SWAP_WAITS`, unless the old file was written to meanwhile: what another
+    program saved stays, and the refusal is raised as it is, as it is after the last try. Any other
+    error is raised at once.
+    """
+    before = _last_write(dest)
+    for wait in SWAP_WAITS:
+        try:
+            os.replace(temporary, dest)
+            return
+        except PermissionError:
+            time.sleep(wait)
+            if _last_write(dest) != before:
+                raise
+    os.replace(temporary, dest)
+
+
+def remove_held(path: Path) -> None:
+    """Remove the file at `path` if there is one. A `PermissionError`, as Windows raises while
+    another program holds the file, is tried again after each pause in `SWAP_WAITS` and raised as
+    it is after the last try."""
+    for wait in SWAP_WAITS:
+        try:
+            path.unlink(missing_ok=True)
+            return
+        except PermissionError:
+            time.sleep(wait)
+    path.unlink(missing_ok=True)
 
 
 def write_whole(dest: Path, content: bytes) -> None:
@@ -18,12 +65,12 @@ def write_whole(dest: Path, content: bytes) -> None:
 
     The bytes go to a temporary file beside the destination, created exclusively, so nothing
     already at that name, a link included, is written through; it then replaces the
-    destination, so a write that fails leaves the old bytes and no half-written file. An
-    existing destination the user may not write still stops the run with `PermissionError`,
-    as an in-place write did, and an overwritten file keeps its permission bits. A folder
-    that refuses the temporary file stops the run with an error that names the destination.
-    On any error after the temporary file was made, a Ctrl-C included, it is removed and the
-    error raised again; nothing this run did not make is removed.
+    destination (`swap_in`), so a write that fails leaves the old bytes and no half-written
+    file. An existing destination the user may not write still stops the run with
+    `PermissionError`, as an in-place write did, and an overwritten file keeps its permission
+    bits. A folder that refuses the temporary file stops the run with an error that names the
+    destination. On any error after the temporary file was made, a Ctrl-C included, it is
+    removed and the error raised again; nothing this run did not make is removed.
     """
     mode: int | None = None
     if dest.exists():
@@ -46,7 +93,7 @@ def write_whole(dest: Path, content: bytes) -> None:
             stream.write(content)
         if mode is not None:
             os.chmod(temporary, mode)
-        os.replace(temporary, dest)
+        swap_in(temporary, dest)
     except BaseException:
         # A Ctrl-C too: the name holds the process id, so no later run would remove the file.
         temporary.unlink(missing_ok=True)

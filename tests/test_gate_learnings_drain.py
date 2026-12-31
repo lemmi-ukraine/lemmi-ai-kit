@@ -878,6 +878,12 @@ def _guard_main() -> Callable[[], None]:
     return cast(Callable[[], None], _guard_module().main)
 
 
+def _input_stream(sent: bytes, encoding: str = "utf-8") -> io.TextIOWrapper:
+    """A standard input as the host gives one: the bytes `sent`, behind a text stream that would
+    decode them as `encoding`."""
+    return io.TextIOWrapper(io.BytesIO(sent), encoding=encoding)
+
+
 def _guard_out(stdin: str, project_dir: Path) -> str:
     """What the guard prints for `stdin`, run in this process.
 
@@ -887,7 +893,7 @@ def _guard_out(stdin: str, project_dir: Path) -> str:
     """
     out = io.StringIO()
     with (
-        mock.patch.object(sys, "stdin", io.StringIO(stdin)),
+        mock.patch.object(sys, "stdin", _input_stream(stdin.encode("utf-8"))),
         mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(project_dir)}),
         contextlib.redirect_stdout(out),
     ):
@@ -1534,7 +1540,7 @@ def _judge(
 ) -> str:
     """What the guard prints for `payload`, run in this process as `_guard_out` runs it."""
     out = io.StringIO()
-    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
+    monkeypatch.setattr(sys, "stdin", _input_stream(json.dumps(payload).encode()))
     monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(project_dir))
     with contextlib.redirect_stdout(out):
         _guard_main()()
@@ -1857,6 +1863,67 @@ def test_tc_131_an_unreadable_store_file_does_not_open_the_gate(
         held.read_text(encoding="utf-8")
     out = _judge(_removes_first_entry(project, _ALPHA), project, monkeypatch)
     assert _decision(out) == "DENY"
+
+
+def _cut_sent_as_bytes(
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    change: Callable[[bytes], bytes] = lambda sent: sent,
+) -> str:
+    """The guard's decision on a Write that cuts a store file of `project` from four entries to
+    one, sent as the bytes `change` makes of the call, behind a text stream in code page 1252."""
+    target = project / _ALPHA
+    target.parent.mkdir(parents=True)
+    four = "".join(_entry(f"Lesson {number}") for number in range(4))
+    target.write_text(four, encoding="utf-8")
+    payload = {
+        "tool_name": "Write",
+        "tool_input": {"file_path": str(target), "content": _entry("Lesson 0")},
+    }
+    sent = json.dumps(payload, ensure_ascii=False)
+    assert project.name in sent, "the name must travel as it is, not escaped"
+    stream = _input_stream(change(sent.encode("utf-8")), "cp1252")
+    monkeypatch.setattr(sys, "stdin", stream)
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(project))
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        _guard_main()()
+    return _decision(out.getvalue().strip())
+
+
+@pytest.mark.parametrize(
+    "folder", ["plain", "café", "проект"], ids=["ascii", "accented", "cyrillic"]
+)
+def test_a_folder_name_beyond_ascii_does_not_open_the_gate(
+    folder: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The call arrives as UTF-8 bytes, and on Windows the text stream of the input decodes them
+    in the console's code page, set here to 1252 on every system. A guard that reads through that
+    stream looks for a folder that is not there, takes the Write for a new file and lets it
+    through: the cut from four entries to one is refused in each of these folders."""
+    assert _cut_sent_as_bytes(tmp_path / folder, monkeypatch) == "DENY"
+
+
+def _behind_a_mark(sent: bytes) -> bytes:
+    return b"\xef\xbb\xbf" + sent
+
+
+def _with_a_stray_byte(sent: bytes) -> bytes:
+    return sent.replace(b"Lesson 0", b"Lesson 0\xff")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [_behind_a_mark, _with_a_stray_byte],
+    ids=["byte-order-mark", "stray-byte"],
+)
+def test_a_mark_or_a_stray_byte_does_not_open_the_gate(
+    change: Callable[[bytes], bytes], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A byte order mark in front of the call, or a byte in its text that is not UTF-8, is no
+    reason to let the cut through."""
+    assert change(b"Lesson 0") != b"Lesson 0"
+    assert _cut_sent_as_bytes(tmp_path / "plain", monkeypatch, change) == "DENY"
 
 
 def test_tc_132_the_files_the_gate_judges_are_the_readers_listing(

@@ -87,6 +87,7 @@ from lemmi_ai_kit.usage_ledger import (
     slug_is_valid,
 )
 from lemmi_ai_kit.usage_share import SWEEP_EVENT, share_lines
+from lemmi_ai_kit.whole_file import remove_held, swap_in
 from lemmi_ai_kit.workspace import kit_project, usage_project
 
 # The extractor ships in Core's payload beside this package: the plugin root holds `src/`, this
@@ -301,8 +302,8 @@ def run_extractor(
     which can quote a path or a session."""
     output = place.output
     try:
-        (output / STATUS_NAME).unlink(missing_ok=True)
-        (output / AGGREGATE_NAME).unlink(missing_ok=True)
+        remove_held(output / STATUS_NAME)
+        remove_held(output / AGGREGATE_NAME)
         done = subprocess.run(
             [
                 sys.executable,
@@ -361,11 +362,14 @@ def write_status(
     try:
         output.mkdir(parents=True, exist_ok=True)
         temporary.write_text(json.dumps(status) + "\n", encoding="utf-8")
-        os.replace(temporary, output / STATUS_NAME)
+        swap_in(temporary, output / STATUS_NAME)
     except OSError as error:
+        return os_reason(error)
+    finally:
+        # After a Ctrl-C in a pause of the swap too: the name holds the process id, so no later
+        # run would remove the file.
         with contextlib.suppress(OSError):
             temporary.unlink(missing_ok=True)
-        return os_reason(error)
     return None
 
 

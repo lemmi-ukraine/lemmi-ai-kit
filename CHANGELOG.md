@@ -35,6 +35,16 @@ blocks.
 
 ---
 
+## 2026-12-29
+
+### INFRA-MODIFIED: the lessons guard decodes its input as UTF-8, and a file that another program holds for a moment no longer ends a write in an error
+- **What:** the hook that refuses an unapproved clean-up of the lessons store reads its input as UTF-8 bytes, so on Windows it also refuses a Write that cuts a store file in a project whose folder name holds a letter beyond ASCII; a call with a byte order mark or a stray byte is judged too. Three writers that put a finished file in the place of an old one now wait out a program that holds the old file: the shared writer (set-up, the page of a team's progress, the files of a workspace), the status file of `usage sweep` and the start record that `review_weight.py start --force` replaces. A hold of a moment: the write is tried again after short pauses, four times within a third of a second, and goes through. A longer hold: the write ends in the same permission error as before, a third of a second later, and the old file is unchanged. A file that is written to during the pauses is left as it is, so what another program saved stays. Before a run, `usage sweep` removes its two old files with the same pauses, so a status file held for a moment no longer leaves the folder not measured. `start --force` refuses a record that the system will not let it read.
+- **Why:** on Windows the text stream of the guard's input decoded in the console's code page, so in such a folder the guard looked for a file that was not there, took the Write for a new file and let a cut from four entries to one through (a planted run: refused under an ASCII folder name, let through under an accented and a Cyrillic one). The writers tried once, so an editor or a virus scanner that held the old file for an instant ended a command in a permission error.
+- **Limits:** a host that sends another encoding than UTF-8 is misread, as by the kit's other hooks. On Windows a read-only start record or status file, or a folder in a writer's place, refuses the swap as a held file does, so that error now comes a third of a second later. The pauses do not help a program that holds a file longer.
+- **Files:** `plugins/core/hooks/gate_learnings_drain.py`, `plugins/core/src/lemmi_ai_kit/whole_file.py`, `plugins/core/src/lemmi_ai_kit/usage_sweep.py`, `plugins/core/skills/post-task-review/scripts/review_weight.py`, `tests/test_gate_learnings_drain.py`, `tests/test_whole_file.py`, `docs/working-on-the-kit.md`, `docs/upstream-sync.toml`, `.ai/improvement-hypotheses.md`, both Core `plugin.json` files
+- **Affected workflows:** the lessons guard on the calls it judges; `kit-setup` and every command that writes through the shared writer; `usage sweep`; the start record of `post-task-review`
+- **Adopter action:** none
+
 ## 2026-12-28
 
 ### INFRA-ADDED: Core is now several plugins: Planning, QA, Operations and Team leave Core, and vertical-slice goes to the Python pack
