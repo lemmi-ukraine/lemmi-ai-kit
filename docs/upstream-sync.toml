@@ -338,6 +338,14 @@ note = [
 ]
 
 [[skills]]
+name = "component-stories"
+upstream = ""
+direction = "kit-origin"
+note = [
+    "Authored in this repo 2026-12-31, never extracted. No upstream counterpart has ever existed; nothing to sync.",
+]
+
+[[skills]]
 name = "consolidation-critic"
 upstream = "consolidation-critic"
 direction = "upstream-origin"

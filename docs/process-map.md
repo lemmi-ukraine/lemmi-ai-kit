@@ -30,7 +30,7 @@ All skills of the kit, by the part of the work they serve: the phases, the skill
 flowchart TB
     shape["<b>1 SHAPE</b><br/><i>Is this the right thing to build?</i><br/>parallel-deep-research<br/>5 skills"]
     plan["<b>2 PLAN</b><br/><i>What exactly, and how will we know that it works?</i><br/>spec-driven-dev<br/>6 skills, 2 steps missing"]
-    build["<b>3 BUILD</b><br/><i>Write the code and its tests.</i><br/>orchestrate<br/>6 skills, 1 step missing"]
+    build["<b>3 BUILD</b><br/><i>Write the code and its tests.</i><br/>orchestrate<br/>7 skills, 1 step missing"]
     review["<b>4 REVIEW</b><br/><i>What do other eyes see in a branch or pull request?</i><br/>scout-review<br/>4 skills, 1 step missing"]
     close["<b>5 CLOSE</b><br/><i>Is the task done, and what did it teach us?</i><br/>post-task-review, initiative-cleanup<br/>6 skills"]
     release["<b>6 RELEASE</b><br/><i>May this version go out?</i><br/>1 skill, 3 steps missing"]
@@ -62,6 +62,7 @@ flowchart TB
 ┌─ 3 BUILD: Write the code and its tests. ─────────────────────────────────────┐
 │ orchestration   orchestrate*, agent-delegate, parallel-session-safety        │
 │ python          python-conventions, vertical-slice, test-conventions         │
+│ qa              component-stories                                            │
 │ MISSING         code-conventions                                             │
 └──────────────────────────────────────────────────────────────────────────────┘
                                        ▼
@@ -147,6 +148,7 @@ kit-setup                ─▶ no other skill of the kit
 | build | [python-conventions](../plugins/python/skills/python-conventions/SKILL.md) | reference | python | Python coding conventions (one class per file, typed models, DI at boundaries) |
 | build | [vertical-slice](../plugins/python/skills/vertical-slice/SKILL.md) | reference | python | Vertical slice architecture patterns for feature-oriented codebases |
 | build | [test-conventions](../plugins/python/skills/test-conventions/SKILL.md) | reference | python | Testing conventions: Testcontainers integration tests, fakes only at sanctioned seams, test-first red then green |
+| build | [component-stories](../plugins/qa/skills/component-stories/SKILL.md) | task | qa | Add, change or review a part of a shared library of screen parts: its states first, one example for each that is catalogue entry, documentation and browser test at once, and a report of every state without one |
 | review | [scout-review](../plugins/orchestration/skills/scout-review/SKILL.md) | workflow | orchestration | DoorDash-style three-stage review: cheap lead scout, strong deep reviewers, adversarial disprove-it pass (fable or opus combo) |
 | review | [branch-diff-review](../plugins/orchestration/skills/branch-diff-review/SKILL.md) | review | orchestration | Review a branch's committed diff against its base and emit a findings report: gates with exit codes and scope, explicit not-reviewed section, and per-finding verification that bans re-rating from judgment |
 | review | [pr-comment-resolver](../plugins/orchestration/skills/pr-comment-resolver/SKILL.md) | task | orchestration | Resolve reviewer comments in the layer that owns the code: per-thread verdict, owning-layer lookup by introducing commit, backup tags and preflight before any authorized cascade |

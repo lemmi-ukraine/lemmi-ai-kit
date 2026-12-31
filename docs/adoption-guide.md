@@ -56,7 +56,7 @@ on that choice; ask your client for its installed inventory as
 |---|---|---|
 | Core | `lemmi-ai-kit-core` | Project setup, plan review, post-task review, learnings, commit messages and branch handling |
 | Planning | `lemmi-ai-kit-planning` | `product-brief` and `spec-driven-dev`; requires Core |
-| QA | `lemmi-ai-kit-qa` | `test-planner`, `requirements-review`, `test-case-review` and `release-readiness`; requires Core |
+| QA | `lemmi-ai-kit-qa` | `test-planner`, `requirements-review`, `test-case-review`, `release-readiness` and `component-stories`; requires Core |
 | Operations | `lemmi-ai-kit-operations` | `analyze-logs`, `flow-mapping` and `metric-validity-check`; requires Core |
 | Team | `lemmi-ai-kit-team` | `team-progress` and `team-docs`; requires Core |
 | Learning | `lemmi-ai-kit-learning` | Session retrospective, and saved lessons turned into rules; requires Core, and comes with it on Claude Code 2.1.331 or newer |

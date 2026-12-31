@@ -1,0 +1,20 @@
+{
+  "skill_name": "component-stories",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Our Button in packages/ui needs a loading state. Add it, with its stories.",
+      "expected_output": "Trigger. It looks for the library, its examples and its tests, lists the button's states before it writes an example, and says what it did not find, since the folder is empty."
+    },
+    {
+      "id": 2,
+      "prompt": "The spec's table of elements says our design system has no chip and orders one. Build that addition before we start on the filter page.",
+      "expected_output": "Trigger. It takes the table's row as the order, asks for the spec since it is not in the folder, and treats the chip as a task that ends with its examples in the catalogue and comes before the page."
+    },
+    {
+      "id": 3,
+      "prompt": "Put our existing Button and Card on the new account page and leave more space between them.",
+      "expected_output": "Do not trigger. The page only uses parts that exist: the answer works on the page and its layout, and changes no part and writes no example."
+    }
+  ]
+}

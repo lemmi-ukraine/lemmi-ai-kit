@@ -102,6 +102,7 @@ def test_the_kit_origin_set_is_the_measured_one() -> None:
     kit_origin = {r.name for r in record.skills if r.direction == "kit-origin"}
     assert kit_origin == {
         "agent-delegate",
+        "component-stories",
         "extension-plan",
         "kit-setup",
         "orchestrate",

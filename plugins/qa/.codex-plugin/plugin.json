@@ -17,7 +17,8 @@
     "test-planning",
     "test-cases",
     "requirements-review",
-    "release-readiness"
+    "release-readiness",
+    "component-stories"
   ],
   "skills": "./skills/",
   "interface": {

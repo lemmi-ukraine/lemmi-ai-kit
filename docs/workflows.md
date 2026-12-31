@@ -118,6 +118,19 @@ recorded choice, deleting it when none is recorded.
 
 </details>
 
+### Keep every state of a shared screen part in its catalogue
+
+- **When:** Your project has a shared library of screen parts, and people browse it in a catalogue such as Storybook
+- **Skill:** QA · [component-stories](../plugins/qa/skills/component-stories/SKILL.md)
+- **You type:** `/lemmi-ai-kit-qa:component-stories <the part, and the states or the change you want>`
+- **You get:** The part with one tested example for each state, and a list of the states that have none
+
+<details><summary>What it produces</summary>
+
+A table of the part's states, made before any example is written; an example for each that is catalogue entry, documentation and test in a real browser; and a report of the changed looks with the pages that show the part. A spec that orders an addition to the library is its starting point
+
+</details>
+
 ### Keep an API request collection beside the code
 
 - **When:** A service exposes an HTTP API that QA or agents call
