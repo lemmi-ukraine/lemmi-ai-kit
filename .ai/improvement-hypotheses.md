@@ -17,6 +17,16 @@
 
 ---
 
+## 2026-12-30
+
+### [INFRA-MODIFIED] a search finds the hand-offs, the closing review names members in more languages, and the context meter is right after a compaction
+- **Category:** Quality
+- **Hypothesis:** By having the closing review's script read a Commands section in plain words as what it is and name in words what it could not judge, we expect at most 1 in 10 closing notes to explain away a red line about that section, where 10 of 13 did in one project before this change.
+- **Signal:** The look back over that project's sessions that is due by 2027-01-22 reads each closing note written on a Core build that carries this change and that gives the result of the script's section 5, lint and format scope. Counted: the notes in which the session calls a red line of that section about the Commands section a false alarm, or explains it away. At most 1 in 10 of the notes read confirms it, 2 in 10 or more refute it, and anything between, or fewer than 10 such notes, leaves it inconclusive.
+- **Risk:** A section in plain words that gives a command of a tool the script does not know passes now, so a file that this command would check goes on without a word about it; the line says `tools named: none`, which a session can read past.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-30 — a search finds the hand-offs, the closing review names members in more languages, and the context meter is right after a compaction
+
 ## 2026-12-29
 
 ### [INFRA-MODIFIED] the lessons guard decodes its input as UTF-8, and a file that another program holds for a moment no longer ends a write in an error

@@ -1609,15 +1609,21 @@ def _store_readme_notes(root: Path) -> list[LintFinding]:
 
 
 def lint_learnings_store(
-    store: LearningsStore, root: Path, since: date | None = None
+    store: LearningsStore,
+    root: Path,
+    since: date | None = None,
+    only: str | None = None,
 ) -> list[LintFinding]:
     """Lint every file of the store that could be read, each named on its own findings, and add
     the store's notes: a store file's name, a title twice in one file, a `Repeats` field that
     names no entry, a `*.md` below the top level, a `### [` heading outside a fence in the
     store's README, and an AGENTS.md line that still sends lessons to the legacy buffer. A part
-    that could not be read is the caller's to report."""
+    that could not be read is the caller's to report. With `only`, a path as the store lists it, the
+    findings and notes of that file alone; its `Repeats` fields are looked up in the whole store."""
     findings: list[LintFinding] = []
     for where, text in store.texts:
+        if only not in (None, where):
+            continue
         if where != _FILE_TARGETS["learnings"]:
             findings += [
                 LintFinding(where, 1, f"store file name: {problem}", note=True)
@@ -1625,7 +1631,9 @@ def lint_learnings_store(
             ]
         findings += lint_learnings(text, where, since)
         findings += _duplicate_title_notes(text, where)
-    findings += _repeats_notes(store)
+    findings += [note for note in _repeats_notes(store) if only in (None, note.where)]
+    if only is not None:
+        return findings
     findings += [
         LintFinding(
             where,

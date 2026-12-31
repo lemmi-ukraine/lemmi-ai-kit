@@ -54,7 +54,7 @@ script through `uv`, which must be available to the agent client, as for the res
 | `nudge_learnings_drain` | Nothing: when a session opens it prints a line if the learnings store is due for a drain, a line if the newest retrospective is overdue, and one to the person if the installed kit has an update waiting or was not checked for updates lately. | Off by default: it prints nothing until a project or a setting switches it on, except one message per session if its script is missing or a line of the settings does not count. |
 | `remind_memory_lessons` | Nothing: after a Write, Edit or MultiEdit of a memory note it adds one line to the session's context, which asks for a lesson in the note to be recorded in the shared intake as well. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
 | `remind_readme_reads` | Nothing: in Claude Code, with each prompt it adds one line to the session's context, which says to read a folder's README before editing under that folder, when git tracks a README below the project root. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
-| `reorient_after_compact` | Nothing: in Claude Code, after a compaction it adds a card of at most 2,000 characters to the session's context: the hand-off note the session wrote, else the newest that lists it, with its status and next step, or the open review starts of the last 14 days when no note lists it. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
+| `reorient_after_compact` | Nothing: in Claude Code, after a compaction it adds a card of at most 2,000 characters to the session's context: the hand-off note the session wrote, else the newest that lists it, with its status and next step. It prints nothing when no note lists the session. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
 | `record_session_usage` | Nothing: in Claude Code, when a session opens, it counts in the background the earlier sessions of the project and of its git worktrees that no record holds yet, in the project's usage ledger. | On in every project that holds `.ai/`; off with `collect = false` in `.ai/kit-usage.toml`. |
 
 **Where a hook reads its `.ai/` files.** In the kit project of the folder the session started in
@@ -456,17 +456,17 @@ shows the newest note whose `Sessions:` line lists the id, and its first line sa
 session may have written that note, about that session's work. It quotes the note's `Written:` line,
 its `**Status:**` line, its `- **Not done` line, with the first indented item below it when the
 label holds nothing or the line ends in `:`, and from `## Continue` its `Next step:` line, else the
-section's first line that is not the "Paste into" prompt; a line the note lacks is left out. When
-no note lists the session, the card lists up to three open review starts of the last 14 days
-instead, newest first, and says that any of them may be another session's task: the records
-`post-task-review` writes in `.ai/tmp/review-starts/`, each with its start time and the newest note
-of its task, or `no hand-off yet`. A record is open while that note's `Safe to close:` line does
-not start with `yes`. Last comes one line naming `AGENTS.md` or `CLAUDE.md` when either changed
-after a task's review start, and naming that task: the note's task, or the newest record listed. In
+section's first line that is not the "Paste into" prompt; a line the note lacks is left out. Last
+comes one line naming `AGENTS.md` or `CLAUDE.md` when either changed after the review start of the
+note's task, which it names too; `post-task-review` records that start in `.ai/tmp/review-starts/`. In
 a linked worktree a file modified before the worktree's `.git` file, or up to a minute after it,
 counts as written by git, not as a change. git writes that file when it makes the worktree and again
 when `git worktree move` moves it, so an edit made in the worktree's first minute, or before a move,
 is not named.
+
+When no note lists the session, the hook prints nothing. It names no other task's note or review
+start, because the session could take it for its own: of 41 compactions counted in one project, 3 had
+a note of the session's own, and at 26 a list of open review starts would have shown another task's.
 
 Every line taken from a note starts with `> `, and the card's first line says those lines are quoted
 from the note and are not the hook's own words; a character that is not printable is printed as
@@ -520,8 +520,8 @@ project folder, and with its second, before this build's last small fixes, in a 
 whose note and switch file were in the main worktree. Asked after a manual `/compact`, the model
 gave the note's path and its next step, which it could not name before the compaction; switched
 off, the hook ran, printed nothing and exited 0. Not tried: an automatic compaction, an editor or
-terminal session, the card of open review starts or of a note another session wrote in a live
-session, and Windows. Not established: whether a session reads its notes less often with the card.
+terminal session, the card of a note another session wrote in a live session, and Windows. Not
+established: whether a session reads its notes less often with the card.
 
 ### The session counter
 

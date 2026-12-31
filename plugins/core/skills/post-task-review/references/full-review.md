@@ -172,10 +172,7 @@ the three commands above are the minimum.
    *resemble* the target; a probe aimed at the pure half while the network-adjacent half held the API
    semantics; fixture **decay**, where the commit that fixes the defect breaks the fixture; **shared
    provenance**, where inverting the match took a live count 16 → 51; a marker-gated linter's silent
-   zero for files it never opened; and a text match that never normalised CRLF. Its § 8 is the reverse,
-   `UNUSABLE` on a checker that works: the probe counts printed lines, a summary line on a clean file
-   included. Before you change the pattern, print one line per finding and nothing else, or probe a
-   hits-only mode through `--cmd` (`--script` passes the file path alone).
+   zero for files it never opened; and a text match that never normalised CRLF.
    A positive must resemble the target too: plant the defect on a line shaped like its real lines.
    (k) **Reading your own side of a contract cannot establish what the other side populates.**
    Two claims about a resume-resolution contract were refuted this way: the producing side was never

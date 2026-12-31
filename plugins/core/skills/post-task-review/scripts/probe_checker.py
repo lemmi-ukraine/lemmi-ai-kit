@@ -56,6 +56,9 @@ from pathlib import Path
 # tell a probed verdict from an unprobed one without re-running anything.
 STAMP = "probe_checker: positive={pos} negative={neg} verdict={verdict}"
 
+# How much of a counted line a message shows.
+_SHOWN = 160
+
 # The whole of a checker's output being one bare integer: what `grep -c` prints.
 _BARE_INTEGER = re.compile(r"\A\s*\d+\s*\Z")
 
@@ -155,7 +158,15 @@ def _run(cmd: str | list[str], fixture: Path) -> tuple[int, str]:
 
 
 def count_matches(cmd: str | list[str], fixture: Path, count_mode: str) -> int:
-    """How many matches did the checker report for this fixture?
+    """How many matches did the checker report for this fixture? As `_counted` reads them."""
+    return _counted(cmd, fixture, count_mode)[0]
+
+
+def _counted(
+    cmd: str | list[str], fixture: Path, count_mode: str
+) -> tuple[int, str | None]:
+    """How many matches the checker reported for this fixture, and the first line that was counted:
+    None when the count was read as a number, or when nothing was counted.
 
     `grep-c` mode reads bare integers off stdout (what `grep -c` prints). `auto` reads
     the same way when the WHOLE output is one bare integer, and counts non-empty lines
@@ -166,7 +177,7 @@ def count_matches(cmd: str | list[str], fixture: Path, count_mode: str) -> int:
     """
     code, out = _run(cmd, fixture)
     if count_mode == "auto" and _BARE_INTEGER.match(out):
-        return int(out)
+        return int(out), None
     if count_mode == "grep-c":
         nums = re.findall(r"^\s*(\d+)\s*$", out, flags=re.MULTILINE)
         if not nums:
@@ -175,9 +186,10 @@ def count_matches(cmd: str | list[str], fixture: Path, count_mode: str) -> int:
                 raise ProbeError(
                     f"checker failed on {fixture.name} (exit {code}); stdout was {out!r}"
                 )
-            return 0
-        return sum(int(n) for n in nums)
-    return len([ln for ln in out.splitlines() if ln.strip()])
+            return 0, None
+        return sum(int(n) for n in nums), None
+    lines = [ln.strip() for ln in out.splitlines() if ln.strip()]
+    return len(lines), lines[0] if lines else None
 
 
 def probe(
@@ -195,7 +207,7 @@ def probe(
             raise ProbeError(f"fixture does not exist: {p}")
 
     pos = count_matches(cmd, positive, count_mode)
-    neg = count_matches(cmd, negative, count_mode)
+    neg, first = _counted(cmd, negative, count_mode)
 
     problems: list[str] = []
     if exact_positive and pos != expect_positive:
@@ -211,7 +223,13 @@ def probe(
     if neg != 0:
         problems.append(
             f"OVER-MATCHING: negative fixture yielded {neg} match(es), expected 0. "
-            "The checker fires on content it should ignore, so its findings are inflated."
+            + (
+                "The checker fires on content it should ignore, so its findings are inflated."
+                if first is None
+                else f"The first line counted is {first[:_SHOWN]!r}. Each printed line counts, so a "
+                "summary line counts as a match: if this is one, print nothing when nothing is found. "
+                "Else the checker fires on content it should ignore, so its findings are inflated."
+            )
         )
 
     verdict = "CAN-SEE" if not problems else "UNUSABLE"

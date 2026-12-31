@@ -921,3 +921,136 @@ def test_a_listed_services_lint_reads_the_team_projects_store(
     assert len(errors) == 1 and errors[0].startswith(f"{store_file}:"), out
     assert "LINT FAILED (1 finding(s))" in out
     assert not (orders / ".ai").exists()
+
+
+# --- one file of the store, named ------------------------------------------------------------------
+
+
+def _count_line(out: list[str]) -> str:
+    (line,) = [line for line in out if line.startswith("--- learnings: ")]
+    return line
+
+
+def test_a_named_store_file_is_linted_alone_and_says_how_much_was_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A session checks the file it wrote. Another session's malformed entry failed that run too,
+    so its close was red for a file it may not edit."""
+    root = s10_project(tmp_path, beta_impact=False)
+    code, out = _run(capsys, root, "learnings")
+    assert code == 1 and len(_errors(out)) == 1, out
+
+    code, out = _run(capsys, root, "learnings", _ALPHA)
+    assert code == 0, out
+    assert _count_line(out) == (
+        f"--- learnings: 0 finding(s), 4 entries read in {_ALPHA}, "
+        "Repeats looked up in 4 file(s) ---"
+    )
+
+    code, out = _run(capsys, root, "learnings", _BETA)
+    assert code == 1, out
+    assert [line.split(":")[0] for line in _errors(out)] == [_BETA]
+    assert "LINT FAILED (1 finding(s))" in out
+
+    code, out = _run(capsys, root, "learnings", _LEGACY)
+    assert code == 0 and f"3 entries read in {_LEGACY}," in _count_line(out), out
+
+
+def test_a_run_over_one_store_file_leaves_out_the_notes_on_the_store(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A lesson below the top level is a note on the store, not on the file that a session wrote."""
+    texts = s10_texts()
+    texts[".ai/learnings/sub/x.md"] = _PITFALLS + _entry("Nested lesson", "below")
+    root = commit_all(write_files(tmp_path, texts))
+    noted = "below the store's top level"
+
+    _, whole = _run(capsys, root, "learnings")
+    code, alone = _run(capsys, root, "learnings", _ALPHA)
+
+    assert len([line for line in whole if noted in line]) == 1, whole
+    assert not [line for line in alone if noted in line], alone
+    assert code == 0 and f"4 entries read in {_ALPHA}," in _count_line(alone), alone
+
+
+def test_a_named_store_files_repeats_are_looked_up_in_the_whole_store(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The field of the one file names an entry of another. A field that names none is noted, and
+    the notes on every other file stay out."""
+    texts = s10_texts()
+    texts[_PART] += _PITFALLS.replace("Common", "More") + _entry(
+        "Seen nowhere", "alpha-task: x", extra=(f"- **Repeats**: {_ALPHA}: No title",)
+    )
+    root = write_files(tmp_path, texts)
+
+    _, out = _run(capsys, root, "learnings", _BETA)
+    assert not [line for line in out if "names no entry of the store" in line], out
+
+    _, out = _run(capsys, root, "learnings", _PART)
+    notes = [line for line in out if "names no entry of the store" in line]
+    assert [line.split(":")[0] for line in notes] == [_PART], out
+
+
+def test_a_named_store_file_is_found_from_any_folder(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The printed command runs inside the plugin, so a relative FILE is read from the project, as
+    a hand-off's is. For a service whose lessons go to its team project it is read from there, and
+    the absolute path that `learnings-file` prints for one works too."""
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    team = team_layout(tmp_path / "team")
+    write_files(team, {_ALPHA: s10_texts()[_ALPHA]})
+    orders = team / "orders"
+    for project in (team, orders):
+        for named in (_ALPHA, str(team.joinpath(*_ALPHA.split("/")))):
+            code, out = _run(capsys, project, "learnings", named)
+            assert code == 0, (project, named, out)
+            assert f"4 entries read in {_ALPHA}," in _count_line(out)
+
+
+@pytest.mark.parametrize(
+    "named",
+    [
+        ".ai/learnings/gone-task.md",
+        ".ai/learnings/README.md",
+        ".ai/learnings/notes.txt",
+        ".ai/learnings/sub/x.md",
+        ".ai/ai-changelog.md",
+    ],
+)
+def test_a_file_that_is_none_of_the_stores_is_a_usage_error_naming_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], named: str
+) -> None:
+    root = write_files(
+        tmp_path, s10_shapes_texts() | {".ai/ai-changelog.md": "# Changelog\n"}
+    )
+    code, out = _run(capsys, root, "learnings", named)
+    assert code == 2, out
+    assert out == [f"error: no lesson file of this project's store: {named}"]
+
+
+@pytest.mark.parametrize("named", [_HELD, _ALPHA])
+def test_a_part_of_the_store_that_cannot_be_read_is_named_beside_one_file_too(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], named: str
+) -> None:
+    """It is the file itself, or another one, in which a `Repeats` field may find its entry."""
+    root = s10_project(tmp_path, commit=False)
+    root.joinpath(*_HELD.split("/")).mkdir()
+    code, out = _run(capsys, root, "learnings", named)
+    assert code == 2, out
+    (line,) = [line for line in out if line.startswith("NOT CHECKED: ")]
+    assert line.startswith(f"NOT CHECKED: {_HELD} cannot be read ("), line
+    assert out[-1].startswith("LINT NOT CHECKED (0 finding(s)): ") and _HELD in out[-1]
+
+
+def test_the_inventory_of_a_named_store_file_lists_its_entries_alone(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = s10_project(tmp_path)
+    code, out = _run(capsys, root, "learnings", _ALPHA, "--list-entries")
+    assert code == 0, out
+    assert _listed(out) == [(_ALPHA, title) for title in s10_titles(_ALPHA)]
+    assert _count_line(out) == "--- learnings: 4 entries in 1 file(s) ---"

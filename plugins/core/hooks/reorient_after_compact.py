@@ -21,9 +21,8 @@ maintainer of this file.
   so a named pipe or a large file cannot hold the hook past the registration's timeout.
 - Every line taken from a note starts with `> ` and passes through `clean`, so a note can neither
   pass for this hook's own words nor start a line of its own.
-- The fallback card lists the review starts of the last 14 days (`RECORD_DAYS`) of the hook's own
-  clock, `time.time()`, which `decide` reads once and only for that card: a record is never
-  removed, so an older one would stay on the card for good.
+- When no note names the session it prints nothing. It names no other task's note or open review
+  start, because nothing says whose that is.
 - It exits 0 on every path and prints the card, one `systemMessage` about a switch file it
   cannot use, or nothing; its registered command ends in `exit 0` too. Like every hook, it is one
   file that imports only the standard library.
@@ -52,25 +51,18 @@ RECORD_BYTES = 4 * 1024 * 1024  # a record lists every branch and tag of each re
 # git writes a new worktree's files after its `.git` file (0.01 s to 0.2 s after, measured on
 # 2026-12-16), so a file modified this soon after that file counts as written by the checkout.
 CHECKOUT_SECONDS = 60
-OPEN_RECORDS = 3
-RECORD_DAYS = 14
 
-# A slug as `review_weight.py` accepts one, and a note's file name: its day, its slug and an
-# optional `--<part>`. The slug is matched whole, so `other-task.md` is no note of `task`.
+# A slug as `review_weight.py` accepts one: a `Task:` line that holds anything else names no record.
 SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
-NOTE_NAME = re.compile(
-    r"[0-9]{4}-[0-9]{2}-[0-9]{2}-(?P<slug>[a-z0-9-]+?)(?:--[a-z0-9]+)?\.md"
-)
 
 # The ledger lines above a note's first `## ` heading, then the lines the card quotes. `- **Not
 # done` takes every form of the label: `- **Not done:**`, `- **Not done**:`, `- **Not done
 # (...):**` and `- **Not done** (...):` among them.
-TASK, SESSIONS, WRITTEN, SAFE = "Task:", "Sessions:", "Written:", "Safe to close:"
+TASK, SESSIONS, WRITTEN = "Task:", "Sessions:", "Written:"
 STATUS, NOT_DONE = "**Status:**", "- **Not done"
 CONTINUE, NEXT_STEP, PASTE = "## Continue", "Next step:", "Paste into"
 
 QUOTE = "> "
-NO_NOTE = "no hand-off yet"
 # Fixed ASCII text. The wording is a reviewer's question; the tests read only the `> ` marks.
 QUOTED = (
     'Lines that start with "> " are quoted from the note as written, not said by this hook: '
@@ -81,11 +73,6 @@ LISTED_INTRO = (
     "Compaction card: no hand-off note names this session on its Written line. The newest that "
     "lists it, below, may have been written by another session and describe that session's "
     "work. " + QUOTED
-)
-RECORDS_INTRO = (
-    "Compaction card: no hand-off note lists this session. The open review starts of this "
-    "project, newest first, each with the newest note of its task; any of them may be another "
-    "session's task: read the note before you act on it."
 )
 
 
@@ -285,37 +272,6 @@ def task_start(folders: list[str], slug: str) -> float | None:
     return next((start for start in starts if start is not None), None)
 
 
-def open_records(folder: str, now: float) -> list[tuple[float, str, str | None]]:
-    """Up to OPEN_RECORDS open review starts of the folder from the last RECORD_DAYS days before
-    `now`, newest first: (start, slug, the newest note of the task or None). An older record is
-    passed over as if absent, and one that starts after `now` counts as started now. Open: that
-    note's `Safe to close:` does not start with `yes`, or there is no such note."""
-    try:
-        with os.scandir(os.path.join(folder, *RECORD_PARTS)) as entries:
-            slugs = [
-                entry.name[:-5] for entry in entries if entry.name.endswith(".json")
-            ]
-    except FileNotFoundError:
-        return []
-    newest: dict[str, str] = {}
-    for path in notes(folder):
-        named = NOTE_NAME.fullmatch(os.path.basename(path))
-        if named is not None:
-            newest.setdefault(named["slug"], path)
-    found: list[tuple[float, str, str | None]] = []
-    for slug in slugs:
-        start = record_start(folder, slug) if SLUG.fullmatch(slug) else None
-        if start is None or now - start > RECORD_DAYS * 24 * 60 * 60:
-            continue
-        note = newest.get(slug)
-        lines = read_note(note) if note is not None else None
-        if _value(_ledger(lines or [], SAFE), SAFE).startswith("yes"):
-            continue
-        found.append((start, slug, note))
-    found.sort(reverse=True)
-    return found[:OPEN_RECORDS]
-
-
 def when(epoch: float) -> str:
     return time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(epoch))
 
@@ -358,21 +314,6 @@ def _note_parts(
     )
     body = [_quote(text) for text in found if text is not None]
     return [intro, "Note: " + clean(path)], body, _value(_ledger(lines, TASK), TASK)
-
-
-def _records_card(
-    folders: list[str], now: float
-) -> tuple[list[str], list[str], str, float] | None:
-    for folder in folders:
-        rows = open_records(folder, now)
-        if rows:
-            body = [
-                f"- {slug}, started {when(start)}, hand-off: "
-                + (NO_NOTE if note is None else clean(note))
-                for start, slug, note in rows
-            ]
-            return [RECORDS_INTRO], body, rows[0][1], rows[0][0]
-    return None
 
 
 def elision(count: int) -> str:
@@ -1073,14 +1014,10 @@ def decide(raw: bytes, environ: Mapping[str, str]) -> str:
     card = (
         _note_card(folders, session) if isinstance(session, str) and session else None
     )
-    if card is not None:
-        head, body, slug = card
-        start = task_start(folders, slug)
-    else:
-        records = _records_card(folders, time.time())
-        if records is None:
-            return ""
-        head, body, slug, start = records
+    if card is None:
+        return ""
+    head, body, slug = card
+    start = task_start(folders, slug)
     if start is not None:
         since = start
         if main is not None:  # the checkout wrote the worktree's files when it was made

@@ -275,9 +275,10 @@ positive reads 0 and the verdict flips to BLIND. There, make the checker print n
 finds nothing. `--count-mode lines` forces the line reading back.
 
 **The trap is that the FAIL is a true statement about the wrong quantity, and it points at the
-innocent party**: it accuses the *pattern* of over-matching when the defect is the *counting unit*.
-Read literally, it sends you to rewrite a correct pattern. Before believing an OVER-MATCHING verdict,
-run the checker by hand on the negative fixture and look at what it actually printed. The same hand
+innocent party**: it accuses the *pattern* of over-matching when the defect is the *counting unit*,
+and sends you to rewrite a correct pattern. So the report shows the first line it counted on the
+negative fixture: read that line before you believe an OVER-MATCHING verdict, and when it does not
+settle it, run the checker there by hand and look at all it printed. The same hand
 run on the planted fixture, every finding it prints read first, is where an `--expect-positive-exact`
 count comes from: one plant can trip several findings, so a count written by hand fails a checker
 that works, and a count adopted unread pins a blind spot as the expected count.

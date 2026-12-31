@@ -6,7 +6,8 @@ the plugin cache. This module places only the files a project owns and edits:
 - **managed** — owned by the kit and safe to update on upgrade. Overwritten only
   with `force`. Defined by rule rather than by a path list: everything placed under
   `.ai/` that is neither one of the seeds below (the stateful logs, the store's
-  README and the registers) nor the one adaptable file named after them. Today
+  README, the registers and the two files a search and the formatter read) nor the
+  one adaptable file named after them. Today
   that is the spec templates in `.ai/templates/`,
   `.ai/git-stacked-pr-workflow.md` **and** the self-ignoring `.gitignore` in each
   local-only folder (`_LOCAL_ONLY_FOLDERS`) — which is why naming the templates
@@ -24,8 +25,9 @@ the plugin cache. This module places only the files a project owns and edits:
   version, because an old version can be the project's choice.
 - **seeds** — written once, then owned by the project: `AGENTS.md`, `CLAUDE.md`,
   the stateful `.ai/*.md` logs (changelog, hypotheses), the learnings store's
-  `.ai/learnings/README.md` and the registers a project fills in
-  (`_SEED_REGISTER_FILES`), and at a team setup, which names the team's packs, the team
+  `.ai/learnings/README.md`, the registers a project fills in
+  (`_SEED_REGISTER_FILES`) and the two files that a search and the formatter read in
+  `.ai/` (`SEARCH_RULES_FILE`, `RUFF_SETTINGS_FILE`), and at a team setup, which names the team's packs, the team
   kit file `.ai/team-kit.toml`: the release part of the installed kit's version, those
   packs and the docs home when one is named (`team_kit_text`). With a docs home named, also the
   places of a team project (`team_setup`): a `.gitkeep` in each folder it still needs, and
@@ -81,6 +83,7 @@ from lemmi_ai_kit import (
     checks,
     core_manifest,
     link_text,
+    secret_forms,
     team_project,
     team_setup,
     workspace,
@@ -251,7 +254,7 @@ KIT_NEW_SUFFIX = ".kit-new"
 # project's own ignore rules already cover the folder, git ignores the rule too, which
 # is harmless: the notes stay ignored. Generated here rather than shipped under
 # `assets/ai/`: a star in a payload folder would also ignore every other file put there
-# in the kit's own tree. No other ignore file is ever written; the project's root
+# in the kit's own tree. No other file with rules for git is ever written; the project's root
 # `.gitignore` is not touched.
 _LOCAL_ONLY_FOLDERS: tuple[str, ...] = (
     "tmp",
@@ -261,6 +264,80 @@ _LOCAL_ONLY_FOLDERS: tuple[str, ...] = (
     "consolidation-gates",
 )
 _SELF_IGNORING = b"*\n!.gitignore\n"
+
+# What git ignores, a search program skips, so an agent's search answered "nothing found" for notes
+# that were there. Of the local-only folders, these two hold notes that a later session looks for.
+_SEARCHED_FOLDERS: tuple[str, ...] = ("handoffs", "retrospectives")
+# Files that often hold keys, beside the names the kit refuses to push (`secret_forms.REFUSED_NAMES`).
+# There the content of a key in text form decides, because many are public; a search has no such second
+# look, so it passes over all of them.
+_MORE_KEY_FILES: tuple[str, ...] = (
+    "*.env",
+    "*.key",
+    "*.pem",
+    "*.ppk",
+    ".npmrc",
+    "[aA]pp[sS]ettings*.json",
+    "hosts.yml",
+    "local.settings.json",
+    "secrets*.json",
+    "secrets*.toml",
+    "secrets*.y*ml",
+)
+# The folders of a repository that no search is meant for.
+_UNSEARCHED_FOLDERS: tuple[str, ...] = (".git/", "node_modules/", ".venv/")
+# Read by ripgrep, on which many agents' search tools are built, and by the kit's own file search, both
+# before any `.gitignore`, and never by git. A line that opens a folder therefore outranks the rules of
+# every repository inside it, for ruff as well: the scratch folder, where clones and worktrees lie, is not
+# opened, and below the two that are, `_UNSEARCHED_FOLDERS` stay shut. A line that shuts a name holds in such
+# a repository too, because ripgrep reads this file past the repository's own `.git`: so each key name stands
+# behind an opened folder, and a clone in the scratch folder keeps its tracked `appsettings.json`. A seed,
+# because a project adds its own folders with people's data to it, and a refresh that wrote over those lines
+# would open them. Generated here, as the file above is: shipped under `assets/ai/` it would hold for searches
+# in the kit's own tree.
+SEARCH_RULES_FILE = ".ai/.ignore"
+_SEARCH_RULES = "\n".join(
+    (
+        "# What an agent's search finds in this folder. ripgrep, the program behind many search tools, skips",
+        '# what git ignores and then answers "nothing found". It reads this file first; git never reads it.',
+        "# The last line that matches a file or a folder decides.",
+        "",
+        "# Notes for a later session: found, also where the project's own .gitignore names one of the two",
+        "# folders. A rule for .ai/ as a whole, there or in .git/info/exclude, still shuts both from above.",
+        *(f"!/{folder}/{rest}" for folder in _SEARCHED_FOLDERS for rest in ("", "**")),
+        "",
+        "# The scratch folder can grow very large, and a clone in it has ignore rules of its own.",
+        "/tmp/",
+        "",
+        "# Not meant for a search, in a repository that lies among the notes. These lines and the key files'",
+        "# stand below every line that opens a folder.",
+        *_UNSEARCHED_FOLDERS,
+        "",
+        "# Files in the two folders that often hold keys: not found. Each name stands behind its folder, because",
+        "# a search in a clone in the scratch folder reads this file too, and a bare name would hide files of the",
+        "# clone. The names count in this letter case, and a search with a file pattern outranks this file: *.json",
+        "# or .ai/** still finds one, so keep keys out of both folders.",
+        *(
+            f"/{folder}/**/{name}"
+            for folder in _SEARCHED_FOLDERS
+            for name in (*secret_forms.REFUSED_NAMES, *_MORE_KEY_FILES)
+        ),
+        "",
+        "# Two lines more shut a folder with people's data to a search that names no file pattern, wherever in",
+        "# this folder it lies:",
+        "# <folder>/",
+        "# **/<folder>/**",
+        "",
+    )
+).encode()
+
+# ruff reads `.ignore` files as well, so without this file its formatter and its linter would go through
+# the two folders that the search rules open. It takes its settings for a Python file from the nearest
+# settings file above it and from no other, so for the rest of `.ai/` this one has to name the project's
+# own (`extend`); a name that leads to no file stops every run of ruff in the project. A seed for that line.
+RUFF_SETTINGS_FILE = ".ai/ruff.toml"
+# Where ruff looks for the settings of a folder, in its order.
+_RUFF_NAMES: tuple[str, ...] = (".ruff.toml", "ruff.toml", "pyproject.toml")
 
 _CLAUDE_PLACEHOLDERS: dict[str, Literal["user", "auto", "internal"]] = {
     "{{SKILLS_USER}}": "user",
@@ -484,16 +561,45 @@ def _docs_home_line(home: str) -> str:
     return f"{team_project.DOCS_HOME_KEY} = {json.dumps(home, ensure_ascii=False)}"
 
 
+def _ruff_settings_of(target: Path) -> str | None:
+    """The file in the project `target` that ruff takes its settings from, or None without one. A
+    `pyproject.toml` counts with no settings for ruff in it, since they may come later."""
+    return next((name for name in _RUFF_NAMES if (target / name).is_file()), None)
+
+
+def _ruff_settings(extended: str | None) -> bytes:
+    """What `.ai/ruff.toml` holds, `extended` the project's own settings file, if it has one."""
+    lines = [
+        "# ruff, the Python formatter and linter, reads .ai/.ignore too, which opens these two folders to a",
+        "# search. This file keeps ruff out of them. ruff follows only the nearest settings file, so for every",
+        "# other Python file in .ai/ the line `extend` brings in the project's own settings.",
+    ]
+    if extended is None:
+        lines += [
+            '# The project had none when this file was written. Take the "# " off once it has:',
+            '# extend = "../pyproject.toml"',
+        ]
+    else:
+        lines += [
+            "# Change it when that file gets another name: without the file, every run of ruff stops.",
+            f'extend = "../{extended}"',
+        ]
+    folders = ", ".join(f'"{folder}"' for folder in _SEARCHED_FOLDERS)
+    return "\n".join((*lines, f"extend-exclude = [{folders}]", "")).encode()
+
+
 def plan(
     manifest: Manifest,
     team_packs: Sequence[str] = (),
     ai_folder: bool = True,
     docs_home: str | None = None,
+    ruff_settings: str | None = None,
 ) -> list[PlannedFile]:
     """Compute every project-owned file a scaffold would place: with `team_packs`, a team
     setup's, the team kit file too, which names `docs_home`; without `ai_folder`, the folder-only seed of a monorepo's
     service folder, `AGENTS.md` and `CLAUDE.md` alone, so no `.ai/` there moves the kit project
-    off the repository's top folder. Raises `ValueError` for a team setup when the installed kit
+    off the repository's top folder. `ruff_settings` is the project's own settings file for ruff, which
+    the one in `.ai/` names. Raises `ValueError` for a team setup when the installed kit
     cannot read its own release, which the file must hold, and for a team setup with no `.ai/`
     folder, where that file would go."""
     if team_packs and not ai_folder:
@@ -516,6 +622,10 @@ def plan(
         planned.append(
             PlannedFile(f".ai/{folder}/.gitignore", _SELF_IGNORING, "managed")
         )
+    if ai_folder:
+        settings = _ruff_settings(ruff_settings)
+        planned.append(PlannedFile(SEARCH_RULES_FILE, _SEARCH_RULES, "seed"))
+        planned.append(PlannedFile(RUFF_SETTINGS_FILE, settings, "seed"))
 
     agents = _with_attribution((root / "templates" / "AGENTS.md").read_bytes())
     planned.append(PlannedFile(AGENTS_MD, agents, "seed"))
@@ -1040,7 +1150,7 @@ def scaffold(
     if docs_home is not None:
         linked = _link_reason(target, team_project.TEAM_KIT_FILE) is not None
         home = _docs_home_of(target, docs_home, linked or not (team_packs and reseed))
-    planned = plan(manifest, team_packs, ai_folder, home)
+    planned = plan(manifest, team_packs, ai_folder, home, _ruff_settings_of(target))
     if home is not None:
         planned += _team_places(target, home)
     _refuse_what_is_in_the_way(target, planned)

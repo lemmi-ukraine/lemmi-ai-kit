@@ -112,6 +112,63 @@ def test_a_bare_integer_checker_that_never_matches_is_still_reported_blind(
     assert "BLIND" in result.stdout
 
 
+def test_over_matching_shows_the_line_it_counted_and_says_what_counts(
+    tmp_path: Path,
+) -> None:
+    """A checker that works and ends each run with a summary line was told that its pattern fires on
+    content it should ignore, so its author went to mend a pattern that was right."""
+    positive, negative = _fixtures(tmp_path)
+    body = (
+        f"hits = [line for line in text.splitlines() if {_NEEDLE!r} in line]\n"
+        "print('\\n'.join([*hits, f'read 1 file, {len(hits)} hit(s)']))\n"
+    )
+    result = _run(
+        "--script",
+        str(_checker(tmp_path, "summary.py", body)),
+        "--positive",
+        str(positive),
+        "--negative",
+        str(negative),
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "OVER-MATCHING: negative fixture yielded 1 match(es)" in result.stdout
+    assert "'read 1 file, 0 hit(s)'" in result.stdout
+    assert "a summary line counts as a match" in result.stdout
+
+
+def test_a_pattern_that_is_too_wide_shows_the_content_it_matched(
+    tmp_path: Path,
+) -> None:
+    positive, negative = _fixtures(tmp_path)
+    wide = _checker(
+        tmp_path,
+        "wide.py",
+        "print('\\n'.join(line for line in text.splitlines() if 'a' in line))\n",
+    )
+    result = _run(
+        "--script", str(wide), "--positive", str(positive), "--negative", str(negative)
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "OVER-MATCHING: negative fixture yielded 2 match(es)" in result.stdout
+    assert "'alpha'" in result.stdout
+
+
+def test_a_count_that_was_read_as_a_number_shows_no_line(tmp_path: Path) -> None:
+    """Nothing was counted by lines, so a word on summary lines would send the reader astray."""
+    positive, negative = _fixtures(tmp_path)
+    result = _run(
+        "--script",
+        str(_checker(tmp_path, "two.py", "print(2)\n")),
+        "--positive",
+        str(positive),
+        "--negative",
+        str(negative),
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "OVER-MATCHING: negative fixture yielded 2 match(es)" in result.stdout
+    assert "summary line" not in result.stdout
+
+
 def test_script_runs_the_checker_with_no_shell(tmp_path: Path) -> None:
     """The checker sits in a folder named `$HOME%PATH%`: sh expands the first and cmd.exe the
     second, inside double quotes too, so the checker is found only if no shell reads its path."""

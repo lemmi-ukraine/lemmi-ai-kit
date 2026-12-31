@@ -372,7 +372,7 @@ Fifteen days later the identical defect blocked the pipeline again.
    header and the next `## ` header. Then run, and read the verdict:
 
    ```bash
-   uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint learnings --project "<absolute project root>"
+   uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint learnings "<the file you wrote>" --project "<absolute project root>"
    ```
 
    It validates section placement, entry format, and category slugs, and checks each Entity id against the registry: an unknown or malformed id is reported as a note and never blocks, so the entry stays as written (`--project` takes the absolute project root: a relative path resolves inside the plugin, so the lint exits 2 for a store that exists). **This call was labelled

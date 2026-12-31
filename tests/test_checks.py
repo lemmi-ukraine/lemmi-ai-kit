@@ -3019,7 +3019,7 @@ def test_a_named_readme_is_linted_though_the_directory_run_skips_it(
     assert f"{readme}:1: ERROR missing required section '## Scope'" in out
 
 
-def test_a_file_with_any_target_but_handoffs_is_a_usage_error(
+def test_a_file_with_a_target_that_takes_none_is_a_usage_error(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     root = _project(
@@ -3028,10 +3028,11 @@ def test_a_file_with_any_target_but_handoffs_is_a_usage_error(
         changelog=_GOOD_CHANGELOG,
         hypotheses=_GOOD_HYPOTHESES,
     )
-    for target in ("learnings", "changelog", "hypotheses", "all"):
+    for target in ("changelog", "hypotheses", "all"):
         assert main(["lint", target, "x.md", "--project", str(root)]) == 2, target
         out = capsys.readouterr().out
-        assert f"FILE is only valid with the 'handoffs' target, not '{target}'" in out
+        told = "FILE is only valid with the 'handoffs' and 'learnings' targets"
+        assert f"{told}, not '{target}'" in out
 
 
 def test_a_named_hand_off_that_does_not_exist_is_a_usage_error_naming_it(

@@ -92,26 +92,26 @@ Report each to the user to resolve by hand; never retry with `--force` or `--res
 Before any run with `--force` or `--reseed`, run the same command with `--dry-run --diff`
 added, show the user the files it lists as overwritten and their diffs, and write only on
 their yes. A diff is never cut: when it is long, save the output to a file under `.ai/tmp/`
-(where the scaffold has not run yet, the system's temporary folder: there is no `.ai/tmp/`
-and no ignore file there) and give the user its path with the list of files.
+(before the first scaffold, to the system's temporary folder) and give the user its path.
 
-The `.ai/` scaffolding includes five local-only folders, `.ai/tmp/`, `.ai/handoffs/`,
-`.ai/retrospectives/`, `.ai/consolidation-gates/` and `.ai/usage/` (the usage ledger's), each
-with one self-ignoring `.gitignore` (`*`, then `!.gitignore`): git ignores every
-note in them but not that file, unless the project's own ignore rules already cover
-the folder (harmless: the notes stay ignored). The script edits no other ignore
-file, so the project's root `.gitignore` stays exactly as it was.
+The scaffold writes five local-only folders, `.ai/tmp/`, `.ai/handoffs/`, `.ai/retrospectives/`,
+`.ai/consolidation-gates/` and `.ai/usage/`, each with one self-ignoring `.gitignore` (`*`, then
+`!.gitignore`): git ignores every note in them but not that file, unless the project's own ignore
+rules already cover the folder. A search skips what git ignores, so `.ai/.ignore` opens hand-offs
+and retrospectives to it, key files apart, and `.ai/ruff.toml` keeps ruff, which reads that file too,
+out of both. The script edits no other ignore file: the root `.gitignore` stays exactly as it was.
 
-- A root rule that covers such a folder only partly (say `.ai/handoffs/*` with
-  `!.ai/handoffs/README.md`) is overridden by the seeded `*`, because a folder's
-  own `.gitignore` outranks the root one (and within one file the last matching
-  line decides): to keep a file there tracked, put its negation (`!README.md`)
-  below the `*` in the folder's own `.gitignore`, which a re-run of the script
-  leaves alone and only `--force` resets to the two seeded lines.
-- Notes committed before the seed stay tracked, because an ignore rule never
-  untracks a file: tell the user to run `git rm --cached <file>` for any they
-  want untracked, and do not run it yourself, since it stages a deletion in
-  their next commit.
+- Both folders stay shut to a plain `rg` from above (it needs `--hidden`) and under a root rule for
+  `.ai/` as a whole. A file pattern (`*.json`, `.ai/**`) finds key files too, so none belongs there.
+- A folder with people's data is shut to a search without such a pattern by two lines at the end
+  of `.ai/.ignore`: `<folder>/` and `**/<folder>/**`.
+- An older project gets both files from a re-run. Never add one to a service's `.ai/` that holds only
+  working folders, or the kit takes the service for a project of its own: there the lines go into a
+  `.ignore` at its top, `.ai/` before each folder. A bare key name hides the service's own files.
+- To keep a file in one of the five tracked, put `!README.md`, say, below the `*` of the folder's own
+  `.gitignore`, which wins over a root rule. A re-run leaves that line alone; `--force` resets it.
+- Notes committed before the seed stay tracked: tell the user to run `git rm --cached <file>` for
+  any they want untracked, and do not run it yourself, since it stages a deletion.
 
 If `.claude/skills/` contains copies of kit skills (from the retired pip
 installer), tell the user what actually happens, which is **not** shadowing:
