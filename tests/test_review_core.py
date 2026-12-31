@@ -10,6 +10,7 @@ printed. A control beside each one shows that the plain command misses it, so th
 positive and not a case every instrument passes.
 """
 
+import itertools
 import os
 import re
 import shutil
@@ -3696,6 +3697,44 @@ def test_a_name_that_starts_with_a_letter_outside_ascii_is_named_with_its_reader
     assert any(x.startswith("symbols: 4 derived from definition lines") for x in lines)
 
 
+@pytest.mark.parametrize("name", ["$fetch", "cup$"])
+def test_a_name_with_a_dollar_sign_lists_its_readers(tmp_path: Path, name: str) -> None:
+    """Such a name is searched as it is written: `$` at the front stands for no end of a line, and one
+    at the end is a part of the name, though no letter."""
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / "web" / "api.ts", f"export function {name}(url) {{\n}}\n")
+    _write(repo / "web" / "page.ts", f'const cups = {name}("/cups");\n')
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "a caller")
+    _write(repo / "web" / "api.ts", f"export function {name}(url, options) {{\n}}\n")
+    lines = _section(_run(repo), 3)
+    assert any(x.startswith(f"{name} (signature changed): ") for x in lines), lines
+    assert "  UNKNOWN\tweb/page.ts\t1 hit(s)" in lines, lines
+
+
+def test_each_of_many_removed_names_lists_its_reader(tmp_path: Path) -> None:
+    """The names are searched a part at a time, and none may be lost where one part ends, nor behind
+    the first parts. There is one name fewer than a run takes, so the last part is not a full one."""
+    source = _SCRIPT.read_text(encoding="utf-8")
+    (most,) = re.findall(r'"--max-symbols", type=int, default=(\d+)', source)
+    (part,) = re.findall(r"^_NAMES_A_SEARCH = (\d+)$", source, re.MULTILINE)
+    names = [f"pour_{n:03}" for n in range(int(most) - 1)]
+    assert len(names) > 2 * int(part), "control: no two full parts and a rest"
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / "src" / "cups.py", "".join(f"def {x}(): ...\n" for x in names))
+    _write(repo / "lib" / "reader.rb", "\n".join(names))
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "many names")
+    _write(repo / "src" / "cups.py", "")
+    lines = _section(_run(repo), 3)
+    found = [
+        name.split(" ")[0]
+        for name, reader in itertools.pairwise(lines)
+        if reader == "  UNKNOWN\tlib/reader.rb\t1 hit(s)"
+    ]
+    assert found == names, lines
+
+
 def _read_by_indentation(run: _Run) -> list[str]:
     return [x for x in _section(run, 3) if "so it is read by indentation" in x]
 
@@ -3960,12 +3999,14 @@ _FORMS = {
         "    static int _poured;": "_poured",
         "    partial void OnPoured();": "OnPoured",
         "    abstract protected void Heat();": "Heat",
+        "    [Key] [Required] public int Code { get; set; }": "Code",
     },
     "app/Forms.java": {
         "    private String[] names = {};": "names",
         "    private @Nullable String title;": "title",
         '    @Column(name = "leaf") private String leaf;': "leaf",
         "    @Override public String toString() {": "toString",
+        '    @Named("main") @Inject @Lazy private Repo repo;': "repo",
         "    default void rinse() {": "rinse",
         "    protected Forms(Lid lid) {": "Forms",
         "public @interface Poured {": "Poured",
@@ -4032,6 +4073,7 @@ export default class extends Kettle {
         private set;
     public int this[int at] => at;
     public static Cup operator +(Cup left, Cup right) => left;
+    public static implicit operator Money(decimal value)
     Task Load(int id);
     [HttpGet("cups")]
 """,
@@ -4216,6 +4258,38 @@ def test_a_name_that_no_keyword_opens_can_be_common_and_is_counted_then(
     assert told in lines
     assert sum(line.startswith("  UNKNOWN\tlib/reader_") for line in lines) == rows
     assert run.result.returncode == code
+
+
+def test_a_common_name_is_only_counted_when_its_readers_do_not_fit_the_list(
+    tmp_path: Path,
+) -> None:
+    """Fifteen files fit a list of fifteen, so each of them is named."""
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / "app" / "Cup.cs", "public string Size;\n")
+    for n in range(15):
+        _write(repo / "lib" / f"reader_{n}.cs", "// Size\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "a common word")
+    _write(repo / "app" / "Cup.cs", "")
+    lines = _section(_run(repo), 3)
+    assert sum(line.startswith("  UNKNOWN\tlib/reader_") for line in lines) == 15
+    assert not [line for line in lines if "not listed" in line], lines
+
+
+def test_a_table_at_the_left_edge_is_no_common_name(tmp_path: Path) -> None:
+    """A keyword opens it, so of many readers of a table with a changed entry the first are named."""
+    repo = _base_repo(tmp_path / "repo")
+    table = "export const TIMEOUTS = {\n  open: 1,\n  pour: 2,\n};\n"
+    _write(repo / "web" / "times.ts", table)
+    for n in range(17):
+        _write(repo / "lib" / f"reader_{n}.ts", "wait(TIMEOUTS.pour);\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "a table")
+    _write(repo / "web" / "times.ts", table.replace("pour: 2", "pour: 3"))
+    lines = _section(_run(repo), 3)
+    assert sum(line.startswith("  UNKNOWN\tlib/reader_") for line in lines) == 15
+    cut = "dependents: TIMEOUTS: 2 more outside file(s) not listed (--max-files 15)"
+    assert cut in lines, lines
 
 
 def test_names_that_a_keyword_opens_are_searched_before_the_other_ones(
