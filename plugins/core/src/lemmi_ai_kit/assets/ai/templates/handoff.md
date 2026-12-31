@@ -2,7 +2,8 @@
 # Hand-off: {slug}
 
 <!--
-HOW TO USE (delete this comment and every instruction line before you hand over)
+HOW TO USE (delete this comment and every instruction line before you hand over; only the line under Continue that begins
+"Did you build this work" stays, because it speaks to a later session)
 - Copy to `.ai/handoffs/{YYYY-MM-DD}-{slug}.md`: the date is the day you write it, `{slug}` the slug on the `Task:` line. A second
   note of the task that day goes to `{YYYY-MM-DD}-{slug}--{part}.md`, `{part}` 1 to 12 lowercase letters or digits. Keep line 1,
   the version label, as it is.
@@ -74,7 +75,12 @@ HOW TO USE (delete this comment and every instruction line before you hand over)
     otherwise stop, change nothing, and report that this session may be closed: while it is open, later sessions count it as a holder.
 - Status is one of `in-progress`, `blocked` or `ready-for-review`, then text after a dash. A note nobody has started reads
   `in-progress - not started`; work stays `ready-for-review` until the reader has run Verification, never "done".
-- Check it before you hand over: run the support CLI's hand-off lint (`lint handoffs <this file>`) on this one file -> LINT PASSED;
+- When Status changes, and after each push or post, write Status, Continue and the summary anew, then search the whole note, its
+  ledger lines too, for what is now false: a word on the state, a count, a checksum. The lint does not see it: a note passed
+  while eight of its other lines spoke against its new Status.
+- Check it before you hand over: run the support CLI's hand-off lint (`lint handoffs <this file>`) on this one file -> LINT PASSED,
+  and `1 under v3` in the line above it (`0 under v3`: line 1 is not the label, so most of this form was not checked;
+  `0 under` a higher number: the kit has a newer form than this copy);
   when it records a digest, also `lint handoffs <this file> --check-digests` -> LINT PASSED. In the first precondition, write the
   absolute folder of the Core plugin you ran it from in place of `${CLAUDE_PLUGIN_ROOT}`, which a receiver's shell may not set, and
   the project's absolute folder in place of `<absolute project root>`.
@@ -113,7 +119,7 @@ Safe to close: no - <reason>
 
 - Gates, one line each, including the ones not run: `<gate>` done, evidence `<path or command>` | NOT run, because <reason>
 - **Not done:** <every item left over, with its owner; a commit, the lessons, the review or the close left to the next reader is listed here by name, never implied>
-- Blocked on: <a decision or an event, if any>
+- Blocked on: <a decision or an event, if any, and the step that makes the missing result once it is there, or "no step makes it yet">
 
 ## Continue
 Paste into a NEW session opened in `<folder>`: `Read <absolute path of this file> and follow it.`

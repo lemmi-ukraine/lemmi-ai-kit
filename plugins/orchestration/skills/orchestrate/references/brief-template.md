@@ -263,6 +263,12 @@ the brief: apply each one to the brief you are about to send.
 - **A brief that has a test changed shows that the test is there at the starting commit,** by one
   precondition for each: `git grep -nF "<test name>" <commit> -- <test file>` -> a line. It prints
   nothing, with exit 1, for a missing name and for a missing file.
+- **Names and fixed words are taken from the file that defines them, never typed from memory.** Print
+  a signature, a field name or a key from the code, or compare the brief with the code by a checker
+  that has found a planted wrong name: of 45 parameter lists quoted in one project's notes, 2 held
+  names that the code lacks. A brief that asks for a filled form names the form's file, and the author
+  runs one filled form through its check first: a list of fields typed from memory held 6 of 12, and a
+  prescribed status word that the check refuses cost five sessions a round each.
 - **The brief's first lines say what to read before the first command.** A brief that lists its
   state commands or preconditions above the line that points at the standing rules puts the
   delegate's first shell call ahead of that read, and the first call is where a leading assignment
