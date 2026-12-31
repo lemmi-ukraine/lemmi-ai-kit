@@ -59,8 +59,11 @@ took a behaviour out, put one in or changed one, go through the sweep too, step 
 ## 3. What goes into the report
 
 - **The form** is that of the `plan-critic` skill, [Finding Format](../../plan-critic/references/finding-format.md#finding-format),
-  with the prompt's own words as the anchor and the exact new text as the resolution. The problem is told as what
-  the model will do: "Given an empty list, it makes up an entry." Say whether you saw that in an answer or expect it.
+  with the prompt's own words as the anchor and the exact new text as the resolution, written by
+  [writing-a-prompt.md](writing-a-prompt.md). Take only the fields from there. That page is made for plans, whose author
+  mends small faults in silence: here every finding is shown, and its severity goes by what the wrong answer does to
+  the person who gets it. The problem is told as what the model will do: "Given an
+  empty list, it makes up an entry." Say whether you saw that in an answer or expect it.
 - **Taste is dropped.** When you cannot finish the sentence "Given ..., the model will ...", the finding is a
   preference: a nicer word, another order, a shorter text.
 - **Missing knowledge stands apart** from the faults, under a heading of its own, each piece with its source and

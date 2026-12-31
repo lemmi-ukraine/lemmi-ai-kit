@@ -267,7 +267,7 @@ For each potentially affected documentation file:
 
 #### 7c-extra. Prompt Cross-Reference Sweep (prompt text was modified, in a file of its own or in code, or a plan, spec or review holds a draft of it)
 
-Is it text that a product sends to a model? Open [prompt-review.md](prompt-review.md) first and answer its questions one by one. Then, for every prompt:
+Is it text that a product sends to a model? Open [prompt-review.md](prompt-review.md) first and answer its questions one by one; new or repaired text for it follows [writing-a-prompt.md](writing-a-prompt.md). Then, for every prompt:
 
 1. When a behavioral feature is removed or added, search the whole prompt, with its injected partials and sub-prompt files, for every phrase that implies or enables it, the passages on errors and fallbacks first.
 2. A single stale reference in a downstream partial is enough for the model to revert to old behavior — treat every mention as load-bearing.
