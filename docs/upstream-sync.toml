@@ -394,6 +394,7 @@ note = [
     "Local override, 2026-12-27: references/register-and-validator-pitfalls.md gains three pitfalls: a dead name swapped for a live one can invent a call edge (git log -S on both ends, again with --all -m for an end it does not find), a verdict change leaves false sentences that no table holds, and two branches' edits to one long paragraph or table row are merged word by word with git merge-file on that line alone. Re-apply on the next sync.",
     "Local override, 2026-12-30: references/register-and-validator-pitfalls.md states the sentences of the 2026-12-27 override in other words; rules, conditions, figures and commands are the same. Re-apply on the next sync.",
     "Local override, 2026-12-30 (document and row): SKILL.md wants document and row in every pointer, and a document or a captured event for what an outside service does; assets/flow-map-template.md says that the tables hold the facts, and points to the filled example; references/evidence-and-close.md says why our own code does not show what an outside service does; references/register-and-validator-pitfalls.md prices a pile of old findings by reading. Re-apply on the next sync.",
+    "Local override, 2026-12-31: references/register-and-validator-pitfalls.md sends a reader whose copy of .ai/git-stacked-pr-workflow.md lacks the section on trying a merge to Core's packaged copy. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -785,6 +786,7 @@ note = [
     "Local override, 2026-12-31 (guide for skill authors): references/rule-text-review.md has a changed line read with the heading above it. Re-apply on the next sync.",
     "Local override, 2026-12-31: references/review-checklist.md gains one item at the end of Step 3 on a hook that a change adds to the project (the script found through the project folder, the tracked settings file with a test, each way out run once, the project's own instructions searched for the shape that it refuses). Re-apply on the next sync.",
     "Local override, 2026-12-31 (teams, clones and shared records): references/review-checklist.md has a row in Step 7 for a service of a team, the pull request offered as a link in its task with the words to say after the merge; references/doc-impact-matrix.md asks that a page for newcomers is tried once from an empty folder by somebody without the kit, or that the report says nobody did. Re-apply on the next sync.",
+    "Local override, 2026-12-31: Step 9 of references/review-checklist.md has the close_state.py line printed above the Step Inventory, where section 0 of the 2026-12-27 override puts it, no longer beside it as the 2026-12-15 override said. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -811,6 +813,7 @@ note = [
     "Local override, 2026-12-30: Step 3 runs the tests that the joined diff reaches on all layers' fixes merged onto the top of the stack, once, in place of the whole suite that the 2026-12-27 override asked for. The file has as many lines as before. Re-apply on the next sync.",
     "Local override, 2026-12-30 (the question names the rewrite): the stop before the cascade asks by name for the rewrite and the force-push of the branches, and whether another session works on them, because a yes to the fixes is no yes to that. It keeps link and unstack of 2026-12-27. The file has as many lines as before. Re-apply on the next sync.",
     "Local override, 2026-12-31 (open faults and readers): the three endings of a fault stand in the verdict rules, and a thread marked OUT-OF-SCOPE is resolved for older code's fault only. The file has as many lines as before. Re-apply on the next sync.",
+    "Local override, 2026-12-31: Step 6 drops the clause of the 2026-12-27 override that had a fix reply name the pull request that brings the fix into the layer, because the step's own rule is never to write that the fix is in another pull request; the auth note opens with the rule to use only a token that the operator put into the environment or a credential store themselves, never a pasted one. The file has as many lines as before. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -838,6 +841,7 @@ note = [
     "Local override, 2026-12-30 (comments counted without jq): references/posting-protocol.md, section 6, adds how to count the posted comments where jq is missing. Re-apply on the next sync.",
     "Local override, 2026-12-31 (waves and questions): Step 8: only a yes that names a class of posts with its condition covers the next one. Re-apply on the next sync.",
     "Local override, 2026-12-31 (open faults and readers): a costly change that one pass found clean is read by scout-review too, or the report says one pass, nothing found; open comments that hold a merge are the list of open faults; an old fault goes to the operator report by name (references/reading-the-change.md), and an unsettled finding of scout-review is a question there and in references/reviewing-test-code.md. Re-apply on the next sync.",
+    "Local override, 2026-12-31: references/reading-the-change.md reads the jobs of a run with --paginate --slurp, into an array of pages, and the check runs of a head with --paginate, because a page holds 30. Re-apply on the next sync.",
 ]
 
 [[skills]]

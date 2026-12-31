@@ -124,12 +124,12 @@ Blocker or Major whose fix is one trivial change (step 2), posted as `todo (bloc
 ### A claim about a check is settled by the job's log
 
 A description that says its tests fail on purpose, or that the suite passed, is a claim until you read the log. First
-group the head's check runs (`repos/{owner}/{repo}/commits/<headRefOid>/check-runs`) by the run id in their
-`details_url`: an edit to the pull request can start a second run that skips the tests and shows the gate
-failed beside a real run that passed.
+group the head's check runs (`repos/{owner}/{repo}/commits/<headRefOid>/check-runs`, with `--paginate`, as a page holds
+30) by the run id in their `details_url`: an edit to the pull request can start a second run that skips the tests and
+shows the gate failed beside a real run that passed.
 
 ```bash
-gh api repos/{owner}/{repo}/actions/runs/{run_id}/jobs > jobs.json                          # the job ids
+gh api --paginate --slurp repos/{owner}/{repo}/actions/runs/{run_id}/jobs > jobs.json       # the job ids, in an array of pages
 gh api --allow-escape-sequences repos/{owner}/{repo}/actions/jobs/{job_id}/logs > job.log   # refused without the flag
 ```
 
