@@ -116,9 +116,11 @@ meant. A state you leave out keeps its row, with the reason.
    margin, width or layout on the part's own element. Examples do the same.
 4. **Read [Writing an example](references/writing-examples.md) before you write the first example,** and before you
    change the steps of one that fails.
-5. **Write the documentation in the example file:** what the part is for, when to take it, and which part to take
+5. **Read [New style lines](references/new-style-values.md) before you write a style:** its values come from the
+   library's tokens, and a check reads the lines you add.
+6. **Write the documentation in the example file:** what the part is for, when to take it, and which part to take
    instead when it does not fit.
-6. The part, its examples and its documentation go into one pull request.
+7. The part, its examples and its documentation go into one pull request.
 
 ## Step 5: Run the checks
 
