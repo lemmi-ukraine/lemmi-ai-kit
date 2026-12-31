@@ -157,6 +157,7 @@ Create three documents (spec, tasks, test plan); a design document is added only
 1. Create `.specs/{task-name}/spec.md`, with the optional `**Ticket:**` line under its title (`references/spec-folder.md` in the `plan-critic` skill, "The Ticket Line")
 2. Start from `.ai/templates/spec.md`; a project without it, from `${KIT_CORE_PLUGIN_ROOT}/src/lemmi_ai_kit/assets/ai/templates/spec.md`. It holds these sections, and `requirements.md` and `design.md` beside it the longer rules for each:
    - **Problem Statement**, **Actors** and **Acceptance Scenarios** (User Stories with Gherkin OR Use Cases)
+   - **Screens**: a row for each state that somebody will see after the change, or the one line that none changes (`references/screen-list.md` in the `post-task-review` skill)
    - **Non-Functional Requirements** and **Scope**
    - **Technical Approach**, which opens with the smallest version that would do, and **Files to Create/Modify**. A change that shows somebody a screen says before any file is planned which part of the project's library of screen parts each element is built from, as the library's catalogue (Storybook, for one) names it
    - **Documentation Impact**, the spec's table of project docs to update (`references/human-docs.md` in the `post-task-review` skill says how to fill it)
@@ -185,7 +186,7 @@ Create four documents, with a user approval gate after each. Requirements and de
 1. **Requirements**: Create `.specs/{task-name}/requirements.md`
    - Use `.ai/templates/requirements.md` as the starting template
    - Fill in all sections based on task analysis and codebase exploration
-   - See `references/requirements-guide.md` in the `plan-critic` skill for Gherkin syntax, actor identification, adversarial scenario generation, and AI pipeline patterns
+   - See `references/requirements-guide.md` in the `plan-critic` skill for Gherkin syntax, actor identification, adversarial scenario generation, and AI pipeline patterns, and `references/screen-list.md` in the `post-task-review` skill for its section "Screens"
    - Write `overview.md`, then **run the plan-critic self-review** (the `plan-critic` skill) — full review, within its own run cap. If any Blockers or Questions remain unresolved, surface them in the presentation.
    - **STOP.** Show `overview.md` first, updated for anything the review changed, then present to user. Wait for explicit approval before continuing.
 

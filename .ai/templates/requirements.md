@@ -11,6 +11,7 @@
 >   - **User Stories + Gherkin**: primary actor is a human user; flow is goal-driven; branching is simple.
 >   - **Use Cases**: primary actor is a system, job runner, timer, or external API; flow has multiple sequential steps, branching, or exception paths.
 >   - Both formats may coexist in the same document for different feature areas.
+> - `Screens` — the rows when somebody will see or meet something different, else its one line. A row replaces no scenario: it names the one it shows.
 > - `AI Pipeline Behavior` — include only when the feature involves AI model interaction (LLM calls, Realtime API, prompt construction). Omit otherwise.
 > - All other sections are mandatory.
 >
@@ -175,6 +176,27 @@ Feature: {Feature title — one capability area}
 - **E1 — {Error condition}**: At step {N}, if {error}: {error-handling steps}. Use case ends with failure; {postcondition (failure) enforced}.
 
 <!-- Add more Use Cases (UC-02, UC-03, ...) for additional system-level flows. -->
+
+## Screens
+
+<!-- Only when somebody will see or meet something different. If not, one line in place of what follows:
+     "None changes, searched <where> for <what>." The rows come from the request and from today's screens, not from finished code, one for
+     each state a person comes to. What each cell has to hold, and how to find the rows that nobody named:
+     `references/screen-list.md` in the post-task-review skill. A row says what the person sees; what the screen is built from is asked
+     later, under "Elements of the Screen". -->
+
+- **Goal:** {who gets what done, in one sentence}
+- **Today:** {each screen that changes, as it is now, in one line; `new` for one that is not there yet}
+- **Start:** A: {role, data, settings; what the browser has kept; what the server will answer}. B: {the differences to A}.
+- **Ways here:** {all that leads to the first screen: menus, links, mails, addresses}. Search: {what you searched for, and where}
+- **Comes up unasked:** {windows, messages and banners that can be due on these screens, and which goes first}. Search: {the same}
+
+| # | The person | The screen then shows | No longer there | Asked for by |
+|---|---|---|---|---|
+| 01 | Start A: {one action, the control by its label} | **{Screen}:** "{words on it}", exactly {n} {things} | "{old words}" | {`AC-01`, the person's words, `as today` or `guess`} |
+
+- **Stays odd:** {a known fault that a person will still meet, and who accepted it | nothing known}
+- **On no screen:** {what no row can show, and where it is checked | nothing}
 
 ## AI Pipeline Behavior
 

@@ -219,3 +219,41 @@ def test_the_comparison_sees_a_section_that_only_one_side_has() -> None:
         _listed_sections("# Skill\n")
     with pytest.raises(AssertionError):
         _listed_sections(skill.replace("spec.md", "other.md"))
+
+
+# The page on the list of a change's screens holds the form of the list, and both spec forms hold it
+# too, because a small fix has no spec. One of them changed alone would ask for other rows.
+_LIST_PAGE = "references/screen-list.md"
+
+
+def _screen_block(text: str) -> str:
+    """The first list from its goal to its last line, with every placeholder in one kind of bracket."""
+    _, goal, rest = text.partition("\n- **Goal:** ")
+    body, last, tail = rest.partition("\n- **On no screen:** ")
+    if not (goal and last):
+        raise AssertionError("no list of screens from its goal to its last line")
+    block = goal + body + last + tail.split("\n", 1)[0]
+    return block.replace("{", "<").replace("}", ">")
+
+
+@pytest.mark.parametrize("form", ["requirements.md", "spec.md"])
+@pytest.mark.parametrize("copy", list(_FORMS))
+def test_each_spec_form_asks_for_the_screens_as_the_page_does(
+    form: str, copy: str
+) -> None:
+    page = _read(shipped_skill_dirs()["post-task-review"] / _LIST_PAGE)
+    text = _read(_FORMS[copy].with_name(form))
+    assert "\n## Screens\n" in text
+    assert _screen_block(text.partition("\n## Screens\n")[2]) == _screen_block(page)
+    # The comment above the list too: it holds the one line for a change that nobody sees.
+    assert _under(text, "## Screens") == _under(_read(_FORMS["seeded"]), "## Screens")
+
+
+def test_the_comparison_of_the_lists_sees_a_changed_column() -> None:
+    page = "\n- **Goal:** <who>\n\n| # | The person |\n\n- **On no screen:** <what>\nmore\n"
+    assert _screen_block(page) == _screen_block(
+        page.replace("<", "{").replace(">", "}")
+    )
+    assert _screen_block(page) != _screen_block(page.replace("The person", "Who"))
+    with pytest.raises(AssertionError):
+        _screen_block("\n- **Goal:** <who>\n")
