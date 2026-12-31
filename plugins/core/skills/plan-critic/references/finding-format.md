@@ -104,7 +104,7 @@ Present the document normally, and always end it with this record line, the reco
 "Name the gates" bullet cites:
 
 ```
-> Plan self-review complete: run {1 or 2}. N issues found, M resolved, K unresolved. Saved review: {its path in the spec's reviews/, or "none" for a plan outside a spec folder}.
+> Plan self-review complete: run {1 or 2}. N issues found, M resolved, K unresolved. This run still found: {the kinds of finding, or "nothing"}; its fixes were read by {who, or "nobody else"}. Saved review: {its path in the spec's reviews/, or "none" for a plan outside a spec folder}.
 ```
 
 M counts the findings fixed in the document and K those left open: marked `[UNRESOLVED]`, or a

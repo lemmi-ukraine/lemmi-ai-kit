@@ -175,6 +175,9 @@ provider", is two docs that link each other.
 | terms, statuses, fields or limits to look up | `<docs>/reference/` | [reference-table.md](references/reference-table.md) |
 | steps to follow, or anything else | no folder fits. Say so, propose `<docs>/` itself, and ask | |
 
+A journey tells what a user goes through today, and it stays. The screens that a planned change will show are asked for before its code and stand in
+the plan of that change, not here: `references/screen-list.md` in the `post-task-review` skill.
+
 When another installed plugin has a skill for user journey maps, let it make the map. Then put its content as Markdown into
 `journeys/`, with the header, the "Based on" line and the list of changes of the template. When it writes a file, tell the member where, and
 leave it there.

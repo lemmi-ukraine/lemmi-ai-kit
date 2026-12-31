@@ -100,6 +100,12 @@ Task 3 (no deps) ──┘                                Task 5 (depends on 3)
 - **Test requirements** (red first: `references/tests-that-can-fail.md` in the `post-task-review` skill): {each `TC-` id with the assertion that fails today and the value it gets, never a missing name; each old test that the change breaks}
 - **Status**: [ ] Not started
 
+<!-- Users will see the change: its last task is "Walk through the change in the running app". It depends on every
+     task before it, and somebody who built none of them does it with `lemmi-ai-kit-qa:change-walk`. Done when each
+     row of the list of screens has an outcome on the build of the commit to be merged, and the record stands where
+     the merge is decided. Without the QA pack: a second person opens that build on invented data and writes down,
+     row by row, what they saw. Nobody can: the task ends as "not run", with the reason. -->
+
 <!-- Add more tasks as needed. Maximum 15 tasks per spec — split into separate specs if more are required. -->
 
 ## Deviations Log

@@ -187,6 +187,23 @@ domain name, not the historical path) — even if the old module is still import
 - Use `PromptTemplate` enum for type-safe template names.
 - Use prompt loader with validation + caching.
 - Centralize generation params in settings; no hardcoded temps/tokens.
+- **Before you write or change a template's text,** open `references/writing-a-prompt.md` in the
+  `post-task-review` skill (Core pack): nine rules for text that a model receives.
+- **An answer that judges has its fields in the order of thinking:** whether to judge at all, the
+  reasoning, the evidence, and the score last. A model writes them one after another and cannot go
+  back, so a score in front turns the reasoning into its excuse. Say so in a comment beside the
+  fields, or somebody sorts them. (Asserted: look up in the provider's page which order it follows.)
+- **A test compares a template's names with the fields of its request model, in both directions,**
+  because a field that no template reads raises no error. Take the names the way your loader does;
+  for `str.format`:
+
+  ```python
+  names = {name for _, name, _, _ in string.Formatter().parse(template) if name}
+  assert names == set(SummaryRequest.model_fields)
+  ```
+
+  A field that only code reads is named in the test. For each optional field, fill the template once
+  with it empty and read the sentence that comes out.
 
 ### Prompt Storage
 

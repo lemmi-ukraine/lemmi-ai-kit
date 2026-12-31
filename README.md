@@ -8,7 +8,7 @@
 
 A coding agent writes code when you ask for it. This kit adds the work around the code: agreeing what to
 build, checking what came out, and remembering what went wrong last time. It gives **Claude Code** and
-**Codex** 50 skills in optional packs. A *skill* is a page of instructions that your agent follows, not
+**Codex** 52 skills in optional packs. A *skill* is a page of instructions that your agent follows, not
 code your project depends on. A *pack* is a plugin, an add-on for your agent, that holds some of the skills.
 
 **Who it is for:** developers and teams who use Claude Code or Codex and want to see a plan before the code.
@@ -74,7 +74,8 @@ export to be, you then hold these files, and no code yet:
 ```
 
 You approve and the agent builds. Your `AGENTS.md` then has it run the skill `post-task-review`, which checks the
-result; if that does not happen, type the skill's name. Its report opens with one line, here from an example:
+result; if that does not happen, type the skill's name. Its report opens with what you have to do and
+this line, here from an example:
 
 ```text
 Safe to close: no - 2 uncommitted task path(s): src/export.py, tests/test_export.py; pushed; 0 lesson(s) for csv-export in .ai/learnings.md and .ai/learnings/
@@ -206,8 +207,8 @@ flowchart LR
 |---|---|---|
 | Shape | Turn an idea into a team task, or check requirements someone else wrote | `product-brief`, `requirements-review` |
 | Plan | Size the change, write the spec, tasks and test plan, have them challenged, and stop for your approval; or check test cases someone else wrote | `spec-driven-dev`, `test-planner`, `plan-critic`, `test-case-review` |
-| Build | Code with your packs' conventions, which load by themselves in Claude Code | the coding-convention skills of the Python pack |
-| Review | Check a branch or a pull request | `branch-diff-review` and `pr-review-concise` with Orchestration |
+| Build | Code with your packs' conventions, which load by themselves in Claude Code | the coding-convention skills of the Python pack; `component-stories` for a shared library of screen parts |
+| Review | Check a branch or a pull request; have somebody else look at a visible change in the running app | `branch-diff-review` and `pr-review-concise` with Orchestration; `change-walk` |
 | Close | Check your own finished work, update the docs it affects and save its lessons | `post-task-review`, `task-learnings` |
 | Learn | Turn saved lessons into project rules, with your approval | `learning-consolidator` |
 | Release | Decide whether a release candidate may go out | `release-readiness` |
@@ -230,7 +231,9 @@ for one session, its parts are *slices*, and *dependent PRs* are pull requests t
 | <a id="check-requirements-others-wrote-before-building-on-them"></a>[Check requirements others wrote before building on them](docs/workflows.md#check-requirements-others-wrote-before-building-on-them) | `requirements-review` | QA |
 | <a id="check-test-cases-others-wrote-against-their-requirements"></a>[Check test cases others wrote against their requirements](docs/workflows.md#check-test-cases-others-wrote-against-their-requirements) | `test-case-review` | QA |
 | <a id="decide-whether-a-release-candidate-may-go-out"></a>[Decide whether a release candidate may go out](docs/workflows.md#decide-whether-a-release-candidate-may-go-out) | `release-readiness` | QA |
+| <a id="have-somebody-else-look-at-a-visible-change"></a>[Have somebody else look at a visible change](docs/workflows.md#have-somebody-else-look-at-a-visible-change) | `change-walk` | QA |
 | <a id="agree-what-to-build-before-coding"></a>[Agree what to build before coding](docs/workflows.md#agree-what-to-build-before-coding) | `spec-driven-dev` | Planning |
+| <a id="keep-every-state-of-a-shared-screen-part-in-its-catalogue"></a>[Keep every state of a shared screen part in its catalogue](docs/workflows.md#keep-every-state-of-a-shared-screen-part-in-its-catalogue) | `component-stories` | QA |
 | <a id="keep-an-api-request-collection-beside-the-code"></a>[Keep an API request collection beside the code](docs/workflows.md#keep-an-api-request-collection-beside-the-code) | `spec-driven-dev` | Planning |
 | <a id="map-a-team-of-service-repositories"></a>[Map a team of service repositories](docs/workflows.md#map-a-team-of-service-repositories) | `kit-setup` | Core |
 | <a id="keep-the-status-of-a-teams-tasks"></a>[Keep the status of a team's tasks](docs/workflows.md#keep-the-status-of-a-teams-tasks) | `team-progress` | Team |
@@ -306,7 +309,7 @@ Start with Core, then add the packs your work needs.
 |---|---|---|
 | [Core](plugins/core/README.md) | Project and team setup, the review of plans and of finished work, which tests to run, lessons saved at each close | — |
 | [Planning](plugins/planning/README.md) | Turning an idea into a task, and a larger task into a reviewed spec before code | Core ≥ 1.5.0 |
-| [QA](plugins/qa/README.md) | Test plans, reviews of requirements and test cases, and what a release has not verified | Core ≥ 1.5.0 |
+| [QA](plugins/qa/README.md) | Test plans, reviews of requirements and test cases, a library of screen parts, a walk through a visible change, and what a release has not verified | Core ≥ 1.5.0 |
 | [Operations](plugins/operations/README.md) | Finding a cause in logs, mapping how a flow runs, testing whether a metric means anything | Core ≥ 1.5.0 |
 | [Team](plugins/team/README.md) | One page with the status of every task of a team, and shared docs checked against the code | Core ≥ 1.5.0 |
 | [Learning](plugins/learning/README.md) | Reading past sessions for repeated mistakes, turning saved lessons into rules | Core ≥ 1.5.0 |
@@ -446,7 +449,7 @@ pack's `codex plugin add` line again; `codex plugin list` lists the packs.
 |---|---|---|
 | `AGENTS.md`, `CLAUDE.md` | rules for working with an agent, with your commands and conventions filled in | you; edit freely |
 | `.ai/learnings/` and the logs in `.ai/` | the lessons of each task, and logs that the skills write | you; never overwritten |
-| `.ai/critical-journeys.md`, `.ai/host-rules.md`, `.ai/review-rules.md` | three lists for you to fill: the user journeys that must not break, the traps of your computers, and your team's review rules | you; never overwritten |
+| `.ai/critical-journeys.md`, `.ai/host-rules.md`, `.ai/release-steps.md`, `.ai/review-rules.md` | four lists for you to fill: the user journeys that must not break, the traps of your computers, the steps a release needs and no merge does, and your team's review rules | you; never overwritten |
 | `.ai/templates/` | templates for specs and test plans, and a hand-off template for a note to the next session | the kit; one that you changed is kept, with the kit's new text beside it |
 
 [Every file, and what a refresh changes](docs/adoption-guide.md#what-it-writes-and-who-owns-it)

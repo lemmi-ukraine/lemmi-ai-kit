@@ -118,7 +118,7 @@ Safe to close: no - <reason>
 **Status:** in-progress
 
 - Gates, one line each, including the ones not run: `<gate>` done, evidence `<path or command>` | NOT run, because <reason>
-- **Not done:** <every item left over, with its owner; a commit, the lessons, the review or the close left to the next reader is listed here by name, never implied>
+- **Not done:** <every item left over, with its owner; one that waits for something to happen names who brings that about, else it says dropped; a commit, the lessons, the review or the close left to the next reader is listed here by name, never implied>
 - Blocked on: <a decision or an event, if any, and the step that makes the missing result once it is there, or "no step makes it yet">
 
 ## Continue

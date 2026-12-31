@@ -42,7 +42,10 @@ Numbered. They hold everything the steps assume, and the steps assume nothing el
 5. **The parameters the case depends on**, defined once, with concrete numbers only as the worked
    example, and every hidden assumption made explicit: one item or several, which variant, per unit
    or per batch.
-6. **The environment.**
+6. **For a case on a screen, what the browser has kept and what each service answers:** signed in or not, an
+   earlier choice or draft, a window that is due; a service that answers, refuses or is late. Two runs that
+   differ in one of these see different screens.
+7. **The environment.**
 
 An attachment the case needs is described in words (what it contains), not only linked. A start
 location's name matches its address. A value nobody has decided is marked `[UNGROUNDED]`, with

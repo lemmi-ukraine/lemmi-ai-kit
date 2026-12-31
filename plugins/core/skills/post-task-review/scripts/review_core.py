@@ -101,7 +101,8 @@ USAGE (from anywhere inside the repository)
     --assertion TOKEN  also count a line that holds this fixed string as an assertion; repeatable.
                      The built-in tokens are case-sensitive: a capitalised form such as C#'s
                      Assert.Equal( needs `--assertion Assert.`
-    --max-rows N     list at most N removed or changed assertion rows (default 40); the rest are
+    --max-rows N     list at most N removed or changed assertion rows, and at most N added marks
+                     that switch a test off (default 40); the rest are
                      counted as NOT CHECKED
 
 OUTPUT: a header, seven numbered sections (changed files, diff stat, dependents, line endings, lint
@@ -161,6 +162,7 @@ import tempfile
 import unicodedata
 import warnings
 from collections import Counter, defaultdict, deque
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import NamedTuple
 
@@ -492,6 +494,16 @@ _NAME_ONLY = re.compile(
     r"\b\w*_(?=(?:assert|expect)\w*\()|\bassert\w*\b(?=\s*(?:=[^=]|[,)\]]|$))|\bexpect\w*\b(?!\s*[({<.]|\s+do\b)"
 )
 _COMMENT_STARTS = ("#", "//", "/*", "*")
+# A mark that skips a test, expects it to fail, or runs it alone, in the forms that the usual runners
+# have. `#[ignore]` is Rust's and no comment.
+_OFF_MARK = re.compile(
+    r"\bmark\.(?:skip(?:if)?|xfail)\b|\bpytest\.(?:skip|xfail|importorskip)\("
+    r"|@(?:unittest\.)?(?:skip(?:If|Unless)?|expectedFailure)\b|\.skipTest\(|\bSkipTest\b"
+    r"|\b(?:it|test|describe|context|suite)(?:\.\w+)*"
+    r"\.(?:skip|skipIf|runIf|todo|fixme|fails|failing|only)\b"
+    r"|(?<![\w.])(?:x(?:it|test|describe)|(?<!def )f(?:it|describe))\(|\bthis\.skip\(\)|\bt\.Skip(?:f|Now)?\("
+    r"|@(?:Disabled|Ignore)\b|\[Ignore\b|\bSkip\s*=(?!=)|#\[ignore\b"
+)
 _ROW_KINDS = ("REMOVED", "CHANGED", "MOVED?", "DELETED")
 _ROW_LINES = 5
 _ROW_WIDTH = 120
@@ -2024,11 +2036,20 @@ def _added_text(
     """Every line the diff adds to a code file and every line of an untracked test file, by its
     stripped text, with the place it was added at."""
     pool: dict[str, deque[tuple[str, int]]] = defaultdict(deque)
+    for path, number, text in _added_lines(hunks, root, untracked, rule):
+        pool[text.strip()].append((path, number))
+    return pool
+
+
+def _added_lines(
+    hunks: list[_Hunk], root: Path, untracked: list[str], rule: list[str] | None
+) -> Iterator[tuple[str, int, str]]:
+    """Path, line and text of what `_added_text` holds, in the order of the diff."""
     for hunk in hunks:
         if Path(hunk.path).suffix.lower() in _CODE_EXTENSIONS:
             for offset, text in enumerate(hunk.added):
                 if text.strip():
-                    pool[text.strip()].append((hunk.path, hunk.new_line + offset))
+                    yield hunk.path, hunk.new_line + offset, text
     for path in untracked:
         file = root / path
         if (
@@ -2043,13 +2064,68 @@ def _added_text(
                 data.decode("utf-8", "replace").splitlines(), start=1
             ):
                 if text.strip():
-                    pool[text.strip()].append((path, number))
-    return pool
+                    yield path, number, text
+
+
+def _is_off_mark(text: str) -> bool:
+    line = text.strip()
+    if line.startswith(_COMMENT_STARTS) and not line.startswith("#["):
+        return False
+    return bool(_OFF_MARK.search(line))
+
+
+def _print_off_marks(
+    report: _Report,
+    hunks: list[_Hunk],
+    added: Iterable[tuple[str, int, str]],
+    read: set[str],
+    deleted: set[str],
+    max_rows: int,
+) -> None:
+    """Each mark in `read`, the changed test files, that switches a test off and that the change
+    adds. One added mark answers one identical removed one, also of a test file in `deleted` (the
+    old name of a renamed one is such a file), and is printed with that place: in most languages the
+    line does not name its test, so the same words can have moved with it or stand on another one."""
+    gone: dict[str, deque[tuple[str, int]]] = defaultdict(deque)
+    for hunk in hunks:
+        if hunk.path in read or hunk.path in deleted:
+            for number, text in enumerate(hunk.removed, hunk.old_line):
+                if _is_off_mark(text):
+                    gone[text.strip()].append((hunk.path, number))
+    lost = {text: len(places) for text, places in gone.items()}
+    alone: list[str] = []
+    paired: list[str] = []
+    for path, number, text in sorted(added):
+        if path not in read or not _is_off_mark(text):
+            continue
+        row = f"{path}:{number}\t{_clip(text.strip())}"
+        place = _take(gone, text)
+        if place is None:
+            alone.append(f"switched off\t{row}")
+        else:
+            others = lost[text.strip()] - 1
+            more = f" and {others} other place(s)" if others else ""
+            paired.append(
+                f"switched off?\t{row}\tidentical text removed at {place}{more} in the base"
+            )
+    marks = alone + paired
+    listed = marks[: max(max_rows, 0)]
+    for mark in listed:
+        print(mark)
+    print(
+        f"added marks that switch a test off: {len(marks)} (switched off {len(alone)}, "
+        f"switched off? {len(paired)}) in {len(read)} changed test file(s) read"
+    )
+    if len(marks) > len(listed):
+        report.fail(
+            f"test changes: {len(marks) - len(listed)} more mark(s) not listed "
+            f"(--max-rows {max_rows})"
+        )
 
 
 def _take(pool: dict[str, deque[tuple[str, int]]], text: str) -> str | None:
-    """The place an identical line was added at, used up so that one added line answers one
-    removed line."""
+    """The place in `pool` of an identical line, used up so that one added line answers one removed
+    line."""
     places = pool.get(text.strip())
     if not places:
         return None
@@ -2309,6 +2385,15 @@ def _test_changes(
             print(
                 f"other removed lines: none in {modified_read} modified test file(s) read"
             )
+        alive = {path for path in readable if letters.get(path) != "D"}
+        _print_off_marks(
+            report,
+            hunks,
+            _added_lines(hunks, root, untracked, rule),
+            alive - set(unread),
+            set(readable) - alive,
+            args.max_rows,
+        )
     print(
         "LIMIT: a line is an assertion when it holds a token (assert*, expect*, should, .toX(, "
         "t.Error or t.Fatal calls, raises, all matched case-sensitively, plus each --assertion: "
@@ -2317,8 +2402,13 @@ def _test_changes(
         "comment, so a "
         "data-driven pin, an assertion built by a helper and the later lines of a multi-line "
         "assertion are seen by their token lines only (a needle table shows in the other removed "
-        "lines count: open it by hand); stronger or weaker is not judged; skip and xfail markers "
-        "are not read; MOVED? means identical text was added elsewhere, not that it still guards "
+        "lines count: open it by hand); stronger or weaker is not judged; a mark "
+        "that switches a test off (skip, xfail, only, Ignore and the like) is seen in its usual "
+        "forms; a test switched off by a setting, a condition or a file name is not, nor is a "
+        "raised limit or a silenced lint rule, nor a mark whose own line stayed while the test "
+        "under it was deleted; switched off? means an identical mark was removed at the place "
+        "named, not that it stood on the same test: read the test at both places; "
+        "MOVED? means identical text was added elsewhere, not that it still guards "
         "the same thing; what covers it now and the broken version are for the review to fill in "
         "and stay UNKNOWN until read."
     )

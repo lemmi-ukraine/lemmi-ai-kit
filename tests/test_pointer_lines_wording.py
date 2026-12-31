@@ -8,6 +8,8 @@ What each remaining test asserts:
 * `test_the_post_task_review_pointer_counts_both_groups_of_cases`: the post task review pointer counts both groups of cases
 * `test_every_count_of_the_dimensions_is_the_number_the_reference_holds`: every count of the dimensions is the number the reference holds
 * `test_the_short_page_lints_the_lesson_it_asks_for`: the lesson check of the short closing page, run as its words say, lints the project's lesson file: a planted entry without its category fails, the full entry passes
+* `test_the_report_opens_with_what_the_person_has_to_do`: the report's order: what the person has to do and the closing lines stand before the rest
+* `test_the_short_page_stays_under_its_size`: the first page, which every small task reads whole, stays under its limit
 """
 
 import re
@@ -224,3 +226,36 @@ def test_the_short_page_lints_the_lesson_it_asks_for(
     assert linted.returncode == expected, output
     if left_out is not None:
         assert target.name in output and "Category" in output, output
+
+
+_REPORT_ORDER = {
+    _SHORT_PAGE: (
+        re.compile(r"The whole report, in this order:(?P<report>[^.]*)\."),
+        ("what the person has to do", "closing lines", "plan lines", "six answers"),
+    ),
+    _POST_TASK_REVIEW: (
+        re.compile(r"```(?P<report> ## Post-Task Review .*?)```"),
+        (
+            "what the person has to do",
+            "scripts/close_state.py",
+            "| Mandated step |",
+            "| What the person asked for",
+            "### 2. ",
+        ),
+    ),
+}
+
+
+@pytest.mark.parametrize("page", _REPORT_ORDER)
+def test_the_report_opens_with_what_the_person_has_to_do(page: str) -> None:
+    pattern, parts = _REPORT_ORDER[page]
+    found = pattern.search(_raw(page).replace("\n", " "))
+    assert found is not None, f"{page} no longer states the order of the report"
+    places = [found["report"].find(part) for part in parts]
+    assert -1 not in places, f"{page} leaves out a part of {parts}: {places}"
+    assert places == sorted(places), f"{page} has another order than {parts}: {places}"
+
+
+def test_the_short_page_stays_under_its_size() -> None:
+    size = len(_raw(_SHORT_PAGE).encode("utf-8"))
+    assert 0 < size < 8700, f"the first page has {size} bytes, the limit is 8,700"

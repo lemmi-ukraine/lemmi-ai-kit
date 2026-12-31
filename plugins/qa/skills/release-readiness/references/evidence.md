@@ -223,7 +223,8 @@ theirs. Each verification method reaches release time as something different
 - `manual`: a recorded manual run or a signed checklist with its Verified on line naming the
   candidate's build and the environment. A checklist is recorded as a Runs row: its items as
   results, the build and the environment from its Verified on line, and Attempts `final-only`
-  unless its reruns are recorded.
+  unless its reruns are recorded. A walk through everything people see that changed since the last
+  release, on the candidate's build, is such a run once each place stands in it with its result.
 - `observability`: an `after-release` entry that names the metric and its window, never a
   substitute for a result.
 - `accepted-unverified`: counts only through a waiver read from the waiver store, or a no-test

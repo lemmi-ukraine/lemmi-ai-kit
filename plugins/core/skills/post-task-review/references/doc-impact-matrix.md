@@ -6,6 +6,17 @@
 > matrix of their own: tell the others to add the same row, and condition its acceptance on which
 > matrix the project uses.
 
+**Your own table is read by a script** (`_matrix_rows()` in `scripts/review_core.py`, given with `--matrix`), so write it in this form:
+
+- Each table opens with a heading row whose first cell begins with `Code path`. The first cell of a row holds real paths, written from
+  the repository's top folder, each in code marks, and nothing else in code marks; a folder ends in `/` and stands for all below it. What is not a path is plain words. A `*` is no
+  pattern here.
+- A name in braces stands for any one folder or name: `src/{feature}/`. The script prints the page of such a row with its braces and never
+  asks whether that page is there, so the row lists the folders that have none: `src/{feature}/README.md`, none for billing.
+- A row goes out in the change that deletes its code.
+- A page about the seam between two parts gets a row without a path: the events after which it is read ("a new message between orders
+  and billing"). The script counts it as an event row, judged by hand.
+
 ## Code Path to Documentation Mapping
 
 Use this matrix to determine which documentation files to check when code in a given path changes.
@@ -58,6 +69,8 @@ Use this matrix to determine which documentation files to check when code in a g
 | Code Path Changed | Check These Docs |
 |-------------------|-----------------|
 | `.claude/skills/` | `CLAUDE.md` skills index |
+| `.claude/skills/{skill}/SKILL.md` (its description) | that skill's line in the `CLAUDE.md` index and in every other list of skills |
+| `.claude/skills/{skill}/scripts/`, `.claude/skills/{skill}/references/` (a new file) | the pages that must name it: that skill's `SKILL.md`, and each page with the step it serves |
 | `.ai/` | `AGENTS.md` (if workflow sections affected) |
 | `AGENTS.md` | `CLAUDE.md` (if structure changed) |
 

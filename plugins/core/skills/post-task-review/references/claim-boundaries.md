@@ -174,6 +174,9 @@ count, a sum, a zero or a claim about what a set holds goes into a record.
   release from its source archive, checksum checked, in a scratch folder: a script that imitates it
   serves only the test suite. An environment made by copying an old release's files over a newer
   install runs the newer install's dependencies: label it so in every result.
+- **A limit loosened only to get one run through stays out of the change,** and the run's result names it
+  ("passed with the time limit at 60 s, the project has 12 s"): a pass under another limit says nothing
+  about the project's own.
 - **A quoted timing names what its clock covered, with the worst state measured beside it.** A
   runbook gave 80 to 87 s for a data fix's seven commands at a million orders; the clock had started
   before the test harness copied its database (27 s), and the commands alone needed 53 to 58 s. Its
@@ -199,7 +202,12 @@ count, a sum, a zero or a claim about what a set holds goes into a record.
   request text or a changelog entry, read each "every", "each", "both" and "any" against the commits
   and cases it covers, one at a time, and write a per-commit proof as per-commit sentences: readers
   corrected five such sentences in two texts.
-- **A known limit is a claim.** At the tip, plant the stated shape and a neighbour one blank line,
+- **Who can change a state is found by its column and its table,** never by a method's name: a second
+  path writes the same column under another name.
+- **One odd row is a defect only after the whole list was read.** Until then it may be the rule, and the
+  rows beside it the exceptions.
+- **A known limit is a claim.** Before you close one, search the change for the shape that its count cannot see.
+  At the tip, plant the stated shape and a neighbour one blank line,
   column or place away, and try any remedy it names on that gap: three limits took four corrections,
   because each plant met the condition that the sentence left out. When a fix resolves a limit, keep
   what it did not reach as a limit of its own. Fire a limit again before you copy it into another page,

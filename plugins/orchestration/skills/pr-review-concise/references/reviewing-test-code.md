@@ -56,14 +56,15 @@ missing real ones and flagging clean tests (Panichella et al., *Empirical Softwa
 
 Six areas hold for any test, and whoever writes one reads them too: the case, assertions, would it fail, test doubles, waiting
 and order, locators. They stand in "One good test" of `references/tests-that-can-fail.md` in the `post-task-review` skill; read
-that page before you judge a test: what its column "Weak when" describes is a finding. For a reviewer two more:
+that page before you judge a test: what its column "Weak when" describes is a finding. For a reviewer three more:
 
 | Area | A finding when | Not a finding |
 |---|---|---|
 | Names, comments, values | a name or a comment says something other than what the code does; a magic value with no named constant in the layers; a parameter, option or runner project no test needs | a literal that is the case's own data, in the spec |
+| Checks made weaker | a test skipped or expected to fail, a silenced lint or type rule, a raised limit or a new exception for a path, with nothing named that guards the same thing now; a stored expected result written anew that nobody opened | the reason stands beside it, and so does what replaces it |
 | Edits to shared test code | a changed helper, fixture or base class alters behaviour for callers the change does not show; a modified line that neither the description nor the code explains | an edit whose callers the change updated |
 
-The evidence behind these rows and the six:
+The evidence behind these areas:
 
 - The largest group of defects reviewers raise in test code is wrong initialisation, wrong file paths
   and incorrect use of mocks, then missing test configuration, then wrong assertions; an assertion

@@ -52,7 +52,7 @@ See the `ai-docs-lookup` skill for the full lookup process.
 Only workflows from enabled native plugins are available. Core reviews plans
 and finished work and saves lessons; specs are in `lemmi-ai-kit-planning` (`product-brief`,
 `spec-driven-dev`), test plans, reviews and release checks in `-qa` (`test-planner`, `requirements-review`,
-`test-case-review`, `release-readiness`), logs, flows and metrics in `-operations` (`analyze-logs`, `flow-mapping`,
+`test-case-review`, `component-stories`, `change-walk`, `release-readiness`), logs, flows and metrics in `-operations` (`analyze-logs`, `flow-mapping`,
 `metric-validity-check`), a team's status and docs in `-team` (`team-progress`, `team-docs`),
 retrospective and lessons turned into rules in `-learning`,
 and research, orchestration and skill-authoring are optional too. If a route needs a plugin that is off or not

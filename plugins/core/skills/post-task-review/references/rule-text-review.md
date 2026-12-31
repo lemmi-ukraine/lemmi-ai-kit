@@ -163,9 +163,17 @@ change checks the commands and counts it wrote, after reading the diff.
   because a line-based search cannot see such a phrase ([fixture-design.md](fixture-design.md), section 15).
   Search too for each name and id that a text can use in place of the words (a row, a file, a pair of
   branches, a command, a renamed symbol): a text that names the thing by id holds none of the old
-  words.
+  words. Search a claim that fell by its figures too, and a name that code puts together (`"key_" + kind`) in
+  the code that builds it. In a shared checkout, run the whole search on one fixed commit.
 - **Then.** Fix each hit in the same change, or name it as left out and why, and write each command
-  beside its count.
+  beside its count. Replace a changed value everywhere before a sentence names the old one, else that
+  sentence is a hit for ever. Search once more after the fix, and read the correction itself: a list of
+  places is only a start, and a correction can carry the old claim in new words. Try a new ban on the page
+  that states it first.
+- **One place for each rule.** State a rule once and point to it from the others. Where a copy has to stay
+  (another repository wants its own wording), search all copies for the changed clause's topic before the
+  round ends, and give the reader of the fix the list of them: a fix changes only the copies its finding
+  names (observed once: a rule written out in five places differed again for each of three readers in a row).
 
 ## Values that can be none or not measured
 

@@ -121,11 +121,7 @@ claims stands.
   [rule-text-review.md, Searching for the old wording](rule-text-review.md#searching-for-the-old-wording) says. A fix round's contradictions sit in text the diff does not show, so a reader given
   only the diff cannot find them (observed once: a review found blocking contradictions in skills
   that the change had not edited).
-  State each rule in one place and point to it from the others. Where a copy has to remain (another
-  repository wants its own wording), grep all copies for the changed clause's topic before the round
-  ends, and list them all for the reader: a fix changes only the copies its finding names, and one it
-  does not name keeps the old order (observed once: a rule written out in five places differed again
-  for each of three readers in a row).
+  The brief lists every copy of the changed rule that has to stay, as the last point of that section says.
 - **The changed document against itself.** A search for old words cannot find two places of one text that
   disagree. The reader lays seven pairs side by side: a task and its owner, wherever both are named; a
   title and the text under it; a count and the list it counts; a label and the sentence beside it; a term
@@ -197,7 +193,11 @@ claims stands.
   an unlikely Major still stops the rounds, and the operator gets it with both beside it. A project
   that wants fewer such stops writes both values into its stop rule.
 
-### 2b. A ledger commit is reviewed on one base
+### 2b. What a round of fixes stands on: a copy of what git does not hold, and one base
+
+Before each round of fixes, copy every text of the change that git does not hold (a spec, a plan, a page in an
+ignored folder) and write its checksum beside it (`git hash-object --no-filters <file>`): with no copy, nobody can show later what a fix
+changed, or take one back.
 
 A reader's verdict covers the base it read. When a peer's chain of commits lands first on the branch
 a change will land on, re-review the change's ledger commits (the commits that add dated entries to
@@ -223,6 +223,14 @@ through helpers, the set is every tracked file it applies to (Step 0 records tho
 this replay, because a search by name misses them), and the comparison is first shown to fail on a
 planted line that the two patterns treat differently. A status whose meaning changed is followed through
 every rule that reads it.
+
+**A finished program whose planted faults are all caught can still have tests that miss much.** Where a brief
+asks for it, give one fresh reader the code and the list of faults planted so far, never the tests or their
+assertions. It proposes ten more wrong versions as (file, old text, new text), and each is run on a copy, the
+untouched copy first. One that changes what the program does while every test passes names a missing test. Tried
+once (2026-12), on five finished changes of this kit: 25 of 40 such versions passed every test, about six of
+them light ones; the fifth change is left out, because its reader had been given the wrong list. Each reader took
+78,000 to 96,000 tokens. No close owes this step.
 
 ### 2d. A reader cannot show that a test can fail
 

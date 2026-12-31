@@ -103,6 +103,9 @@ configuration and flag files, with the sixth and seventh commands above.
   the diff, never inferred from a version number.
 - **`suggested`**: the history says it usually changes with a touched area. A prompt to look, never
   a verdict, and in none of the impact line's lists.
+- **A new setting in the range** (a name that the code reads and the base does not): name who sets it, in which
+  environment, and whether it was read there. One that nobody has read in the target environment is an open step of
+  this release.
 - **Never guess a consumer:** the affected-area questions apply here
   (`references/affected-area.md` in the `post-task-review` skill).
 - **The area map** is the profile's entry. Without one, areas are paths (`Kind: path`), and the

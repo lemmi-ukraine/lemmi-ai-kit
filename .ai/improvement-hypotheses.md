@@ -19,6 +19,46 @@
 
 ## 2026-12-31
 
+### [SKILL-MODIFIED] the closing report opens with what the person has to do, the review follows a change to its copies and environments, and a list holds the steps that a release needs and no merge does
+- **Category:** Quality
+- **Hypothesis:** With a report that opens with what the person has to do and names what is open, saved and left for a release, we expect people to ask less often after a close whether something was left, saved or recorded, because the answer stands at the top. On record before the change: in one project the person typed the closing steps, or asked whether the work was saved, in 23 of 92 sessions (25 %).
+- **Signal:** The first thirty closes on a build whose set-up plants `.ai/release-steps.md`, read by the session that runs the look back over sessions due by 2027-01-22, or by the next look back while thirty closes are not there: closes after which the person still asks whether something was left, saved or recorded. Confirmed at six or fewer; refuted at more than six; with fewer than thirty such closes by 2027-03-31 and no more than six of them asked about, inconclusive.
+- **Risk:** The report grows and nobody reads it, so fewer questions show less reading and not a better close. The verdict therefore counts beside it the closes after which something turned out to be missing that the report had not named.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-31 — the closing report opens with what the person has to do, the review follows a change to its copies and environments, and a list holds the steps that a release needs and no merge does
+
+### [SKILL-ADDED] somebody who did not build a visible change walks through it in the running app before the merge
+- **Category:** Quality
+- **Hypothesis:** With a walk by somebody who did not build the change, we expect faults that a user can meet to be found before the merge although neither the tests nor a reader named them, because a walk looks at what no case asks for. On record before the change: no walk with this skill, in any project.
+- **Signal:** The first ten walks with `change-walk` in projects other than the kit, read from their records by somebody who walked none of them, at the tenth walk or in the look back over sessions due by 2027-01-22, whichever is later: faults that a user can meet and that neither the tests nor a reader had named before. Confirmed by at least one such fault in the ten; refuted when all ten find none, or when three of them end as "not run"; with fewer than ten walks by 2027-03-31 and neither yet settled, inconclusive.
+- **Risk:** A walk by somebody who does not look reads as proof. The verdict therefore names for each walk whether the reader caught the planted claim, and who walked.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-31 — somebody who did not build a visible change walks through it in the running app before the merge
+
+### [SKILL-MODIFIED] the screens of a change are listed before its code, a page says how one is built from a drawing, and the plan review looks up each part of the library
+- **Category:** Quality
+- **Hypothesis:** With one row for each state shown before the code, we expect people to correct a screen while it is still a line of text, and to meet few screens later that no row held, because a row is something they can say no to and a sentence about the change is not. On record before the change: of 44 faults that had passed review in one web app, a row could have shown at most 19 before the code (one reader, in hindsight); nobody has counted how often a list was corrected.
+- **Signal:** The first five lists that a person approves, each as shown and as approved, read at the fifth list by somebody who built none of the five, or in the look back over sessions due by 2027-01-22, whichever is later: lists with a row corrected before the code, and lists after which somebody met a screen that no row held. Confirmed when at least one of the five was corrected and at most two missed a screen; refuted when either fails; with fewer than five such lists by 2027-03-31, inconclusive. Counted beside it and deciding nothing: of the next ten screens built from a drawing, those sent back for a missing or swapped part (more than two speaks against the page on drawings).
+- **Risk:** A long list is approved unread, and "no row was corrected" then reads as a good list. The verdict therefore gives the number of rows and of guesses of each list beside the count.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-31 — the screens of a change are listed before its code, a page says how one is built from a drawing, and the plan review looks up each part of the library
+
+### [SKILL-ADDED] a shared library of screen parts has a skill: the states first, one example for each, and an addition that a spec orders before its screen
+- **Category:** Quality
+- **Hypothesis:** With the part's states listed before the first example, we expect a change to a library to add no more states without an example, and no more examples whose steps check nothing a user could see, than the changes before it did, because a list made first shows the gap that a list made afterwards hides. On record before the change: nobody has counted the ten changes before it.
+- **Signal:** The next ten changes to one web app's library whose own skill retires behind this one, against its ten before, both counted from the history by somebody who wrote neither, at the tenth change or in the look back over sessions due by 2027-01-22, whichever is later: states added without an example, and examples whose steps check nothing visible. Confirmed when neither number is higher than in the ten before; refuted when either is higher; with fewer than ten such changes by 2027-03-31, or when none of them used the skill, inconclusive.
+- **Risk:** The table of states is filled in to match the examples that were written anyway. The count therefore reads the states from the part's inputs and never from the table.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-31 — a shared library of screen parts has a skill: the states first, one example for each, and an addition that a spec orders before its screen
+
+### [SKILL-MODIFIED] a changed product prompt is read with questions, and whoever writes one has nine rules
+- **Category:** Quality
+- **Hypothesis:** With a page of questions at the step for prompts, we expect reviews of a changed product prompt to report faults of the prompt itself (its order, its empty answer, its variables, its subject), because the step so far asked only for leftovers of a changed behaviour. On record before the change: nobody counted.
+- **Signal:** The next five reviews of a changed product prompt that opened `prompt-review.md`, in the look back over sessions due by 2027-01-22 or at the fifth such review, whichever is later, read by somebody who wrote none of the five: how many report a fault of a kind that the page asks for, and how many of all their findings are taste (no sentence "Given ..., the model will ..." fits). Confirmed by at least two such reviews with fewer than half of the findings taste; refuted when either fails; with fewer than five such reviews by 2027-03-31, inconclusive.
+- **Risk:** A long table is ticked off without reading, and taste is dressed up as a fault. The verdict therefore quotes one finding of each of the five beside the count.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-31 — a changed product prompt is read with questions, and whoever writes one has nine rules
+
 ### [SKILL-MODIFIED] one command holds the lists of a spec to each other, and the drift check reads two test folders and a wait on another spec
 - **Category:** Quality
 - **Hypothesis:** With a command that compares a spec's hand-kept lists at each gate, we expect a reader of a larger spec to find no wrong row in them after a clean run, because ids that differ are found by reading both lists whole and a person reads one. On record before the change: on one spec, wrong rows in each of three rounds, and 3 of 36 change rows and one matrix row still wrong after the last. Read so far: 0 specs.

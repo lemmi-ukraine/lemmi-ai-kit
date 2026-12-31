@@ -76,6 +76,11 @@ In Step 3, Execute Core Action:
   blocker or a major, and never drop or merge derived conditions to fit a number: a merged condition
   reports a partly covered check as covered. A long list of near-duplicates hides the few items that
   matter.
+- **A long job over like items stops once, after its first batch** (files, prompts, tickets; about ten
+  is a starting value). It shows that batch and asks whether the aim and the form are right, then does
+  the rest without another stop. A new aim is cheap at that point and dear at the end, and a question
+  after every batch only tires the person. With nobody to ask, it goes on, and the report opens with
+  what the first batch took for granted. A write outside the repository keeps its own yes (Pattern 9).
 
 ## Pattern 2: Iterative Refinement
 

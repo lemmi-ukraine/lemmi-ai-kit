@@ -21,9 +21,10 @@ of each? Then take the steps in this order. One that already covers your last ed
    `uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint handoffs <the note> --project "<absolute project root>"`
    With nothing left, write no note, unless this session took the task from a hand-off: then write the task's last note as Step 9 of
    [review-checklist.md](review-checklist.md) says, and check it too.
-5. **Summary**, at most 10 plain lines: for each step what shows that it ran, or "not run" and why; what is left, with the line that starts
-   the next session. The last line, one for each task, is what `close_state.py` prints, never your own: after your last edit and commit, run
-   the command on the first page of `post-task-review` with the task's `--slug`, and without `--finished` when the task has work left.
+5. **Summary**, at most 10 plain lines. First what the person has to do; then what `close_state.py` prints, one line for each task, never
+   your own: after your last edit and commit, run the command on the first page of `post-task-review` with the task's `--slug`, and
+   without `--finished` when the task has work left; then for each step what shows that it ran, or "not run" and why; what is left; with a
+   note, the line that starts the next session.
 
 Whoever asks to close has not allowed you to push, to merge, to delete or to open a new session. Commit the session's own records (task
 files, lessons) only where a rule of the project says so, each by its name; a file that somebody else has staged stays staged and out of

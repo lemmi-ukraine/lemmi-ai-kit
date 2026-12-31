@@ -139,20 +139,24 @@ still starts. If a caller stood in a repository that it cannot open, it would wa
 **If the cause were not shown** ("sometimes the list shows it twice"), question 3 would be a yes: the same lines, and the session waits.
 
 In both examples `AGENTS.md` has a line `Tests in CI: all, by tests …`. After the build the session says which tests ran and answers the six checks. No reader is owed: no more than 100 lines, no file on the list, and nothing the change does is
-on it either: labels that are stored already stay as they are.
+on it either: labels that are stored already stay as they are. The report:
 
-> Tests here: the affected area, 23 tests in 4 of 61 test files, 0 failed. The whole suite has NOT run yet: the check `tests` runs it in CI after the
-> push. Look at it before you merge.
+> **For you:** push it when you want it. Look at the check `tests` before you merge: the whole suite has NOT run yet, it runs there after the push.
+>
+> `Safe to close: yes - finished, no reader owed by names and size; fix/label-twice has no upstream, not pushed; 0 lesson(s) for label-twice in .ai/learnings.md and .ai/learnings/`
+>
+> *(Here the plan lines from above, once more.)*
+>
+> Tests here: the affected area, 23 tests in 4 of 61 test files, 0 failed.
 >
 > 1. **Who depends on it:** `addLabel` has 3 callers. List page: fine. Edit page: fine. Import: fine, it passes each label once.
 > 2. **Match:** the double label and the message are handled. Nothing else changed. Tried an empty label, a wrong one, and one in capitals.
 > 3. **Old text:** the help page said "you can add a label again". Now it says "each label appears once".
 > 4. **Tests and cases:** `labels.test.ts`: one test added. The case L-4 in `qa/labels.md` expected two entries: changed to one and the message. The plan
 >    in `.specs/label-import/`, still open: right. `.specs/first-labels/`, finished in March, says two: left.
-> 5. **Not looked at:** the page on a phone. The new message could be cut off there. Opening it on a small screen would settle it.
+> 5. **Not looked at:** the page on a phone. The new message could be cut off there. Opening it on a small screen would settle it. Nobody looked at
+>    the message in the running app; the new test reads its words.
 > 6. **Lesson:** none.
->
-> `Safe to close: yes - finished, no reader owed by names and size; fix/label-twice has no upstream, not pushed; 0 lesson(s) for label-twice in .ai/learnings.md and .ai/learnings/`
 
 No case was added, because L-4 describes this behaviour. If none did, one more would stand beside it, by the short form for a test case that the
 first page of `post-task-review` links, and that is one step more.
@@ -176,6 +180,12 @@ The person writes: "The setup guide still says `--fast`. The flag is `--quick` n
 It is not tiny: people type the flag. Two files, four times "no": the session starts. At the end no kind of risk and 4 lines: no reader is owed.
 Nobody spoke of a commit, so the closing line says no:
 
+> **For you:** it is ready and not committed. Shall I commit it?
+>
+> `Safe to close: no - 2 uncommitted task path(s): docs/setup.md, scripts/bootstrap.sh; finished, no reader owed by names and size; docs/setup-flags has no upstream, not pushed; 0 lesson(s) for quick-flag-guide in .ai/learnings.md and .ai/learnings/`
+>
+> *(Here the plan lines from above, once more.)*
+>
 > Tests here: none, because no test reads the guide or the comment. The check `tests` runs the whole suite in CI after the push.
 >
 > 1. **Who depends on it:** the search found `--fast` in the guide and in the comment, nowhere else. Both updated.
@@ -184,10 +194,6 @@ Nobody spoke of a commit, so the closing line says no:
 > 4. **Tests and cases:** none, because the flag works as before; only the guide was wrong.
 > 5. **Not looked at:** the pictures in the guide. They could show the old flag. Opening the two files would settle it.
 > 6. **Lesson:** none.
->
-> `Safe to close: no - 2 uncommitted task path(s): docs/setup.md, scripts/bootstrap.sh; finished, no reader owed by names and size; docs/setup-flags has no upstream, not pushed; 0 lesson(s) for quick-flag-guide in .ai/learnings.md and .ai/learnings/`
->
-> It is ready and not committed. Shall I commit it?
 
 After "yes, commit" the session commits, runs the closing command again and pastes its line, which now says yes. That costs two steps more.
 

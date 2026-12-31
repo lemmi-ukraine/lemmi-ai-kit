@@ -474,6 +474,9 @@ Gherkin scenarios must describe **behavior**, not **implementation** or **UI mec
 - No implementation details: database column names, function names, internal service names.
 - Actor names must match the Actors section exactly (no aliases mid-spec).
 - `When` must have exactly one trigger — never "When X and Y". Split into separate scenarios.
+- Labels, windows and messages have a place of their own, the section "Screens" (`references/screen-list.md` in the
+  `post-task-review` skill). A row there shows a scenario and names its id. It replaces none: the scenario still
+  holds when the screen is drawn anew.
 - No word that two readers would read differently: every quality has a measure and a reference
   point (not "fast", "immediately", "as needed"); every requirement statement and When step has an
   actor and a trigger (not "the data is updated"), while a Then step names its observable and its

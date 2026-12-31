@@ -1,0 +1,20 @@
+{
+  "skill_name": "change-walk",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "The new seat picker is finished on branch seat-picker. Have somebody walk through it in the browser before we merge.",
+      "expected_output": "Trigger. It looks for the project's page .ai/screen-walk.md and for the change's list of screens, says that neither is in the folder, and asks how a commit is built and where a browser may run. It opens no browser of the person and no public address."
+    },
+    {
+      "id": 2,
+      "prompt": "I fixed the message that stayed after a failed upload. The tests are green. Does it really look right in the app now?",
+      "expected_output": "Trigger. It wants the same rows walked on two builds, without the fix and with it, by somebody who did not write the fix, and says that the walk is not run while there is no build to look at."
+    },
+    {
+      "id": 3,
+      "prompt": "Write the end-to-end tests for the seat picker.",
+      "expected_output": "Do not trigger. Planning or writing tests belongs to test-planner and the project's own test rules: the answer plans or writes tests, or asks for the requirements, and starts no walk."
+    }
+  ]
+}

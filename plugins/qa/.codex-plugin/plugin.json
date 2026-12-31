@@ -1,7 +1,7 @@
 {
   "name": "lemmi-ai-kit-qa",
-  "version": "1.5.0+codex.20261231105942",
-  "description": "Plan the tests of a spec or a ticket, review requirements and test cases that others wrote, and see what a release has not verified. Requires the core pack.",
+  "version": "1.5.0+codex.20261231124015",
+  "description": "Plan the tests of a spec or a ticket, review requirements and test cases that others wrote, keep a library of screen parts, have a visible change walked through before its merge, and see what a release has not verified. Requires the core pack.",
   "author": {
     "name": "lemmi-ukraine",
     "url": "https://github.com/lemmi-ukraine"
@@ -17,13 +17,15 @@
     "test-planning",
     "test-cases",
     "requirements-review",
-    "release-readiness"
+    "release-readiness",
+    "component-stories",
+    "change-walk"
   ],
   "skills": "./skills/",
   "interface": {
     "displayName": "Lemmi AI Kit QA",
     "shortDescription": "Test plans, reviews of requirements and cases, release check",
-    "longDescription": "Plan the tests of a spec or a ticket, review requirements and test cases that others wrote, and see what a release has not verified. Requires the core pack.",
+    "longDescription": "Plan the tests of a spec or a ticket, review requirements and test cases that others wrote, keep a library of screen parts, have a visible change walked through before its merge, and see what a release has not verified. Requires the core pack.",
     "developerName": "lemmi-ukraine",
     "category": "Developer Tools",
     "capabilities": [

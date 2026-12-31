@@ -118,6 +118,9 @@ Where its words allow another reading that would build something else, write dow
 first document's Problem Statement, and show these lines at the first stop, for the person to correct. No such words, no line. Form and
 example: "How the Request Was Read" in `references/requirements-guide.md` of the `plan-critic` skill.
 
+The request comes with a drawing (a wireframe, a mock-up, a page of a design file)? Read [references/screens.md](references/screens.md) now: each of its
+parts is matched with the project's library before a file is planned, and a drawing you cannot open is reported as unread.
+
 Ask at most **2 clarifying questions** to the user when **any** of these triggers apply:
 
 | Trigger | Example |
@@ -154,6 +157,7 @@ Create three documents (spec, tasks, test plan); a design document is added only
 1. Create `.specs/{task-name}/spec.md`, with the optional `**Ticket:**` line under its title (`references/spec-folder.md` in the `plan-critic` skill, "The Ticket Line")
 2. Start from `.ai/templates/spec.md`; a project without it, from `${KIT_CORE_PLUGIN_ROOT}/src/lemmi_ai_kit/assets/ai/templates/spec.md`. It holds these sections, and `requirements.md` and `design.md` beside it the longer rules for each:
    - **Problem Statement**, **Actors** and **Acceptance Scenarios** (User Stories with Gherkin OR Use Cases)
+   - **Screens**: a row for each state that somebody will see after the change, or the one line that none changes (`references/screen-list.md` in the `post-task-review` skill)
    - **Non-Functional Requirements** and **Scope**
    - **Technical Approach**, which opens with the smallest version that would do, and **Files to Create/Modify**. A change that shows somebody a screen says before any file is planned which part of the project's library of screen parts each element is built from, as the library's catalogue (Storybook, for one) names it
    - **Documentation Impact**, the spec's table of project docs to update (`references/human-docs.md` in the `post-task-review` skill says how to fill it)
@@ -161,7 +165,7 @@ Create three documents (spec, tasks, test plan); a design document is added only
    - **Dependencies and Constraints**, with its Prior art and Rollback lines
 3. **If the Technical Approach or Design section exceeds ~60 lines**, move it into a separate `.specs/{task-name}/design.md` file and link to it from spec.md. Keep spec.md focused on Problem Statement + Scenarios + Risk.
    - **Multi-service spec** (the classification says the sections apply): split `design.md` out at any length, with the three sections of [references/multi-service.md](references/multi-service.md), give `tasks.md` the task fields and plan tables of that reference, and at the STOP in step 8 list the decisions the graph exposes, if any, each with its options, before you ask for approval.
-4. Create `.specs/{task-name}/tasks.md` — a task breakdown derived from the spec. Use `.ai/templates/tasks.md` as the starting template. Every file-to-modify in the spec should map to at least one task, and every row of the spec's Documentation Impact table becomes a task or an acceptance criterion of the code task, in the same PR as the code. An addition to the library of screen parts is a task of its own, before the screen that uses it, and done when its examples stand in the catalogue. Identify parallel groups where possible.
+4. Create `.specs/{task-name}/tasks.md` — a task breakdown derived from the spec. Use `.ai/templates/tasks.md` as the starting template. Every file-to-modify in the spec should map to at least one task, and every row of the spec's Documentation Impact table becomes a task or an acceptance criterion of the code task, in the same PR as the code. An addition to the library of screen parts is a task of its own, before the screen that uses it, and done when its examples stand in the catalogue; with the QA pack, `lemmi-ai-kit-qa:component-stories` builds it. Identify parallel groups where possible.
 5. Create `.specs/{task-name}/test-plan.md` — run the `lemmi-ai-kit-qa:test-planner` skill, which for a Medium task
    produces a single document carrying the case table inline. Use `.ai/templates/test-plan.md`. Its Affected Area (a Large plan's too) names who depends on the change, the existing tests that reach it, and what runs here and what in CI (which tests, `references/tests-by-area.md` in the `post-task-review` skill).
    Author it **in parallel with step 4**, then reconcile the two: every `TC-` gets an implementing
@@ -182,7 +186,7 @@ Create four documents, with a user approval gate after each. Requirements and de
 1. **Requirements**: Create `.specs/{task-name}/requirements.md`
    - Use `.ai/templates/requirements.md` as the starting template
    - Fill in all sections based on task analysis and codebase exploration
-   - See `references/requirements-guide.md` in the `plan-critic` skill for Gherkin syntax, actor identification, adversarial scenario generation, and AI pipeline patterns
+   - See `references/requirements-guide.md` in the `plan-critic` skill for Gherkin syntax, actor identification, adversarial scenario generation, and AI pipeline patterns, and `references/screen-list.md` in the `post-task-review` skill for its section "Screens"
    - Write `overview.md`, then **run the plan-critic self-review** (the `plan-critic` skill) — full review, within its own run cap. If any Blockers or Questions remain unresolved, surface them in the presentation.
    - **STOP.** Show `overview.md` first, updated for anything the review changed, then present to user. Wait for explicit approval before continuing.
 
@@ -358,6 +362,7 @@ When implementing from a spec (phased or non-phased):
 - No record of the review's start yet (Present Classification, above)? Make it before the first code edit: one made later can print `light` over code committed before it
 - Work through tasks in dependency order, and run the nearest tests after each step; the whole area waits for the end (which tests, `references/tests-by-area.md` in the `post-task-review` skill, "2. When")
 - Mark each task as complete in the tasks document when done; a task that carries a row of the spec's Documentation Impact table updates that doc as built, not as designed (`references/human-docs.md` in the `post-task-review` skill)
+- A screen built from a drawing is laid beside it, part by part, before its task is marked complete ([references/screens.md](references/screens.md), sections 7 and 8)
 - If implementation reveals that the spec needs changes, sort each change into one of three kinds and log it in the overview's Changes after approval ([references/overview-and-changes.md](references/overview-and-changes.md#the-three-kinds)): a detail is only logged, a design change edits the approved text under a marker and waits for the reviewer's agreement (in a class of decisions the reviewer delegated it goes on, its Agreed cell `delegated (<ruling, date>)`), a scope change stops the work. A change that touches an AC-, UC- or NFR- id, a Files NOT to modify entry or the text of an approved document is never a detail. Before you log a detail, search the approved documents for what the change alters (same reference). A spec that passed a gate before it had an overview keeps logging in its tasks.md Deviations Log
 - If scope grows beyond the original spec, stop and discuss with the user
 - Optional: a task may run in two execution lanes, development and tests, joined by a red-then-green gate, also over a stack of layers; see [references/execution-lanes.md](references/execution-lanes.md)

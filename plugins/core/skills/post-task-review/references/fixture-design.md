@@ -466,6 +466,9 @@ what stops the reader asking. Section 2 is the same failure seen from the code s
 - Where a check first picks lines and then judges them, let the picker match the shortest text that
   makes a line a candidate, and keep the strictness in the judge: an unpicked line passes unjudged.
   Plant the rewrites a maintainer would make: three reviews of one test each found one it missed.
+- A check over deploy files starts from a list of every flag, key and file that can fill the environment (a
+  flag for one variable, one for a file, one for a secret, a block in a compose file), and is proved on one
+  of the less obvious ones: a check that knows the common flag alone calls the others clean.
 - Run a pattern for a language inside a document (a diagram, a code sample) over its fenced blocks only,
   and say so in the result, "2 calls, within the fences": over the whole page a legend's `A --> B` made
   it 3.

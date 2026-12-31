@@ -1,7 +1,8 @@
 # Post-Task Review — Comprehensive Completion Process
 
 `${CLAUDE_SKILL_DIR}` in the commands of this page is this skill's folder, the one that holds its `SKILL.md`: this page is read
-by path, so the host fills the name in nowhere here; write that folder in its place.
+by path, so the host fills the name in nowhere here; write that folder in its place. `${CLAUDE_PLUGIN_ROOT}` in the lesson command of
+`SKILL.md` is the folder two levels above it: write that path where the shell does not know the name.
 
 ## When This Skill Activates
 
@@ -21,7 +22,8 @@ A close with no changed files still runs every step at the task's close, reading
 diff, and always Step 9; a stop before it whose weight prints light runs Step 9, the checkpoint and the close line only. A stage report may defer a gate only as the staged-delivery note under
 Important Notes allows. At a phase gate inside a workflow, Step 9 runs inline, as a step of the
 gate; the full review runs as its own top-level step after the workflow ends, and that run is the one
-that counts for any step a gate left out. Once a compaction hits this review, reread this page before continuing.
+that counts for any step a gate left out. Open this page anew for each review, one asked for again too, and once a
+compaction hits this one: a review done from memory counts as not run.
 
 ## Review Pipeline
 
@@ -265,17 +267,14 @@ For each potentially affected documentation file:
      one function 314→435 and another 526→663, different deltas in the same file.
 3. If no issues found, move on
 
-#### 7c-extra. Prompt Cross-Reference Sweep (when prompt files were modified)
+#### 7c-extra. Prompt Cross-Reference Sweep (prompt text was modified, in a file of its own or in code, or a plan, spec or review holds a draft of it)
 
-When a behavioral feature is removed from or added to a prompt template:
+Is it text that a product sends to a model? Open [prompt-review.md](prompt-review.md) first and answer its questions one by one; new or repaired text for it follows [writing-a-prompt.md](writing-a-prompt.md). Then, for every prompt:
 
-1. Grep the entire prompt file (and all injected partials and sub-prompt files) for every phrase
-   that implies or enables the removed/added feature.
-2. A single stale reference in a downstream partial is enough for the model to revert to
-   old behavior — treat every mention as load-bearing.
-3. Check newly written sample phrases against the prompt's Prohibited Language and Variety
-   sections to avoid introducing contradictions.
-4. Also when a rule is added or strengthened: re-read its exceptions and examples; a pointer between prompt parts must contain the rule it names ([checks 4 and 5](review-checklist.md#7c-extra-checks-4-and-5))
+1. When a behavioral feature is removed or added, search the whole prompt, with its injected partials and sub-prompt files, for every phrase that implies or enables it, the passages on errors and fallbacks first.
+2. A single stale reference in a downstream partial is enough for the model to revert to old behavior — treat every mention as load-bearing.
+3. Check newly written sample phrases against the prompt's Prohibited Language and Variety sections to avoid introducing contradictions.
+4. Also when a rule is added or strengthened: re-read its exceptions and examples, and find every other rule on the same decision; a pointer between prompt parts must contain the rule it names ([checks 4 and 5](review-checklist.md#7c-extra-checks-4-and-5), and [five more for a product's prompt](review-checklist.md#7c-extra-checks-of-a-products-prompt))
 
 #### 7d. Update Documentation
 
@@ -285,6 +284,8 @@ For each doc that needs updating:
 2. Preserve the existing style and structure of the document
 3. Do not create new documentation files unless the change warrants it (new feature README, new onboarding doc)
 4. If a new feature was created, ensure it has a `README.md` in its feature directory
+5. Before a part of a prompt, a rule or a doc goes, list its duties: each gets a new place or a decision that it ends. A paragraph cut as a
+   duplicate is first laid beside its twin, item by item, because the twin may lack one
 
 #### 7e. Report Results
 
@@ -335,6 +336,9 @@ Run all four, in order, and answer each in writing:
    denominator beside every zero. A green gate says nothing about a rule it does not encode: before asking for a push, measure each stated operator rule itself.
 4. **Name what you did not look at, and say how you know that list is complete.** If you cannot, the honest output is UNKNOWN plus what would settle it.
 
+Then finish what is this session's own and save what the close would lose: the lines on open items, on losses and on this session's own
+texts in [Step 9 of the checklist](review-checklist.md#step-9-close-self-challenge-mandatory--runs-last).
+
 Report the outcome in § 9 below. **A challenge that reports no findings is a valid result; a challenge that is skipped is not**,
 and nothing else in this pipeline detects the difference — which is precisely why an operator had to type it 114 times.
 
@@ -346,6 +350,7 @@ Present the review results using this structure. Fill in section 0 last and keep
 ## Post-Task Review
 
 ### 0. Close State and Step Inventory (REQUIRED — the operator reads this first)
+{what the person has to do: each act, where, and what waits for it, or "nothing"; left out where the reply's own status lines above say it}
 {the line `uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/close_state.py" --slug <slug> --paths <task paths> --finished [--base <commit before the work>] [--running "<what still runs>"] [--scratch "<your scratch folder>"]` prints, pasted as printed with the line above it; `--finished` at the task's own close only, never at a stop before it ([effort-weights.md](effort-weights.md) § 3); `--paths` takes plain file or folder names, no patterns; a task that changed several repositories (a team project and its services) gives each one its own group instead, `--repo "<its top folder>" --paths <its task paths>`, repeated, as Step 9 of `review-checklist.md` shows; its lesson count reads the learnings store by slug, so a session with no task passes its lessons file's stem, `<YYYY-MM-DD>-<topic>`, as `--slug`; a lessons path (`.ai/learnings.md`, or `.ai/learnings/` and any file in it) is never a task path, so leave it out of `--paths`: passed anyway, it never makes the line `no`; the line goes above the Step Inventory or above one sentence naming which mandated steps ran and which did not, and never stands for the review}
 
 | Mandated step | Ran? | Evidence / why not |
@@ -357,11 +362,18 @@ Present the review results using this structure. Fill in section 0 last and keep
 | Close self-challenge (step 9) | yes/no | {findings, or the word "none"} |
 | Each step of the workflow skill that governed the task, its gates and close steps included (one row each) | yes/no/running/n-a | {the record it left, or what is left} |
 | Each step, reader or check, or a part of one, that a sentence of the project put off, made smaller or barred (a row of its own for each, also where something else was done in its place; the step's own row above then reads "in part" or "no", never "yes") | no, by the project | {what was left out; the sentence in its own words, and the file it stands in} |
-| Backend restart (if backend touched), or any other gate this task triggered | yes/no/n-a | {command} |
+| Backend restart (if backend touched), or any other gate this task triggered | yes/no/n-a | {command; of a restart also what shows it: a start time later than the last edit, or an answer that only the new code gives} |
+| What people should see was looked at on the running app (`lemmi-ai-kit-qa:change-walk`, where that pack is installed; without it anybody's look counts that answers the same) | yes/no/nothing to see | {yes: who, or "its author only"; how many places, at which commit, with which account (its role, never the login) and browser state, and where the record lies; no: who lets it pass, or "nobody looked" with nobody to ask; nothing to see: the search that shows it} |
 | Finished artifact read end to end (as it now stands, after the last edit; if this table goes into that artifact, answer this row only in your closing message) | yes/no | {what was read, whole} |
 
-### 1. High-Level Assessment
-{Summary of conceptual review findings}
+### 1. What Was Asked, and High-Level Assessment
+| What the person asked for, or said yes to | State | Where it shows |
+|---|---|---|
+| {a row for each point of their own messages, and for each part of an offer or a table they agreed to} | {one of the six words of the checklist's Step 1} | {file, commit or output; for an easier way, what it lacks} |
+
+- **Changed in what they had agreed to**: {by their own later word: ...; by this session: ..., or "nothing"}
+- **Left out on purpose, or a rule bent**: {what, and why, or "none"}
+- **Assessment**: {summary of conceptual review findings}
 
 ### 2. Detailed Review Findings
 {List of issues found with file:line references}
@@ -373,7 +385,7 @@ Present the review results using this structure. Fill in section 0 last and keep
 {Edge cases, race conditions, or other concerns identified}
 
 ### 5. Fixes Applied
-{List of fixes implemented with reasoning}
+{List of fixes implemented with reasoning; from the change's list of faults each open row, each row `no fault` with its proof, and the line `Read by:`}
 
 ### 6. Linting Results
 {each check command run, with its result; each command not run, and why; for the tests the line of tests-by-area.md, section 5}
@@ -384,14 +396,18 @@ Present the review results using this structure. Fill in section 0 last and keep
 - **No updates needed**: {list}
 
 ### 8. Learnings Extracted
-- **Project-level findings recorded**: {count}
+- **Recorded**: {one line for each lesson: what it says, and the file it stands in, or "none"}
+- **Left out**: {one line for each, with the reason, or "none"}
 - **Rules updated**: {list of files updated, or "None"}
-- **Summary**: {1-2 sentence summary of key learnings}
 
 ### 9. Close Self-Challenge Results (REQUIRED — "none" is a valid answer, silence is not)
 - **What the challenge changed**: {findings, or "nothing"}
 - **Numbers re-derived**: {which commands were re-run at write time}
 - **Gates re-checked against the diff**: {gate → files covered → denominator}
+- **Taken over from a helper or reviewer**: {each claim this report repeats: run again, by which command, or not run again; or "none"}
+- **Still open, beside the faults of section 5**: {the person's: ...; this session's own: done before this report, or why not}
+- **Release steps**: {each step this task leaves that no merge does, as it stands in `.ai/release-steps.md`, or "none"}
+- **Saved before the close**: {what would have been lost, and where it lies now, or "nothing"}
 - **What I did not look at**: {and how I know the list is complete, or UNKNOWN + what would settle it}
 ```
 

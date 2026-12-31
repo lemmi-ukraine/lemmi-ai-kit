@@ -135,9 +135,9 @@ Switching a pack or one skill off, and adding a step of your own, is [another pa
 ## What does it actually put in my repository?
 
 Core's `kit-setup` writes `AGENTS.md`, `CLAUDE.md` and an `.ai/` directory.
-Your project owns the first two files, the `.ai/` intake and logs, and three
-registers it fills in, `.ai/critical-journeys.md`, `.ai/host-rules.md` and
-`.ai/review-rules.md`. Yours too are
+Your project owns the first two files, the `.ai/` intake and logs, and four
+registers it fills in, `.ai/critical-journeys.md`, `.ai/host-rules.md`,
+`.ai/release-steps.md` and `.ai/review-rules.md`. Yours too are
 `.ai/.ignore`, which lets an agent's search find the hand-offs and retrospective reports that
 git ignores, and `.ai/ruff.toml`, which keeps the Python formatter ruff out of them. Keep keys
 and people's data out of both folders:
@@ -308,7 +308,7 @@ tab, select `lemmi` and turn auto-update on ([the host's
 instructions](https://code.claude.com/docs/en/plugins/install#turn-auto-update-on-or-off-for-a-marketplace)).
 
 Your `AGENTS.md` and `CLAUDE.md` outside their marked blocks, your `.ai/` intake
-and logs, your `.ai/critical-journeys.md`, `.ai/host-rules.md` and `.ai/review-rules.md`, and your
+and logs, your `.ai/critical-journeys.md`, `.ai/host-rules.md`, `.ai/release-steps.md` and `.ai/review-rules.md`, and your
 `.ai/.ignore` and `.ai/ruff.toml` are yours and
 are never updated behind you. The templates in `.ai/templates/` and the page on stacked pull
 requests are yours once your copy differs from the kit's (edited, or an older kit version):

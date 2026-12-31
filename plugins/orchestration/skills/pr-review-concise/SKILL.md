@@ -207,6 +207,10 @@ the row each file matches:
 | Lane C (docs riding with code) | Verify it matches the diff it documents. |
 | Lane J (journal prose) | **Not on the review surface at all** — review skipped, risk accepted (unless a CODEOWNERS rule or a veto channel puts it in front of a reader, this is not Apache-style commit-then-review). If asked to review one anyway, skim and say so. |
 
+**A change that people see:** ask for the record of somebody's look at the running app and open two of its
+pictures. With no record write "nobody looked at it running" into the coverage block. A row of an approved
+list of screens that shipped otherwise is a finding.
+
 **Record the variance on the PR, not just to the operator.** Varying depth is legitimate only if
 stated: Google's default is "look at *every* line of code that you have been assigned to review",
 with partial review sanctioned only when reviewers "note in a comment which parts you reviewed." That

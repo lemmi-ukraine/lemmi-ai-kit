@@ -166,7 +166,8 @@ Two questions, asked of the problem and not of the document:
 1. **What has already shipped against this problem?**
 2. **Was its effect ever measured?**
 
-Ask them with `git log`/`git grep` against the *problem's* symbols, not by reading the charter's
+Ask them with `git log`/`git grep` against the *problem's* symbols, and in plain words in old hand-offs,
+findings and triage notes (a decision nobody carried out is prior work too), not by reading the charter's
 status column — a board row is a claim, and one in this repo read `TODO` a full month after its work
 had shipped. The single largest finding of the 2026-08-15 initiative was **16 content fixes deployed
 2026-07-27 that were never validated**; the plan had been written without them and had to be

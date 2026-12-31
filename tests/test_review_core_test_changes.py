@@ -21,6 +21,10 @@ THE SURFACE, in numbers the tests assert: 10 cases over the planted repository a
 cap (read from a run with `--max-rows 1`), 8 mutations, 1 stub and 1 control. The census case
 compares the printed figures with figures derived from git.
 
+THE MARKS: a mark that switches a test off (skip, xfail, only, Ignore and the like) is printed when the
+change adds it to a test file, tracked or new. When the change removed the same line elsewhere, the test
+moved with it or another test is off now: that row has a question mark and names both places.
+
 THE BOUNDARY CASES, in numbers the same test asserts: 5 git settings that must not hide a removed
 assertion; a changed test file that git printed nothing for, which is NOT CHECKED, in 2 kinds of
 file (modified, deleted); 9 token lines over 3 files and 4 comment lines over 2 files;
@@ -484,7 +488,9 @@ def _case_limits(lines: list[str], facts: _Facts) -> list[str]:
     needed = (
         "token",
         "stronger or weaker is not judged",
-        "skip and xfail markers are not read",
+        "a test switched off by a setting, a condition or a file name is not",
+        "nor is a raised limit or a silenced lint rule",
+        "switched off? means",
         "built by a helper",
         "case-sensitive",
         "--assertion assert.",
@@ -715,6 +721,254 @@ def test_assertion_adds_the_projects_own_token(tmp_path: Path) -> None:
     assert refused.result.returncode == 2, (
         "an empty token would make every removed line an assertion"
     )
+
+
+_SKIP_LINE = '@pytest.mark.skip(reason="slow")'
+_XFAIL_LINE = "@pytest.mark.xfail"
+_MOVED_SKIP = '@pytest.mark.skip(reason="needs a printer")'
+
+
+def _marks(lines: list[str]) -> list[str]:
+    """The added marks whose words the change removed nowhere."""
+    return [line for line in lines if line.startswith("switched off\t")]
+
+
+def _doubtful(lines: list[str]) -> list[str]:
+    """The added marks whose words the change removed elsewhere, at the place each row names."""
+    return [line for line in lines if line.startswith("switched off?\t")]
+
+
+def test_an_added_mark_is_printed_and_a_moved_one_with_both_places(
+    tmp_path: Path,
+) -> None:
+    repo = tmp_path / "repo"
+    _init(repo)
+    head = "import pytest\n\n\n"
+    one, two = "def test_one():\n    assert 1\n", "def test_two():\n    assert 2\n"
+    printer = "def test_printer():\n    assert 3\n"
+    comment = "# @pytest.mark.skip was here once\n"
+    old = f"{_MOVED_SKIP}\n"
+    before = f"{head}{one}\n\n{two}\n\n{old}{printer}"
+    _write(repo / "tests" / "test_a.py", before)
+    _write(repo / "tests" / "test_b.py", head)
+    # A mark in a file that is no test neither counts nor answers one.
+    _write(repo / "src" / "app.py", f"x = 1\n{_XFAIL_LINE}\n")
+    _commit(repo)
+    changed = f"{head}{comment}{_SKIP_LINE}\n{one}\n\n{two}"
+    _write(repo / "tests" / "test_a.py", changed)
+    moved = f"{head}{old}{printer}"
+    _write(repo / "tests" / "test_b.py", moved)
+    new = f"{head}{_XFAIL_LINE}\ndef test_new():\n    assert 0\n"
+    _write(repo / "tests" / "test_c.py", new)
+    _write(repo / "src" / "app.py", f"x = 1\n{_SKIP_LINE}\n")
+    lines = _section(_run(repo), 7)
+    assert _marks(lines) == [
+        f"switched off\ttests/test_a.py:{_line_of(changed, _SKIP_LINE)}\t{_SKIP_LINE}",
+        f"switched off\ttests/test_c.py:{_line_of(new, _XFAIL_LINE)}\t{_XFAIL_LINE}",
+    ]
+    assert _doubtful(lines) == [
+        f"switched off?\ttests/test_b.py:{_line_of(moved, _MOVED_SKIP)}\t{_MOVED_SKIP}\tidentical "
+        f"text removed at tests/test_a.py:{_line_of(before, _MOVED_SKIP)} in the base"
+    ]
+    assert (
+        "added marks that switch a test off: 3 (switched off 2, switched off? 1) "
+        "in 3 changed test file(s) read" in lines
+    )
+
+
+def test_no_added_mark_says_so_with_its_denominator(planted: _Facts) -> None:
+    lines = _section(_run(planted.repo), 7)
+    assert _marks(lines) == _doubtful(lines) == []
+    # 4 modified, 1 new; a deleted file has no line left that could hold one.
+    assert (
+        "added marks that switch a test off: 0 (switched off 0, switched off? 0) "
+        "in 5 changed test file(s) read" in lines
+    )
+
+
+def test_a_removed_mark_is_no_added_one_and_a_second_copy_is(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    _init(repo)
+    body = f"{_SKIP_LINE}\ndef test_one():\n    assert 1\n"
+    _write(repo / "tests" / "test_a.py", body)
+    _commit(repo)
+    _write(repo / "tests" / "test_a.py", body.replace(f"{_SKIP_LINE}\n", ""))
+    assert _marks(_section(_run(repo), 7)) == []
+    _write(repo / "tests" / "test_a.py", f"{body}\n\n{body.replace('one', 'two')}")
+    assert len(_marks(_section(_run(repo), 7))) == 1
+
+
+def _place(texts: dict[str, str], line: str) -> str:
+    """The one file and line of `texts` that holds `line`."""
+    held = [path for path, text in texts.items() if line in text.split("\n")]
+    assert len(held) == 1, f"{line!r} is in {held}"
+    return f"{held[0]}:{_line_of(texts[held[0]], line)}"
+
+
+_LOGIN = "def test_login():\n    assert login()\n"
+_PAY = "def test_pay():\n    assert pay()\n"
+_BARE_SKIP = "@pytest.mark.skip"
+_FLAKY_SKIP = '@pytest.mark.skip(reason="flaky")'
+_JAVA_SKIP = "    @Disabled"
+_JAVA_LOGIN = (
+    "    @Test\n    void login() {\n        assertTrue(login.works());\n    }\n"
+)
+_JAVA_PAY = "    @Test\n    void pay() {\n        assertTrue(pay.works());\n    }\n"
+# The mark, then each test file at the base and now. One that is missing now was deleted.
+_SWAPS = {
+    "one file": (
+        _BARE_SKIP,
+        {"tests/test_a.py": f"{_BARE_SKIP}\n{_LOGIN}\n\n{_PAY}"},
+        {"tests/test_a.py": f"{_LOGIN}\n\n{_BARE_SKIP}\n{_PAY}"},
+    ),
+    "two files": (
+        _FLAKY_SKIP,
+        {"tests/test_a.py": f"{_FLAKY_SKIP}\n{_LOGIN}", "tests/test_b.py": _PAY},
+        {"tests/test_a.py": _LOGIN, "tests/test_b.py": f"{_FLAKY_SKIP}\n{_PAY}"},
+    ),
+    "JUnit": (
+        _JAVA_SKIP,
+        {
+            "src/test/java/LoginTest.java": f"class LoginTest {{\n{_JAVA_SKIP}\n{_JAVA_LOGIN}}}\n",
+            "src/test/java/PayTest.java": f"class PayTest {{\n{_JAVA_PAY}}}\n",
+        },
+        {
+            "src/test/java/LoginTest.java": f"class LoginTest {{\n{_JAVA_LOGIN}}}\n",
+            "src/test/java/PayTest.java": f"class PayTest {{\n{_JAVA_SKIP}\n{_JAVA_PAY}}}\n",
+        },
+    ),
+    "the first test is deleted": (
+        _BARE_SKIP,
+        {"tests/test_a.py": f"{_BARE_SKIP}\n{_LOGIN}", "tests/test_b.py": _PAY},
+        {"tests/test_b.py": f"{_BARE_SKIP}\n{_PAY}"},
+    ),
+}
+
+
+@pytest.mark.parametrize("name", sorted(_SWAPS))
+def test_a_mark_that_another_test_lost_is_printed_with_both_places(
+    name: str, tmp_path: Path
+) -> None:
+    """The payment test ran at the base and is off now. That the login test lost the same words says
+    nothing about it, so the count holds the mark and the row names both places."""
+    mark, before, after = _SWAPS[name]
+    repo = tmp_path / "repo"
+    _init(repo)
+    for path, text in before.items():
+        _write(repo / path, text)
+    _commit(repo)
+    for path in before.keys() - after.keys():
+        (repo / path).unlink()
+    for path, text in after.items():
+        _write(repo / path, text)
+    lines = _section(_run(repo), 7)
+    assert _doubtful(lines) == [
+        f"switched off?\t{_place(after, mark)}\t{mark.strip()}\t"
+        f"identical text removed at {_place(before, mark)} in the base"
+    ]
+    assert (
+        "added marks that switch a test off: 1 (switched off 0, switched off? 1) "
+        f"in {len(after)} changed test file(s) read" in lines
+    )
+
+
+def test_control_a_test_that_only_moved_is_not_called_switched_off(
+    tmp_path: Path,
+) -> None:
+    """Its file got another name, and it was off at the base too. A new test there with the same mark
+    is called switched off, so the first answer is no blind one."""
+    repo = tmp_path / "repo"
+    _init(repo)
+    body = f"{_SKIP_LINE}\ndef test_one():\n    assert 1\n"
+    _write(repo / "tests" / "test_old.py", body)
+    _commit(repo)
+    (repo / "tests" / "test_old.py").unlink()
+    _write(repo / "tests" / "test_new.py", body)
+    assert _marks(_section(_run(repo), 7)) == []
+    _write(repo / "tests" / "test_new.py", f"{body}\n\n{body.replace('one', 'two')}")
+    assert len(_marks(_section(_run(repo), 7))) == 1
+
+
+def test_a_mark_that_several_tests_lost_names_one_place_and_counts_the_others(
+    tmp_path: Path,
+) -> None:
+    """Which of them it stood on cannot be told, so the row does not pass one off as the only one."""
+    repo = tmp_path / "repo"
+    _init(repo)
+    find = _PAY.replace("pay", "find")
+    _write(
+        repo / "tests" / "test_a.py",
+        f"{_BARE_SKIP}\n{_LOGIN}\n\n{_BARE_SKIP}\n{find}",
+    )
+    _write(repo / "tests" / "test_b.py", _PAY)
+    _commit(repo)
+    _write(repo / "tests" / "test_a.py", f"{_LOGIN}\n\n{find}")
+    _write(repo / "tests" / "test_b.py", f"{_BARE_SKIP}\n{_PAY}")
+    assert _doubtful(_section(_run(repo), 7)) == [
+        f"switched off?\ttests/test_b.py:1\t{_BARE_SKIP}\tidentical text removed at "
+        "tests/test_a.py:1 and 1 other place(s) in the base"
+    ]
+
+
+_MARK_LINES = (
+    "@pytest.mark.skipif(sys.platform == 'win32', reason='x')",
+    '    pytest.skip("later")',
+    '    pytest.importorskip("numpy")',
+    "@unittest.skip('later')",
+    "@unittest.expectedFailure",
+    "        self.skipTest('later')",
+    "it.skip('adds', () => {",
+    "test.describe.only('sums', () => {",
+    "test.todo('adds')",
+    "xit('adds', () => {",
+    "fdescribe('sums', () => {",
+    "fit('adds', () => {",
+    "    this.skip()",
+    '\tt.Skipf("later")',
+    '@Disabled("later")',
+    '    [Fact(Skip = "later")]',
+    "#[ignore]",
+)
+_NEAR_LINES = (
+    "    assert skip_count == 1",
+    "    rows.skip(10)",
+    "    items.Skip(10)",
+    "    // it.skip was used here",
+    "    exit(1)",
+    "    def fit(self, rows):",
+    "    model.fit(rows)",
+    "    only = 3",
+)
+
+
+def test_the_usual_forms_of_a_mark_are_seen_and_their_near_misses_are_not(
+    tmp_path: Path,
+) -> None:
+    repo = tmp_path / "repo"
+    _init(repo)
+    _write(repo / "tests" / "test_a.py", "")
+    _commit(repo)
+    text = "\n".join((*_MARK_LINES, *_NEAR_LINES)) + "\n"
+    _write(repo / "tests" / "test_a.py", text)
+    seen = [line.split("\t", 2)[2] for line in _marks(_section(_run(repo), 7))]
+    assert seen == [line.strip() for line in _MARK_LINES]
+
+
+def test_marks_past_the_cap_are_counted_and_not_checked(tmp_path: Path) -> None:
+    """The cap cuts a mark with a question mark first, wherever it stands in the file."""
+    repo = tmp_path / "repo"
+    _init(repo)
+    _write(repo / "tests" / "test_a.py", f"{_BARE_SKIP}\n{_LOGIN}")
+    _write(repo / "tests" / "test_b.py", "")
+    _commit(repo)
+    _write(repo / "tests" / "test_a.py", _LOGIN)
+    marks = (_BARE_SKIP, *_MARK_LINES[:2])
+    _write(repo / "tests" / "test_b.py", "\n".join(marks) + "\n")
+    run = _run(repo, "--max-rows", "1")
+    lines = _section(run, 7)
+    assert (len(_marks(lines)), _doubtful(lines)) == (1, [])
+    assert "2 more mark(s) not listed (--max-rows 1)" in run.result.stdout
+    assert run.result.returncode == 2
 
 
 def test_max_rows_lists_up_to_the_cap_and_the_rest_are_not_checked(
