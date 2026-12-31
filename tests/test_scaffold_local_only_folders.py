@@ -33,6 +33,7 @@ from pathlib import Path
 import pytest
 
 from lemmi_ai_kit import scaffold
+from lemmi_ai_kit.cli import main
 from lemmi_ai_kit.manifest import Manifest, load_manifest
 from lemmi_ai_kit.secret_forms import REFUSED_NAMES
 
@@ -395,6 +396,18 @@ def test_each_key_file_name_stands_below_every_line_that_opens_a_folder(
     assert [name for name in shut if name not in below] == []
 
 
+def test_the_rule_for_the_scratch_folder_shuts_no_other_folder_of_that_name(
+    git_repo: Path, manifest: Manifest
+) -> None:
+    """A task's results can hold a folder `tmp` of their own. git reads the lines of a `.gitignore` as
+    a search reads those of `.ai/.ignore`, so this case asks git and needs no search program."""
+    planned = {item.relative: item.content for item in scaffold.plan(manifest)}
+    (git_repo / ".gitignore").write_bytes(planned[_SEARCH_RULES])
+    assert _ignored(git_repo, "tmp/run/note.md")
+    for folder in ("handoffs", "retrospectives"):
+        assert not _ignored(git_repo, f"{folder}/blue-kettle-results/tmp/note.md")
+
+
 _SINGLE = 'quote-style = "single"\n'
 _DOUBLE = 'quote-style = "double"\n'
 
@@ -450,6 +463,53 @@ def test_the_formatter_keeps_out_of_both_folders_and_to_the_project_s_settings(
     assert now == dict.fromkeys(kept, unformatted)
     now = {name: (git_repo / name).read_text(encoding="utf-8") for name in formatted}
     assert now == dict.fromkeys(formatted, written)
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        None,
+        '[project]\nname = "kettle"\n',
+        '[build-system]\nrequires = ["hatchling"]\n',
+    ],
+    ids=["no-pyproject.toml", "a-project-table", "only-a-build-system"],
+)
+def test_settings_that_the_project_adds_later_reach_the_python_files_in_ai(
+    git_repo: Path, manifest: Manifest, before: str | None
+) -> None:
+    """A `pyproject.toml` without a word on ruff is named at once. In a project that has none, somebody
+    takes the "# " off the line, as the file says, once there is one."""
+    if before is not None:
+        _plant(git_repo, "pyproject.toml", before)
+    scaffold.scaffold(git_repo, manifest)
+    copy = git_repo / _FORMATTER_SETTINGS
+    text = copy.read_text(encoding="utf-8")
+    assert text.count("\n# extend = ") == (before is None)
+    _plant(git_repo, _FORMATTER_SETTINGS, text.replace("\n# extend = ", "\nextend = "))
+    later = f"{before or ''}[tool.ruff.format]\n{_SINGLE}"
+    _plant(git_repo, "pyproject.toml", later)
+    file = _plant(git_repo, ".ai/tools/count.py", 'name="kettle"\n')
+
+    _format(git_repo)
+
+    assert (git_repo / file).read_text(encoding="utf-8") == "name = 'kettle'\n"
+
+
+def test_a_folder_that_the_project_shuts_to_the_formatter_stays_shut_in_ai(
+    git_repo: Path,
+) -> None:
+    """The settings file in `.ai/` adds its two folders to the project's own list. This case goes in
+    through the command."""
+    _plant(git_repo, "pyproject.toml", '[tool.ruff]\nexclude = ["vendored"]\n')
+    assert main(["scaffold", str(git_repo)]) == 0
+    unformatted = 'name="kettle"\n'
+    kept = _plant(git_repo, ".ai/tools/vendored/count.py", unformatted)
+    formatted = _plant(git_repo, ".ai/tools/count.py", unformatted)
+
+    _format(git_repo)
+
+    assert (git_repo / kept).read_text(encoding="utf-8") == unformatted
+    assert (git_repo / formatted).read_text(encoding="utf-8") == 'name = "kettle"\n'
 
 
 @pytest.mark.parametrize("relative", [_SEARCH_RULES, _FORMATTER_SETTINGS])
