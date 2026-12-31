@@ -11,7 +11,8 @@ description: >
   content is accurate, current, sufficiently deep, and practically applicable. Checks
   for oversimplifications, outdated approaches, missing trade-offs, and unsupported
   claims. Complements the structural skill-reviewer by focusing on substance over form.
-  Internal pipeline skill invoked by the skill-creation-workflow.
+  Internal pipeline skill of the skill-creation-workflow: load it once the draft stands,
+  before it is shown.
 ---
 
 # Skill Content Reviewer — Substance Over Form — [pack prerequisites](../../README.md)

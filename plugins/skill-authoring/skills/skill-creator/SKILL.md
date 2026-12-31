@@ -89,7 +89,7 @@ Based on discovery, classify the skill using these two dimensions:
 | **Task** | Bounded action with clear input/output | User or pipeline |
 | **Reference** | Background knowledge loaded automatically | Claude only |
 | **Review** | Analyzes artifacts, produces findings | Pipeline only |
-| **Workflow** | Orchestrates other skills with gates | User only |
+| **Workflow** | Orchestrates other skills with gates | Both |
 
 ### Phase 3: Build the Skill
 

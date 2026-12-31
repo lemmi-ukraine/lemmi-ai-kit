@@ -64,6 +64,8 @@ List all files found in the directory.
 
 ### Step 2: Structural Compliance
 
+Open [references/review-checklist.md](references/review-checklist.md) and answer its rows from here to Step 8.
+
 Check these hard requirements (any failure = Blocker):
 
 | Check | Rule | Source |
@@ -352,7 +354,7 @@ Read the skill and classify it:
 
 ### Step 2: Map to Skill Taxonomy
 
-Classify the skill into one of these types:
+Open [references/skill-taxonomy.md](references/skill-taxonomy.md) and classify the skill into one of these types:
 
 | Type | Definition | Examples |
 |------|-----------|---------|
@@ -408,8 +410,3 @@ For the reviewed skill, recommend:
 ### Pipeline Overview Update
 {The line of AGENTS.md's Pipeline Overview that changes, as it will read with the new skill, in that overview's own form}
 ```
-
-## Additional Resources
-
-- For detailed review criteria, see [references/review-checklist.md](references/review-checklist.md)
-- For workflow taxonomy details, see [references/skill-taxonomy.md](references/skill-taxonomy.md)
