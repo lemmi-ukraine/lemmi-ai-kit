@@ -121,11 +121,7 @@ claims stands.
   [rule-text-review.md, Searching for the old wording](rule-text-review.md#searching-for-the-old-wording) says. A fix round's contradictions sit in text the diff does not show, so a reader given
   only the diff cannot find them (observed once: a review found blocking contradictions in skills
   that the change had not edited).
-  State each rule in one place and point to it from the others. Where a copy has to remain (another
-  repository wants its own wording), grep all copies for the changed clause's topic before the round
-  ends, and list them all for the reader: a fix changes only the copies its finding names, and one it
-  does not name keeps the old order (observed once: a rule written out in five places differed again
-  for each of three readers in a row).
+  The brief lists every copy of the changed rule that has to stay, as the last point of that section says.
 - **The changed document against itself.** A search for old words cannot find two places of one text that
   disagree. The reader lays seven pairs side by side: a task and its owner, wherever both are named; a
   title and the text under it; a count and the list it counts; a label and the sentence beside it; a term

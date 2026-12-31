@@ -284,6 +284,8 @@ For each doc that needs updating:
 2. Preserve the existing style and structure of the document
 3. Do not create new documentation files unless the change warrants it (new feature README, new onboarding doc)
 4. If a new feature was created, ensure it has a `README.md` in its feature directory
+5. Before a part of a prompt, a rule or a doc goes, list its duties: each gets a new place or a decision that it ends. A paragraph cut as a
+   duplicate is first laid beside its twin, item by item, because the twin may lack one
 
 #### 7e. Report Results
 

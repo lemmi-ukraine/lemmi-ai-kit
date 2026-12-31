@@ -58,6 +58,8 @@ Use this matrix to determine which documentation files to check when code in a g
 | Code Path Changed | Check These Docs |
 |-------------------|-----------------|
 | `.claude/skills/` | `CLAUDE.md` skills index |
+| `.claude/skills/{skill}/SKILL.md` (its description) | that skill's line in the `CLAUDE.md` index and in every other list of skills |
+| `.claude/skills/{skill}/scripts/`, `.claude/skills/{skill}/references/` (a new file) | the pages that must name it: that skill's `SKILL.md`, and each page with the step it serves |
 | `.ai/` | `AGENTS.md` (if workflow sections affected) |
 | `AGENTS.md` | `CLAUDE.md` (if structure changed) |
 
