@@ -12,7 +12,9 @@ as an answer rather than skipping one:
 2. Events: which topics or streams are written or read, does a message's shape change, and who
    consumes it?
 3. Interfaces: does a contract change, and which clients use it?
-4. User interface: which screens show this data?
+4. User interface: which screens show this data, which others place a part that changes, and how does a person get to each?
+   When a person will see or meet something different, write [the list of the change's screens](screen-list.md) before the
+   code; for a small fix that is one to three rows.
 5. Roles: which groups of users are affected?
 6. Critical journeys: which registered step is touched, directly or indirectly?
 7. Backward compatibility: existing data, files already uploaded, records part-way through a
