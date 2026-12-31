@@ -174,9 +174,10 @@ def test_a_project_without_the_medium_form_gets_it_and_a_changed_one_stays(
 
 # What each form asks for, by the words it asks with. An instruction in a comment is deleted once the
 # section is filled, so the words count only where they stay on the page.
+_SCREEN = "\n### Elements of the Screen\n"
 _ASKED: dict[str, tuple[str, ...]] = {
-    "spec.md": ("The smallest version that would do", "**The way back:**"),
-    "design.md": ("The smallest version that would do", "**The way back:**"),
+    "spec.md": ("The smallest version that would do", "**The way back:**", _SCREEN),
+    "design.md": ("The smallest version that would do", "**The way back:**", _SCREEN),
     "overview.md": ("\nSize: ",),
 }
 _COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
@@ -196,8 +197,8 @@ def test_each_copy_of_a_form_still_asks_its_questions(form: str, copy: str) -> N
 def test_the_look_for_a_question_does_not_count_a_comment() -> None:
     way_back = "**The way back:** {who}\n"
     row = "| {The smallest version that would do} | {Benefits} |\n"
-    assert _not_asked("design.md", row + way_back) == []
-    hidden = f"<!-- Two rows:\n{row}-->\n{way_back}"
+    assert _not_asked("design.md", row + way_back + _SCREEN) == []
+    hidden = f"<!-- Two rows:\n{row}-->\n{way_back}{_SCREEN}"
     assert _not_asked("design.md", hidden) == ["The smallest version that would do"]
     assert _not_asked("overview.md", "The Size: line\n") == ["\nSize: "]
 

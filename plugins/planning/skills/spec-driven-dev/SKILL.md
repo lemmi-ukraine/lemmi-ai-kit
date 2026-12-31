@@ -155,13 +155,13 @@ Create three documents (spec, tasks, test plan); a design document is added only
 2. Start from `.ai/templates/spec.md`; a project without it, from `${KIT_CORE_PLUGIN_ROOT}/src/lemmi_ai_kit/assets/ai/templates/spec.md`. It holds these sections, and `requirements.md` and `design.md` beside it the longer rules for each:
    - **Problem Statement**, **Actors** and **Acceptance Scenarios** (User Stories with Gherkin OR Use Cases)
    - **Non-Functional Requirements** and **Scope**
-   - **Technical Approach**, which opens with the smallest version that would do, and **Files to Create/Modify**
+   - **Technical Approach**, which opens with the smallest version that would do, and **Files to Create/Modify**. A change that shows somebody a screen says before any file is planned which part of the project's library of screen parts each element is built from, as the library's catalogue (Storybook, for one) names it
    - **Documentation Impact**, the spec's table of project docs to update (`references/human-docs.md` in the `post-task-review` skill says how to fill it)
    - **Risk Assessment**, with the way back
    - **Dependencies and Constraints**, with its Prior art and Rollback lines
 3. **If the Technical Approach or Design section exceeds ~60 lines**, move it into a separate `.specs/{task-name}/design.md` file and link to it from spec.md. Keep spec.md focused on Problem Statement + Scenarios + Risk.
    - **Multi-service spec** (the classification says the sections apply): split `design.md` out at any length, with the three sections of [references/multi-service.md](references/multi-service.md), give `tasks.md` the task fields and plan tables of that reference, and at the STOP in step 8 list the decisions the graph exposes, if any, each with its options, before you ask for approval.
-4. Create `.specs/{task-name}/tasks.md` — a task breakdown derived from the spec. Use `.ai/templates/tasks.md` as the starting template. Every file-to-modify in the spec should map to at least one task, and every row of the spec's Documentation Impact table becomes a task or an acceptance criterion of the code task, in the same PR as the code. Identify parallel groups where possible.
+4. Create `.specs/{task-name}/tasks.md` — a task breakdown derived from the spec. Use `.ai/templates/tasks.md` as the starting template. Every file-to-modify in the spec should map to at least one task, and every row of the spec's Documentation Impact table becomes a task or an acceptance criterion of the code task, in the same PR as the code. An addition to the library of screen parts is a task of its own, before the screen that uses it, and done when its examples stand in the catalogue. Identify parallel groups where possible.
 5. Create `.specs/{task-name}/test-plan.md` — run the `lemmi-ai-kit-qa:test-planner` skill, which for a Medium task
    produces a single document carrying the case table inline. Use `.ai/templates/test-plan.md`. Its Affected Area (a Large plan's too) names who depends on the change, the existing tests that reach it, and what runs here and what in CI (which tests, `references/tests-by-area.md` in the `post-task-review` skill).
    Author it **in parallel with step 4**, then reconcile the two: every `TC-` gets an implementing
@@ -187,7 +187,7 @@ Create four documents, with a user approval gate after each. Requirements and de
    - **STOP.** Show `overview.md` first, updated for anything the review changed, then present to user. Wait for explicit approval before continuing.
 
 2. **Design**: Create `.specs/{task-name}/design.md` (only after requirements approved)
-   - Use `.ai/templates/design.md` as the starting template
+   - Use `.ai/templates/design.md` as the starting template; its table of screen elements comes before the files, as in step 2 of a Medium task
    - Reference the requirements document for acceptance criteria
    - See [references/design-guide.md](references/design-guide.md) for writing guidance, and `references/human-docs.md` in the `post-task-review` skill for the spec's Documentation Impact section, which plans every project doc update
    - **Multi-service spec** (the classification says the sections apply): add the service dependency graph, the contract table and the cross-service flows as [references/multi-service.md](references/multi-service.md) defines them, and at this gate list the decisions the graph exposes, if any, each with its options, before you ask for approval
@@ -196,7 +196,7 @@ Create four documents, with a user approval gate after each. Requirements and de
 
 3. **Tasks**: Create `.specs/{task-name}/tasks.md` (only after design approved)
    - Use `.ai/templates/tasks.md` as the starting template
-   - Derive tasks from the design document
+   - Derive tasks from the design document; an addition to the library of screen parts as in step 4 of a Medium task
    - Ensure every acceptance criterion maps to at least one task, and every row of the spec's Documentation Impact table becomes a task or an acceptance criterion of the code task, in the same PR as the code
    - Identify parallel groups and dependencies
    - **Relevance audit — for each task, state what it recovers and THROUGH WHICH MECHANISM,** as an
