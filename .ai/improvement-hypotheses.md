@@ -26,6 +26,13 @@
 - **Risk:** The list becomes a form that is filled in: an empty one that says what was searched and nothing more, or a fault ended as `no fault` with a proof that nobody reads. Each fault met by a user after the merge that stood on a list as ended is noted in the verdict beside the count.
 - **Status:** PENDING
 - **Changelog ref:** 2026-12-31 — a fault that somebody wrote down stays on one list until something ends it, each commit names who read it, and a costly change is not called clean after one empty pass
+### [SKILL-MODIFIED] the guide for skill authors loads where the shell is refused, a new skill is tried beside a run without it, and the review's checklist marks what the audit command reads
+- **Category:** Quality
+- **Hypothesis:** By running a new skill beside a twin without it, and by starting it once with nothing given, we expect faults of a new skill to be found and mended before a person sees it, because the author reads what the skill was meant to do, and the two runs show what it does. On record before the change: 0 runs of either kind, because no step asked for one.
+- **Signal:** The next three new skills built on a build whose `skill-creation-workflow` page holds "Give the run a twin without the skill": for each, whether the twin or the start with nothing given was run, and whether it changed the skill's text before a person was shown it, read from the results file or the commits. Read by the session that runs the look back over sessions due by 2027-01-22; with fewer than three such skills by then, by the first look back after the third. Confirmed when at least one of the three was changed by one of the two runs; refuted when none was; a skill for which neither was run counts as not changed and is named. Counted beside it and deciding nothing: sessions that started `skill-creator` and got an error in its place (3 of 3 with the shell refused before).
+- **Risk:** Two more runs for each new skill cost tokens and are skipped, or a change is made so that the run has a result; the size of each change is noted beside the count.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-31 — the guide for skill authors loads where the shell is refused, a new skill is tried beside a run without it, and the review's checklist marks what the audit command reads
 
 ### [SKILL-MODIFIED] what a stopped wave left is written down before anything starts again, a wave has a due time and a line on its cost, and a question to the person holds one thing
 - **Category:** Cognitive Load
