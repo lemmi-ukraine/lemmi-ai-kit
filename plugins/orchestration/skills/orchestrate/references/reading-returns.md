@@ -60,7 +60,8 @@ preamble said to count and never to print, and a masking read command given out 
 did not prevent the second (observed once). Where the files of a wave hold credentials, or values
 shaped like them:
 
-- Name those files in every brief, with a masking read command as the only way to open them.
+- Name those files in every brief, each with the line ranges that hold no key: only those are opened. A mask
+  is an extra and no way in ([worker preamble](../../agent-delegate/assets/worker-preamble.md), section 1).
 - After every wave scan the folder of its transcripts
   ([where they lie](../../agent-delegate/references/hand-back-and-stamps.md)) and not only the notes
   and the journals, which were clean both times: the values stand in the tool outputs. Fire the
@@ -127,9 +128,9 @@ these steps yourself, all but the reading of step 3:
    deletes is that secret.
 2. Search the extracts for key shapes, e-mail addresses, local paths, names that only your workspace
    uses, spec ids and an attribution line the project bars, with a search fired at planted cases first.
-   A value without the shape of a key slips past that search, so hold the removed values in memory,
-   hunt for each, and for every ten-character piece of it, in all messages and added lines, and print
-   only counts.
+   A value without the shape of a key slips past that search. So a script reads the removed values from
+   git into its memory, where no command line and no file of yours holds them, hunts for each, and for
+   every ten-character piece of it, in all messages and added lines, and prints only counts.
 3. Give read-only readers the extracts and nothing else. Each returns a verdict per branch, every
    sentence that the push itself makes wrong ([brief-template.md](brief-template.md), "A commit message
    holds nothing that the push makes wrong") and the last line it saw: when that is not the extract's

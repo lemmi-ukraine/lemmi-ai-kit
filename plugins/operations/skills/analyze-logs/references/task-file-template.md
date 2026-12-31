@@ -35,7 +35,7 @@ Time range: {start} — {end}
 {2-3 sentences describing what's happening, from the logs perspective}
 
 ## Evidence
-- **Log entries:** {count} occurrences of {error type}
+- **Log entries:** {count} occurrences of {error type}; {the error, its code, time and ids of one of them}
 - **Severity:** {severity from report}
 - **Affected component:** {feature/service}
 - **Code location:** `{file_path}:{line}` — {brief description}
@@ -60,5 +60,6 @@ Time range: {start} — {end}
 
 - Task file must be self-contained — a developer should understand the issue without reading the full log analysis report.
 - Always include the source log file name and date for traceability.
+- A task file is committed: it holds no name, address, number or words of a user. Put a mark in their place, such as `[redacted: a user's message]`; an id by which somebody with access finds the line stays.
 - Code references must be verified against the current codebase (not just from stack traces — files may have changed).
 - Acceptance criteria must be testable, not vague ("works correctly" is bad; "returns 200 with valid payload" is good).

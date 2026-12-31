@@ -70,7 +70,7 @@ service counts as not checked: say which of the two, and give the member these c
 with another remote or none: in an empty folder git would answer for the team project around it. One that the status finds in a
 folder of another name counts as not checked until the member renames that folder, after a look for a Compose file in it that sets no
 project name, because its data volume hangs on the old folder name
-([the steps](../kit-setup/references/moving-a-repository.md)). **In a monorepo** the status lists no
+(the steps: `references/moving-a-repository.md` in the `kit-setup` skill). **In a monorepo** the status lists no
 service: each service folder that the team map names counts, and its `<main>` is the team project's.
 
 When `git -C "<service>" config --get remote.origin.promisor` prints `true`, the clone holds a part of the files only, and reading fetches the
