@@ -101,10 +101,11 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 from collections.abc import Iterable, Iterator, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import NoReturn
+from typing import Any, NamedTuple, NoReturn, cast
 
 GIT_SECONDS = 60
 VERSION = 1
@@ -1268,6 +1269,217 @@ def owed_reason(
     if lines > READER_LINES:
         return f"{lines} lines"
     return "only tests" if tests_only else None
+
+
+# --- the settings of a project at the close ------------------------------------------------------
+# `close_state.py --finished` asks here what the team's and the person's settings add: they only
+# add to the list above, never take a reader away. See the page `references/settings.md` of the
+# `kit-setup` skill.
+
+# --- kit settings: begin (the same text in each file that has it; tests/test_settings.py)
+SETTINGS = {  # each setting, and what it takes
+    "small-tasks": '"short", "reader" or "full"',
+    "risk-paths": "a list of paths",
+    "locked": 'a list of names such as ["small-tasks"]',
+}
+SETTINGS_PERSON = ("small-tasks",)
+
+
+class KitSettings(NamedTuple):
+    """The lines that can be used, and the others in words."""
+
+    team: dict[str, Any]
+    person: dict[str, Any]
+    problems: list[str]
+    unsure: bool  # a line of the team's file cannot be used: its wish is not known
+
+    def value(self, name: str, kit: Any = None) -> tuple[Any, str]:
+        """The value that counts, and whose it is. `kit` is the kit's own."""
+        if self.unsure and name == "small-tasks":
+            return "full", "the team's file has a mistake"
+        locked = self.unsure or name in self.team.get("locked", ())
+        if name in self.person and not locked:
+            return self.person[name], "yours"
+        if name in self.team:
+            return self.team[name], "the team's"
+        return kit, "the kit's own"
+
+
+def settings_match(path: str, pattern: str) -> bool:
+    """`*` is any text; without one: that file, or all that is below that folder. The parts
+    between the stars are looked for from the left, each once, so that no pattern can make the
+    match take longer than one pass over the path."""
+    path = path.lower()
+    pattern = pattern.strip().removeprefix("./").strip("/").lower()
+    if "*" not in pattern:
+        return f"{path}/".startswith(f"{pattern}/")
+    first, *middle, last = pattern.replace("**/", "*").split("*")
+    end = len(path) - len(last)
+    if end < len(first) or not path.startswith(first) or not path.endswith(last):
+        return False
+    at = len(first)
+    for part in middle:
+        found = path.find(part, at, end)
+        if found < 0:
+            return False
+        at = found + len(part)
+    return True
+
+
+def _settings_fit(name: str, value: object) -> bool:
+    if name == "small-tasks":
+        return value in ("short", "reader", "full")
+    some = cast("list[object]", value) if isinstance(value, list) else [""]
+    if name == "locked":
+        return all(one in SETTINGS_PERSON for one in some)
+    return all(isinstance(one, str) and one.strip("./ ") != "" for one in some)
+
+
+def _settings_read(
+    path: str, shown: str, names: Iterable[str], problems: list[str], link: bool = True
+) -> dict[str, Any]:
+    """The lines below `[settings]` that can be used; the others go into `problems`. Only a regular
+    file is read, opened without waiting, so that a named pipe or a device never holds a script;
+    with `link=False` a link is refused too. The text is UTF-8 without a byte-order mark, as the
+    commands of a team project read it."""
+    if not os.path.lexists(path):
+        return {}
+    if not link and os.path.islink(path):
+        problems.append(f"{shown}: is a link; only the file itself is read")
+        return {}
+    try:
+        flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+        with open(os.open(path, flags), "rb") as file:
+            if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
+                raise OSError(0, "not a regular file")
+            text = file.read().decode("utf-8")
+        whole = tomllib.loads(text)
+    except (OSError, ValueError, RecursionError) as error:
+        problems.append(f"{shown}: {getattr(error, 'strerror', None) or error}")
+        return {}
+
+    def refuse(name: str, why: str) -> None:
+        # The line of the key: a table's head, a key, or a key of an inline table, never a value.
+        key = rf"{re.escape(name)}['\"]?\s*"
+        found = (
+            rf"\s*\[+\s*['\"]?(settings\.)?{key}[\].]"
+            rf"|\s*['\"]?(settings\.)?{key}[=.]"
+            rf"|.*[{{,]\s*['\"]?{key}[=.]"
+        )
+        lines = enumerate(text.split("\n"), 1)
+        at = next((n for n, one in lines if re.match(found, one)), "?")
+        problems.append(f"{shown}, line {at}: {name!r:.40} {why}")
+
+    found = whole.pop("settings", {})
+    table = (
+        cast("dict[str, Any]", found) if isinstance(found, dict) else {"settings": 0}
+    )
+    for name in whole:
+        if name not in ("release", "packs", "docs-home"):
+            refuse(name, "is not known here")
+    good: dict[str, Any] = {}
+    for name, value in table.items():
+        if name not in names:
+            refuse(name, "is not known here")
+        elif not _settings_fit(name, value):
+            refuse(name, f"takes {SETTINGS[name]}")
+        else:
+            good[name] = value
+    return good
+
+
+def load_settings(kit_project: str) -> KitSettings:
+    """Both files, read anew at each call. It does not raise for what a file holds."""
+    problems: list[str] = []
+    shown, own = ".ai/team-kit.toml", "~/.lemmi-ai-kit.toml"
+    # A link's target can change where git sees no change of the team's file: refused.
+    team = _settings_read(f"{kit_project}/{shown}", shown, SETTINGS, problems, False)
+    unsure = bool(problems)
+    person = _settings_read(os.path.expanduser(own), own, SETTINGS_PERSON, problems)
+    return KitSettings(team, person, problems, unsure)
+
+
+# --- kit settings: end
+
+
+def settings_at_close(
+    kit_project: str, changed: list[str], shown_as: str = ""
+) -> tuple[list[str], str]:
+    """For one repository: the lines to print, and why a setting owes a reader, or "". `changed`
+    holds its changed files from its top; `shown_as` goes before a path in the reason, as the
+    closing lines name the repository."""
+    settings = load_settings(kit_project)
+    at = f"Setting ({os.path.basename(kit_project)}):"
+    lines = [f"{at} does not count: {problem}" for problem in settings.problems]
+    value, whose = settings.value("small-tasks", "short")
+    team = settings.team.get("small-tasks", "short")
+    if value == "full":
+        lines.append(f"{at} small-tasks = full ({whose}). {OWED_FULL}")
+    elif value != team and team != "short":
+        lines.append(
+            f"{at} small-tasks = {value} ({whose}; the team's file says {team})"
+        )
+    # Who changes the team's file can take a check away, so that file always owes a reader.
+    rows = [("the team's settings", "*.ai/team-kit.toml")]
+    rows += [("risk-paths", one) for one in settings.team.get("risk-paths", ())]
+    for why, pattern in rows:
+        for path in changed:
+            if settings_match(path, pattern):
+                return lines, f"{why}: {shown_as}{path}"
+    return lines, "" if value == "short" else f"small-tasks = {value}, {whose}"
+
+
+TEAM_FILES = ":(glob)**/.ai/team-kit.toml"
+
+
+def team_file_changes(folder: Path, base: str) -> list[str]:
+    """Each team's file (`.ai/team-kit.toml`) of the repository `folder` that differs from `base`,
+    committed or not, taken away, or new and not ignored, from its top. Who changes one can take a
+    check away, so the close looks for it whatever the task paths name. With a start record older
+    than a change that others merged, that change counts too."""
+    # `base` is the size's own base, never the merge base of HEAD and the default branch: for work
+    # committed on the default branch and pushed, that merge base is HEAD, and a lowered value
+    # would not be seen.
+    found = nul_fields(
+        git(folder, "diff", "--name-only", "-z", "--no-renames", base, "--", TEAM_FILES)
+    )
+    found += nul_fields(
+        git(
+            folder, "ls-files", "-z", "--others", "--exclude-standard", "--", TEAM_FILES
+        )
+    )
+    return list(dict.fromkeys(found))
+
+
+def uncommitted_team_file_changes(folder: Path) -> list[str]:
+    """Each team's file of the repository `folder` that is not as committed, taken away, or new and
+    not ignored, from its top: what can still be told where the base is not known."""
+    options = ("--porcelain", "-z", "--no-renames", "--untracked-files=all")
+    found = nul_fields(git(folder, "status", *options, "--", TEAM_FILES))
+    return [entry[3:] for entry in found]
+
+
+def kit_team_file_changes(project: Path) -> list[str]:
+    """The team's file of a kit project that no measured place holds (a team project in its own
+    repository), when it differs: uncommitted, new and not ignored, or committed since HEAD left
+    the default branch, when git can tell where. Raises Unmeasured when git cannot read it."""
+    shown = ".ai/team-kit.toml"
+    found = nul_fields(
+        git(
+            project, "status", "--porcelain", "-z", "--untracked-files=all", "--", shown
+        )
+    )
+    try:
+        branch = default_branch_ref(project)
+        fork = text(git(project, "merge-base", "HEAD", branch)).strip()
+    except Unmeasured:
+        # No known default branch, or no commit shared with it, as in a shallow clone: only what
+        # is not committed can be told.
+        return [shown] if found else []
+    found += nul_fields(
+        git(project, "diff", "--name-only", "-z", "--no-renames", fork, "--", shown)
+    )
+    return [shown] if found else []
 
 
 def default_branch_ref(folder: Path) -> str:

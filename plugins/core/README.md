@@ -105,6 +105,14 @@ its lessons stay with the folder above.
 The compaction card hook looks in the folder the session started in first, and in a linked
 worktree in its main worktree next ([its section](#the-compaction-card-hook)).
 
+### Settings
+
+A team sets a few things for everybody in the table `[settings]` of `.ai/team-kit.toml`, and a person for
+all their projects in `~/.lemmi-ai-kit.toml`. The person's value counts, unless the team's `locked` names the
+setting. Without either file nothing changes. `/lemmi-ai-kit-core:kit-setup settings` shows every setting with
+its value and whose it is, and changes one; [the page behind it](skills/kit-setup/references/settings.md)
+explains each. No setting switches off a guard, a permission rule or a skill.
+
 ### Hooks per host
 
 What each hook is known to do on each host, one row per script. A host cell holds

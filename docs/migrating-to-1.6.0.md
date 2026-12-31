@@ -81,3 +81,8 @@ for the ten steps in the report.
   A pull request review by somebody else counts once it is written.
 - A small fix also corrects the tests, test cases and test plans it makes untrue. A project that keeps
   written cases outside `.specs/` says where, in one sentence of its `AGENTS.md`.
+
+**If the short way is too light for your project,** you need no new version of the kit: `small-tasks = "reader"` below `[settings]` in
+`.ai/team-kit.toml` gives every small task a second reader, `"full"` the full closing review as well. `risk-paths` names files of yours that always need
+a reader. Type `/lemmi-ai-kit-core:kit-setup settings`. A mistake in that file, also an old one, now makes small tasks strict until it is repaired.
+Any change of that file, raising `release` too, now owes a second reader at the close of the task that makes it.

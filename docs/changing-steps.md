@@ -151,8 +151,9 @@ A new skill, a changed one or one that goes away is a pull request to the kit: s
 
 ## What does not work yet
 
-- **No settings file for steps,** for a team or a person. A `[steps]` table in `.ai/team-kit.toml` is ignored, and nothing tells you.
-- **No lock that the kit checks,** and no message when a step you chose did not run.
+- **No setting switches a single step off or puts another in its place.** The kit has [a few settings](faq.md#can-i-change-how-the-kit-behaves), for a
+  team and for a person, and a lock for them; a step is not among them.
+- **No message when a step you chose did not run.**
 - **Your own steps are not on the map,** and nothing records that you have filled one of the missing steps.
 - **Learning from past work, planning, the reviews of requirements and test cases, the release check, log analysis and the team tools are in
   Core.** You cannot switch one of these groups off alone.

@@ -154,6 +154,10 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   finding and 2 when it could not measure. See `usage_commands.py`, `usage_ledger.py`,
   `usage_sweep.py`, `usage_share.py`, `usage_report.py`, `usage_tokens.py` and
   `usage_check.py`.
+- `settings` — every setting of the kit in one project: its value, whose it is (the kit's, the
+  team's in `.ai/team-kit.toml`, or the person's in `~/.lemmi-ai-kit.toml`), what it changes,
+  each line that does not count, and below them what other files decide, shown only. Writes
+  nothing. Exit 0 printed, 1 a line does not count; see `settings.py`.
 
 `lint` and `audit-skills` exist because a skill cannot address a *sibling* skill's
 script portably; see `checks.py` for why that made them subcommands instead. Both
@@ -195,6 +199,7 @@ from lemmi_ai_kit import (
     publish,
     scaffold,
     service_index,
+    settings,
     spec_check,
     spec_tables,
     task_files,
@@ -1425,6 +1430,27 @@ def _build_parser() -> argparse.ArgumentParser:
         help=(
             "the commit the change is measured from, through its merge base with HEAD: a pull "
             "request's base branch, or the commit before a push"
+        ),
+    )
+
+    settings_p = sub.add_parser(
+        "settings",
+        help="every setting of the kit in one project, its value and whose it is",
+        description=(
+            "Prints each setting of the kit in one project: its value, whose it is (the kit's, "
+            "the team's in .ai/team-kit.toml, or yours in ~/.lemmi-ai-kit.toml), what it "
+            "changes, and each line that does not count; below them what other files decide, "
+            "shown only. The team's file is that of the project's kit project, in a service of "
+            "a team its team project, named on the second line. Writes nothing. Exit 0 "
+            "printed, 1 a line does not count, 2 a usage error or a kit project that cannot be "
+            "resolved."
+        ),
+    )
+    settings_p.add_argument(
+        "--project",
+        metavar="DIR",
+        help=(
+            "the project, as an absolute path (default: discovered from the working directory)"
         ),
     )
 
@@ -3979,6 +4005,17 @@ def _cmd_usage(args: argparse.Namespace) -> int:
     return _cmd_usage_lessons(args)
 
 
+def _cmd_settings(args: argparse.Namespace) -> int:
+    """Print every setting of the kit in one project; read-only. The settings are those of its kit
+    project, as the close reads them (`_learnings_root`): in a listed service, its team project."""
+    given = _project_root(cast("str | None", args.project))
+    root, note, _ = _learnings_root(given)
+    lines, code = settings.report(root, given, note)
+    for line in lines:
+        _print_as_typed(line)
+    return code
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     # `parse_args` is exactly `parse_known_args` and then a refusal of anything left over;
@@ -4019,6 +4056,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_team_docs(args)
         if args.command == "usage":
             return _cmd_usage(args)
+        if args.command == "settings":
+            return _cmd_settings(args)
     except (ManifestError, OSError, _UsageError, publish.PublishCheckError) as exc:
         _print_as_typed(f"error: {exc}")
         return 2

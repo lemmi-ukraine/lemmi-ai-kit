@@ -122,6 +122,14 @@ the adoption guide covers it, including what to do when you already have convent
 written down somewhere else.
 Skills of your own have a place too: see [your project's own skills](adoption-guide.md#8-your-projects-own-skills-on-both-hosts).
 
+## Can I change how the kit behaves?
+
+Yes. Type `/lemmi-ai-kit-core:kit-setup settings` and say what you want, for the whole team or only
+for yourself. You see every setting, its value, whose it is and what it changes. The team's settings stand in
+`.ai/team-kit.toml`, yours in `~/.lemmi-ai-kit.toml`; yours count, unless the team locked that one.
+
+Switching a pack or one skill off, and adding a step of your own, is [another page](changing-steps.md).
+
 ## What does it actually put in my repository?
 
 Core's `kit-setup` writes `AGENTS.md`, `CLAUDE.md` and an `.ai/` directory.

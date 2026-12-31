@@ -19,6 +19,14 @@
 
 ## 2026-12-28
 
+### [SKILL-MODIFIED] settings for a team and a person, the command that shows them, and their lines at the close
+- **Category:** Quality
+- **Hypothesis:** By letting a team set `small-tasks` and `risk-paths` in `.ai/team-kit.toml`, and naming every value and every line that does not count on a `Setting` line at the close, we expect a team that finds the short way too light to set it stricter itself and see it act, because the setting is one line that a script reads at the moment it acts, and a mistake makes the close stricter, never lighter.
+- **Signal:** The `Setting (` lines that `close_state.py --finished` prints in this repository and in the adopter projects whose sessions are read, from the merge commit that lands this change until 2027-03-31, read by the session that runs `hypothesis-validator` from the sessions' transcripts: the closes that print one, and among them the closes where the reader or the full review it owes was done. There is no baseline, because no setting existed before. Confirmed: at least 3 closes with a setting, and in at least 9 of 10 of them the owed reader or review was done. Refuted: a setting printed and its owed reader skipped in more than 3 of 10. Otherwise, or with fewer than 3 such closes by the date: INCONCLUSIVE.
+- **Risk:** Nobody sets anything and the block is code to keep; or a team sets `full` everywhere and every typo-sized fix takes the long way.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-28 — settings for a team and a person, the command that shows them, and their lines at the close
+
 ### [SKILL-MODIFIED] post-task-review opens with a short first page for tiny and small tasks, and the whole review moves to references/full-review.md
 - **Category:** Quality
 - **Hypothesis:** By giving a tiny or small task a first page of under 8,700 bytes with four questions, plan lines in the reply, six written checks and a reader only where its risk list asks, in place of the whole review, we expect small tasks to close with the six answers and the closing lines in their report, because the page holds everything such a task must read and the whole review no longer stands in front of it.

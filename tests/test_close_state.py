@@ -45,6 +45,17 @@ _SCRIPT = (
 _SLUG = "close-state-check"
 
 
+@pytest.fixture(autouse=True)
+def _planted_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An empty home folder for the script (state, not code): with `--finished` it reads the
+    person's settings in `~/.lemmi-ai-kit.toml`, and a contributor's own file must not change a
+    case (tests/test_settings.py)."""
+    home = tmp_path / "planted-home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+
+
 def _git(root: Path, *args: str) -> None:
     subprocess.run(
         ["git", "-c", "commit.gpgsign=false", *args],
