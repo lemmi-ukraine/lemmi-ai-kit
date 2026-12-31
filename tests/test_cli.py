@@ -234,6 +234,24 @@ def test_audit_skills_without_the_fallback_would_scan_nothing(
     assert exit_code == 2, "a gate that scanned nothing must exit 2, never 0"
 
 
+def test_audit_skills_prints_each_page_size_and_never_gates_on_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The size line is information: under the strictest --fail-on a clean skill still
+    exits 0 with no finding counted."""
+    text = "---\nname: tidy\ndescription: x\nmetadata:\n  type: task\n---\n"
+    page = tmp_path / ".claude" / "skills" / "tidy" / "SKILL.md"
+    page.parent.mkdir(parents=True)
+    page.write_bytes(text.encode("utf-8"))
+
+    exit_code = main(["audit-skills", "--project", str(tmp_path), "--fail-on", "minor"])
+    out = capsys.readouterr().out
+
+    assert f"  - tidy: SKILL.md: 6 lines by wc -l, {len(text)} characters" in out
+    assert "\n0 finding(s)." in out
+    assert exit_code == 0
+
+
 def test_audit_skills_gate_exits_2_only_when_it_found_no_skill(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

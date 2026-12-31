@@ -21,8 +21,10 @@ of their own for this, each beside the rest of its command's.
 
 from __future__ import annotations
 
+import datetime
 import json
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Callable, Mapping
@@ -30,10 +32,21 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+from test_usage_ledger import (  # the usage runs' aggregate and session store
+    _append_argv,  # pyright: ignore[reportPrivateUsage]
+    _one_session,  # pyright: ignore[reportPrivateUsage]
+    _store,  # pyright: ignore[reportPrivateUsage]
+    _stored,  # pyright: ignore[reportPrivateUsage]
+)
 
 _CORE_SKILLS = Path(__file__).resolve().parents[1] / "plugins" / "core" / "skills"
-_FLOW_SCRIPTS = _CORE_SKILLS / "flow-mapping" / "scripts"
-_RETROSPECTIVE = _CORE_SKILLS / "session-retrospective" / "scripts"
+_FLOW_SCRIPTS = (
+    _CORE_SKILLS.parents[1] / "operations" / "skills" / "flow-mapping" / "scripts"
+)
+_LEARNING_SKILLS = (
+    Path(__file__).resolve().parents[1] / "plugins" / "learning" / "skills"
+)
+_RETROSPECTIVE = _LEARNING_SKILLS / "session-retrospective" / "scripts"
 _CLEAN_UP = _CORE_SKILLS.parents[1] / "orchestration/skills/initiative-cleanup/scripts"
 _TIMEOUT_SECONDS = 120
 _DATE = "2031-02-20"
@@ -125,7 +138,7 @@ _CASES: dict[str, _Case] = {
     "buffer_table": _Case(
         {".ai/learnings.md": _LESSON.format(title="Asked about")},
         lambda root: _script(
-            _CORE_SKILLS / "learning-consolidator" / "scripts",
+            _LEARNING_SKILLS / "learning-consolidator" / "scripts",
             "buffer_table.py",
             *("--project", str(root), "--today", _DATE),
         ),
@@ -644,7 +657,7 @@ def _kit(*args: str) -> Callable[[Path], list[str]]:
     return lambda root: ["-m", "lemmi_ai_kit", *args, "--project", str(root)]
 
 
-_DRAIN = _CORE_SKILLS / "learning-consolidator" / "scripts" / "drain_audit.py"
+_DRAIN = _LEARNING_SKILLS / "learning-consolidator" / "scripts" / "drain_audit.py"
 _MARKET = {"name": "m", "plugins": [{"name": "core", "source": "./plugins/core"}]}
 _PACK = json.dumps({"name": "core", "version": "1.0.0"})
 # Each run that passes because the repository it asks holds what the case tracks. The drain audit
@@ -781,6 +794,31 @@ def test_a_yes_in_a_hook_of_the_projects_own_repository_adds_nothing(
 
 
 @pytest.mark.parametrize("name", list(_PASSES))
+def test_a_relative_git_dir_that_counts_from_the_top_adds_nothing(
+    tmp_path: Path, name: str
+) -> None:
+    """Git gives a hook `GIT_DIR=.git` where `core.worktree` is set, or where the commit named its
+    folders so. Once the hook has gone into a subfolder the value names nothing from there, yet from
+    the top it names the very repository that answers. The controls are a value that names no git
+    folder from either place, and one that names another repository from the top: both are said."""
+    case = _PASSES[name]
+    env = _environment(tmp_path / "host")
+    top = tmp_path / "own" / "top"
+    main = _holding(top, env, case, "proj")
+    _git(top, env, "init", "-q", "--bare", "other.git")
+
+    alone = _run(case, main, env)
+    told = _run(case, main, {**env, "GIT_DIR": ".git"})
+    nowhere = _run(case, main, {**env, "GIT_DIR": "nowhere"})
+    other = _run(case, main, {**env, "GIT_DIR": "other.git"})
+
+    assert case.says in alone, alone
+    assert told == alone
+    assert _NOT_USED in nowhere, nowhere
+    assert _NOT_USED in other, other
+
+
+@pytest.mark.parametrize("name", list(_PASSES))
 def test_a_yes_at_the_top_of_a_repository_adds_nothing(
     tmp_path: Path, name: str
 ) -> None:
@@ -796,3 +834,115 @@ def test_a_yes_at_the_top_of_a_repository_adds_nothing(
     assert case.says in alone, alone
     for given in (stranger / ".git", tmp_path / "nowhere"):
         assert _run(case, root, {**env, "GIT_DIR": str(given)}) == alone
+
+
+# --- a usage write that another repository allowed ----------------------------------------------
+
+
+def _usage_write(
+    top: Path,
+    env: Mapping[str, str],
+    write: str,
+    *,
+    around: bool,
+    apart: bool,
+    empty_git: bool = False,
+) -> str:
+    """One `usage` run of kind `write` at a new project `top/asked` that holds a lesson and opts in
+    to the share. With `around`, `top` is a checkout whose own rules ignore the project's ledger and
+    not its team folder. With `apart`, the project's git folder stands elsewhere, only `GIT_DIR`
+    names it, and its rules are the reverse. With `empty_git`, the project holds an empty `.git`
+    folder, which git skips and the share takes for a repository. Returns what the run prints, the
+    random name of the team file left out."""
+    root = top / "asked"
+    _write(root, ".ai/learnings.md", _LESSON.format(title="Asked about"))
+    _write(root, ".ai/kit-usage.toml", "share = true\n")
+    if around:
+        _git(top, env, "init", "-q")
+        _write(top, ".git/info/exclude", "asked/.ai/usage/\n")
+    given = dict(env)
+    if apart:
+        folder = top.parent / f"{top.name}.git"
+        _git(root, env, "init", "-q")
+        (root / ".git").rename(folder)
+        _write(folder, "info/exclude", ".ai/team-usage/\n")
+        given |= {"GIT_DIR": str(folder), "GIT_WORK_TREE": str(root)}
+    if empty_git:
+        (root / ".git").mkdir()
+    today = datetime.datetime.now(datetime.UTC).date().isoformat()
+    _stored(
+        _store(Path(env["HOME"]), root), "11111111-2222-4333-8444-555555555555", today
+    )
+    aggregate = _one_session(top.parent / f"{top.name}-aggregate.json")
+    window = ["--project", str(root), "--since", today, "--until", today]
+    argv = {
+        "append": _append_argv(aggregate, root),
+        "lessons": _lessons(root)[2:],
+        "sweep": ["usage", "sweep", *window],
+    }[write]
+    case = _Case({}, lambda _: ["-m", "lemmi_ai_kit", *argv], "")
+    return re.sub(r"\.ai/team-usage/[^ ,]+", "<team file>", _run(case, root, given))
+
+
+def _usage_environment(host: Path) -> dict[str, str]:
+    env = _environment(host)
+    # The sweep finds its transcripts in the session store under the test's own home.
+    return {**env, "CLAUDE_CONFIG_DIR": str(host / ".claude")}
+
+
+_LEDGER_WRITES = {
+    "append": "usage: appended 1,",
+    "lessons": "usage lessons: recorded 1,",
+    "sweep": "usage sweep: .: sessions found 1 ",
+}
+
+
+@pytest.mark.parametrize(
+    ("around", "empty_git"),
+    [(True, False), (True, True), (False, False)],
+    ids=["inside-a-checkout", "with-an-empty-git-folder", "in-no-checkout"],
+)
+@pytest.mark.parametrize("write", list(_LEDGER_WRITES))
+def test_a_usage_write_beside_the_project_names_the_git_dir(
+    tmp_path: Path, write: str, around: bool, empty_git: bool
+) -> None:
+    """The project's own git folder stands apart and only `GIT_DIR` names it. The ledger, and the
+    share where a `.git` entry makes it run, are written as the checkout around allows, or as no
+    checkout at all does, though the project's own rules may say the reverse: the line of each
+    write says that the variable is not used. Each passed without a word. The control is the same
+    run of a project that has no git folder of its own."""
+    env = _usage_environment(tmp_path / "host")
+    how = {"around": around, "empty_git": empty_git}
+
+    told = _usage_write(tmp_path / "told", env, write, apart=True, **how)
+    without = _usage_write(tmp_path / "without", env, write, apart=False, **how)
+
+    assert _NOT_USED not in without and _LEDGER_WRITES[write] in without, without
+    said = [line for line in told.splitlines() if _NOT_USED in line]
+    assert len(said) == 1 + empty_git, told
+    assert said[0].startswith(_LEDGER_WRITES[write]), told
+    assert not empty_git or "wrote 1 record(s) to <team file>" in said[1], told
+    assert told.replace(f"; {_NOT_USED}", "") == without
+
+
+@pytest.mark.parametrize("write", list(_LEDGER_WRITES))
+def test_a_usage_write_of_the_projects_own_repository_adds_nothing(
+    tmp_path: Path, write: str
+) -> None:
+    """In a hook of the project's own repository `GIT_DIR` names the repository that answers, also
+    for a project below its top, so no line of a write says anything of the variable."""
+    env = _usage_environment(tmp_path / "host")
+    top = tmp_path / "own"
+    top.mkdir()
+    _git(top, env, "init", "-q")
+    _write(top, ".git/info/exclude", "asked/.ai/usage/\n")
+
+    told = _usage_write(
+        top,
+        {**env, "GIT_DIR": str(top / ".git")},
+        write,
+        around=False,
+        apart=False,
+    )
+
+    assert _LEDGER_WRITES[write] in told and _NOT_USED not in told, told

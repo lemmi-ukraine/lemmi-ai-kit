@@ -122,7 +122,16 @@ def test_claude_native_pack_dependencies() -> None:
     core = _claude_plugin_json("core")
     for pack in PACKS:
         claude = _claude_plugin_json(pack)
-        if pack not in {"skill-authoring", "orchestration", "prior-art"}:
+        if pack not in {
+            "planning",
+            "qa",
+            "operations",
+            "team",
+            "learning",
+            "skill-authoring",
+            "orchestration",
+            "prior-art",
+        }:
             assert "dependencies" not in claude, pack
             continue
         (dependency,) = cast(list[dict[str, str]], claude["dependencies"])

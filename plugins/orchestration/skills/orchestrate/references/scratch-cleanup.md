@@ -53,8 +53,8 @@ c. **At the task's close:** a last sweep of your scratch area. Results that the 
    records still need (2a) stay, and the scratch area itself goes only when it holds none of them.
    The close record gives its size before and after (`du -sk <scratch area>`) and each path kept,
    with its reason and who removes it (section 7). When the area stays, give it to
-   post-task-review's `close_state.py` as `--scratch "<scratch area>"`: the close line then says what it
-   still holds.
+   post-task-review's `close_state.py`, with Core 1.5.0 or newer, as `--scratch "<scratch area>"`:
+   the close line then says what it still holds.
 
 ## 3. Prevention
 

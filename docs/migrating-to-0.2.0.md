@@ -1,6 +1,6 @@
 # Migrating to 0.2.0
 
-> Today's kit (1.4.0) has a sixth pack, Prior Art, and needs uv 0.5.26 or newer; see the
+> Today's kit has a sixth pack, Prior Art, and needs uv 0.5.26 or newer; see the
 > adoption guide's [Install](adoption-guide.md#3-install) section.
 
 Version 0.2.0 splits the former Core pack into optional native plugin families.

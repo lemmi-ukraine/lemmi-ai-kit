@@ -53,10 +53,15 @@ See the `ai-docs-lookup` skill for the full lookup process.
 
 ## AI Development Workflows
 
-Only workflows from enabled native plugins are available. Core provides development
-and learning workflows; research, orchestration and skill-authoring are optional
-plugins. If a selected route requires a missing pack, report its native installation
-prerequisite before dependent work. Never silently skip a required step.
+Only workflows from enabled native plugins are available. Core reviews plans
+and finished work and saves lessons; specs are in `lemmi-ai-kit-planning` (`product-brief`,
+`spec-driven-dev`), test plans, reviews and release checks in `-qa` (`test-planner`, `requirements-review`,
+`test-case-review`, `release-readiness`), logs, flows and metrics in `-operations` (`analyze-logs`, `flow-mapping`,
+`metric-validity-check`), a team's status and docs in `-team` (`team-progress`, `team-docs`),
+retrospective and lessons turned into rules in `-learning`,
+and research, orchestration and skill-authoring are optional too. If a route needs a plugin that is off or not
+installed, write `Not run: <step>` with its install command, `claude plugin install <plugin>@lemmi` (Codex:
+`codex plugin add <plugin>@lemmi`), and go on. Never silently skip a required step.
 
 ### Pipeline Overview
 
@@ -65,7 +70,7 @@ prerequisite before dependent work. Never silently skip a required step.
 - **Implementation:** the convention skills load by themselves in Claude Code.
 - **Completion:** `post-task-review` (workflow) with `task-learnings`, then `commit-message`; for a release, `release-readiness` writes `.specs/{name}/reviews/`.
 - **Skill creation** (`lemmi-ai-kit-skill-authoring`): `skill-creation-workflow` (workflow) runs `skill-researcher`, `skill-creator`, `skill-reviewer` and `skill-content-reviewer`.
-- **Periodic** (weekly or biweekly): `session-retrospective` writes a report to `.ai/retrospectives/` and feeds `learning-consolidator` (workflow), which drains `.ai/learnings/`.
+- **Periodic** (`lemmi-ai-kit-learning`, weekly or biweekly): `session-retrospective` writes a report to `.ai/retrospectives/` and feeds `learning-consolidator` (workflow), which drains `.ai/learnings/`.
 
 ### Task completion checklist (mandatory)
 When a task is complete, ALWAYS perform these steps before considering it done:
@@ -84,38 +89,38 @@ When a task is complete, ALWAYS perform these steps before considering it done:
 - `.ai/learnings/` (and a legacy `.ai/learnings.md`) is a **lean intake buffer**, not the knowledge store. Before a task, draw on: the always-loaded `AGENTS.md` rules; the relevant skills (plugin or project-local); and — **when working in a subsystem, that subsystem's code-adjacent module/feature `README.md`**, where its specific conventions and gotchas live. Skim it only for not-yet-promoted intake entries.
 - After completing a task, extract and record new learnings using the `task-learnings` skill — it writes to the task's own file in `.ai/learnings/`, under the matching category.
 - If a finding reveals a convention gap, write it straight to its home: a universal rule → `AGENTS.md`; a cross-cutting pattern → the relevant skill; a gotcha for one folder → `.claude/rules/<area>.md` whose `paths` match that folder when only Claude Code sessions need it (list the files they match with `git ls-files -- ':(glob)<pattern>'` first, and fix paths that match none), else the folder's README or a nested `AGENTS.md`, because Codex never reads `.claude/rules/`; an invariant guard a future edit could break → a co-located code comment.
-- Periodically (~weekly) run `/lemmi-ai-kit-core:learning-consolidator` to drain accumulated intake entries into rules, skills, READMEs, and comments, then remove the promoted source entries.
+- Periodically (~weekly) run `/lemmi-ai-kit-learning:learning-consolidator` (plugin `lemmi-ai-kit-learning@lemmi`) to drain accumulated intake entries into rules, skills, READMEs, and comments, then remove the promoted source entries.
 - See the `task-learnings` skill for the full extraction process.
 
 ### Product brief (pre-planning)
 Uses: product-brief (task)
-- For new product ideas that need shaping before implementation, run `/lemmi-ai-kit-core:product-brief` first.
+- For new product ideas that need shaping before implementation, run `/lemmi-ai-kit-planning:product-brief` first.
 - The skill researches the codebase, challenges assumptions (2-3 mandatory), then writes a team-readable task description to `tasks/FEATURE-*.md` with production-ready UX content.
-- Hand off to `/lemmi-ai-kit-core:spec-driven-dev` when the brief is approved and the team is ready to implement.
+- Hand off to `/lemmi-ai-kit-planning:spec-driven-dev` when the brief is approved and the team is ready to implement.
 
 ### Reviews of requirements, test cases and a release
-- Requirements others wrote (a ticket, an epic), before they go to design or test design: run `/lemmi-ai-kit-core:requirements-review`; it writes a report and copy-ready questions.
-- Test cases someone already wrote (an export, a test plan), before they are reused, released against or judged complete: run `/lemmi-ai-kit-core:test-case-review`; it writes a report and copy-ready text, and changes no case.
-- A release candidate about to be decided (a build, a version): run `/lemmi-ai-kit-core:release-readiness`; it writes a report with a computed outcome and a copy-ready plan, and approves nothing.
+- Requirements others wrote (a ticket, an epic), before they go to design or test design: run `/lemmi-ai-kit-qa:requirements-review`; it writes a report and copy-ready questions.
+- Test cases someone already wrote (an export, a test plan), before they are reused, released against or judged complete: run `/lemmi-ai-kit-qa:test-case-review`; it writes a report and copy-ready text, and changes no case.
+- A release candidate about to be decided (a build, a version): run `/lemmi-ai-kit-qa:release-readiness`; it writes a report with a computed outcome and a copy-ready plan, and approves nothing.
 - Each stops so a person decides every finding, or every follow-up and the release; each writes to `.specs/{name}/reviews/` and posts nothing.
 
 ### Team tasks and docs
-- Only in a team project (a repository with a team map): change a task's status with `/lemmi-ai-kit-core:team-progress`, and a doc about several services with `/lemmi-ai-kit-core:team-docs`. Each change is one pull request, opened only after a yes to the table that shows it. Never edit `PROGRESS.md` by hand.
+- Only in a team project (a repository with a team map): change a task's status with `/lemmi-ai-kit-team:team-progress`, and a doc about several services with `/lemmi-ai-kit-team:team-docs`. Each change is one pull request, opened only after a yes to the table that shows it. Never edit `PROGRESS.md` by hand.
 
 ### Spec-driven development
 Uses: spec-driven-dev (workflow), test-planner (task), plan-critic (review)
 - Auto-detect task size before implementation using scope analysis.
 - Small tasks (score 0 to 2, single concern): no spec; implement once the user has asked for the change. A ticket link alone, or the answer to a clarifying question, is not that request.
-- Medium tasks (score 3 to 6, new components): create three documents (spec, tasks, test plan) in `.specs/{task-name}/`; a design document is added only when the Technical Approach runs past about 60 lines.
+- Medium tasks (score 3 to 6, new components): create three documents (spec, tasks and, with the QA plugin, a test plan) in `.specs/{task-name}/`; a design document is added only when the Technical Approach runs past about 60 lines.
 - Large tasks (score 7 or more, multi-feature, architectural): create full spec (requirements.md, design.md, tasks.md, test-cases.md + test-plan.md) in `.specs/{task-name}/`.
 - Large tasks: present requirements → approval → design → approval → then tasks and the verification plan **in parallel**, each with its own approval → one `plan-critic` read of all the documents together, which stops for the reviewer on a `scope` change or an undelegated `design` change → implement.
 - Verification planning (`test-planner`) runs for Medium and Large tasks whose design touches executable code; skip it otherwise and say so. It harvests conditions by id from requirements rather than restating scenarios, gives every case exactly one owning test level, and assigns each NFR a verification method (automated / observability / manual / accepted-unverified).
-- Because tasks and the verification plan are written in parallel, reconcile them before implementing: every `TC-` needs an implementing task, and every task's `Test requirements` field cites `TC-` ids rather than prose.
+- Because tasks and the verification plan are written in parallel, reconcile them before implementing: every `TC-` needs an implementing task, and every task's `Test requirements` field cites `TC-` ids rather than prose. Without the QA plugin there is no test plan, and each task says in words what its test must show.
 - At each spec gate, iterate if the user requests changes. Challenge changes that are technically unsound or contradict prior approvals — once, with reasoning — then defer to the user.
 - Every Medium and Large spec has an overview, `.specs/{task-name}/overview.md`: written before the plan-critic step of the first gate, refreshed before that step at each later gate, and shown first at every STOP with what is new since the last gate. It indexes the decisions (`D-`), open questions (`Q-`) and changes after approval (`CH-`) as one-line rows that link to the detail, and records each approval as a dated event, because a status goes stale. See `references/overview-and-changes.md` in the `spec-driven-dev` skill.
 - Every difference from an approved spec gets a `CH-` row in the overview, in one of three kinds: a `detail` is only logged; a `design` change edits the approved text under a `> Changed after approval: CH-nn` line and waits for the reviewer's agreement, unless the reviewer delegated its class (Agreed: `delegated (<ruling, date>)`, never agreement); a `scope` change stops the work until the reviewer answers. A change that touches an `AC-`, `UC-` or `NFR-` id, a "Files NOT to modify" entry or the text of an approved document is never a `detail`, and when unsure take the higher kind, because a change logged too low goes on without the agreement it needed.
-- The spec's Documentation Impact table (in `design.md`, or in a Medium `spec.md`) plans each update to a doc people read, or reads `None: searched <where> for <what>`. Each row becomes a task in the same PR as the code, so the doc changes with it, and `post-task-review` Step 7a checks the rows before its code-to-docs matrix. See `references/human-docs.md` in the `spec-driven-dev` skill.
-- All spec documents, with their diagrams, tables, reviews and scratch files, must be written to `.specs/{task-name}/` as actual files, laid out as `references/spec-folder.md` in the `spec-driven-dev` skill says. IDE-specific plan tools do not substitute for file creation.
+- The spec's Documentation Impact table (in `design.md`, or in a Medium `spec.md`) plans each update to a doc people read, or reads `None: searched <where> for <what>`. Each row becomes a task in the same PR as the code, so the doc changes with it, and `post-task-review` Step 7a checks the rows before its code-to-docs matrix. See `references/human-docs.md` in the `post-task-review` skill.
+- All spec documents, with their diagrams, tables, reviews and scratch files, must be written to `.specs/{task-name}/` as actual files, laid out as `references/spec-folder.md` in the `plan-critic` skill says. IDE-specific plan tools do not substitute for file creation.
 - What happens to a spec once its work ships is the team's choice, recorded as a line `Shipped specs: <label>` below this file's `### Project rules` heading, with any reason on the next line. The labels are `delete`, `commit with the code`, `separate specs repository` and `keep untracked`. With no such line, today's rule applies: commit the spec with the implementing code, never ahead of it, unless the project keeps `.specs/` untracked, and `initiative-cleanup` deletes it once the work ships; a team project's spec follows `references/multi-service.md`, "A team project's specs", in the `spec-driven-dev` skill. See the Spec Storage Convention in the same skill.
 - Large tasks with natural phase boundaries: use phased execution with intermediate quality gates to reduce context load and catch drift early.
 - Templates live in `.ai/templates/`. See the `spec-driven-dev` skill for the full pipeline.
@@ -197,6 +202,10 @@ Uses: research-source-planner (task), research-source-claim (task), parallel-dee
 - Use blocking I/O inside async flows.
 - Make real external API calls in tests, or patch application or SDK code in a test (`unittest.mock.patch`, `monkeypatch.setattr`, `dependency_overrides`) — fake an external dependency only at its sanctioned seam (a provider-leaf factory, a mock server at the configured base URL, an emulator).
 
+### Small tasks
+
+**Small tasks.** Load the `post-task-review` skill before the first edit of any task. If its first page has rules for a small task, they replace the sentences above for that task; if it has none, the sentences above hold.
+
 ### Project rules
 
 Everything above this heading came from the kit when this file was seeded, and kit
@@ -218,7 +227,7 @@ State the rule and its reason in the same breath. A rule with no reason attached
 is dropped the first time it is inconvenient, and nobody can tell later whether
 dropping it was fine.
 
-Rules arrive two ways: by promotion, when `/lemmi-ai-kit-core:learning-consolidator` drains an entry
+Rules arrive two ways: by promotion, when `/lemmi-ai-kit-learning:learning-consolidator` drains an entry
 `task-learnings` put in `.ai/learnings/`, or by hand the moment one is known —
 from an existing `CONTRIBUTING.md`, a house style, or a decision made in review.
 

@@ -78,8 +78,9 @@ USAGE (from anywhere inside the repository)
                      Git takes a `..` out by the text. Where a link before it leads elsewhere on
                      disk, a NOT CHECKED line says so
     --matrix FILE    the project's own code-to-docs matrix (markdown tables); default: the sample
-    --max-symbols N  search at most N names (default 30), the --symbol names first; the rest are
-                     printed as NOT CHECKED
+    --max-symbols N  search at most N names (default 30): the --symbol names first, then the
+                     derived ones by name, those that only a file git shows as binary gives last;
+                     the rest are printed as NOT CHECKED
     --max-files N    list at most N readers outside the diff per name (default 15); the rest are
                      counted as NOT CHECKED, so a long list is never silently cut
                      (a name whose body or value alone changed skips --max-symbols; past N its rest is a plain count)
@@ -271,8 +272,8 @@ _ROW_KINDS = ("REMOVED", "CHANGED", "MOVED?", "DELETED")
 _ROW_LINES = 5
 _ROW_WIDTH = 120
 _HUNK_HEADER = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
-# The code files of the whole tree, matched without regard to case as the extension test is. Section
-# 7's diff is asked for them only, so that --text (which makes git print hunks for a file an
+# The code files of the whole tree, matched without regard to case as the extension test is.
+# `_code_diff` asks git for them only, so that --text (which makes git print hunks for a file an
 # attribute marks `-diff`) is never applied to an image or an archive.
 _CODE_PATHSPECS = tuple(
     f":(icase)*{extension}" for extension in sorted(_CODE_EXTENSIONS)
@@ -1273,17 +1274,18 @@ def _changed_inside(path: str, data: bytes, numbers: set[int], old: bool) -> set
 
 def _continued_signatures(
     root: Path, base: str, diff: str, keep: set[str], inside: set[str]
-) -> set[str]:
-    """Names whose signature a changed continuation line changes: a removed or added line inside
-    the parentheses that an unchanged definition line opens, read in the version the line belongs
-    to (the base's blob for a removed line, the working tree's file for an added one)."""
+) -> set[tuple[str, str]]:
+    """Names whose signature a changed continuation line changes, each with its path: a removed or
+    added line inside the parentheses that an unchanged definition line opens, read in the version
+    the line belongs to (the base's blob for a removed line, the working tree's file for an added
+    one)."""
     changed: dict[tuple[str, str], set[int]] = defaultdict(set)
     for hunk in _read_hunks(diff):
         if hunk.path in keep and Path(hunk.path).suffix.lower() in _CODE_EXTENSIONS:
             old, new = hunk.old_line, hunk.new_line
             changed[(hunk.path, "removed")].update(range(old, old + len(hunk.removed)))
             changed[(hunk.path, "added")].update(range(new, new + len(hunk.added)))
-    names: set[str] = set()
+    names: set[tuple[str, str]] = set()
     for (path, side), numbers in changed.items():
         if not numbers:
             continue
@@ -1294,34 +1296,26 @@ def _continued_signatures(
         inside |= _changed_inside(path, data, numbers, side == "removed")
         for first, last, name in _signature_spans(data.decode("utf-8", "replace")):
             if first not in numbers and any(first < n <= last for n in numbers):
-                names.add(name)
+                names.add((name, path))
     return names
 
 
-def _derive_symbols(
-    root: Path, base: str, untracked: list[str], keep: set[str], inside: set[str]
-) -> tuple[dict[str, set[str]], set[str]]:
-    """Names a definition line adds or removes in a path of `keep` (the changed set), names whose
-    signature a changed continuation line changes (both sides, so "signature changed"), and the
-    names the skip rule dropped. Fills `inside` with what `_changed_inside` reads."""
-    seen: dict[str, set[str]] = {}
-    skipped: set[str] = set()
-
-    def note(name: str, side: str) -> None:
-        if _SKIPPED.fullmatch(name):
-            skipped.add(name)
-        else:
-            seen.setdefault(name, set()).add(side)
-
-    # No diff tool, text conversion or context lines of the user's own: they hide changed definitions.
-    # Fixed prefixes, so that `current` is the path itself under diff.mnemonicPrefix or
-    # diff.noprefix and the `keep` test below compares like with like.
-    diff = _git(
+def _code_diff(root: Path, base: str) -> str:
+    """The changed lines of the tracked code files, as a `-U0` diff with fixed a/ and b/ prefixes.
+    Sections 3 and 7 read it. A code file git would show as binary, as generated code marked
+    `-diff` or `binary` is, has its lines here too: its names have readers like any other's.
+    Read its lines with `split("\\n")`: the bytes of a binary file are lines of this diff, and
+    `splitlines` would also end one at a form feed or a lone carriage return."""
+    # No diff tool, text conversion or context lines of the user's own: they hide changed lines.
+    # Fixed prefixes, so that a header holds the path itself under diff.mnemonicPrefix or
+    # diff.noprefix.
+    return _git(
         root,
         "diff",
         "--no-renames",
         "--no-ext-diff",
         "--no-textconv",
+        "--text",
         "-U0",
         "--inter-hunk-context=0",
         "--no-color",
@@ -1329,9 +1323,39 @@ def _derive_symbols(
         "--dst-prefix=b/",
         base,
         "--",
+        *_CODE_PATHSPECS,
     ).decode("utf-8", "replace")
+
+
+def _derive_symbols(
+    root: Path,
+    base: str,
+    untracked: list[str],
+    keep: set[str],
+    inside: set[str],
+    marked: set[str],
+) -> tuple[dict[str, set[str]], set[str]]:
+    """Names a definition line adds or removes in a path of `keep` (the changed set), names whose
+    signature a changed continuation line changes (both sides, so "signature changed"), and the
+    names the skip rule dropped. Fills `inside` with what `_changed_inside` reads.
+    The names come in the order to search them: by name, those that only a file of `marked` (one
+    git shows as binary) gives after all the others, so that a large generated file pushes no
+    other name past --max-symbols."""
+    seen: dict[str, set[str]] = {}
+    skipped: set[str] = set()
+    unmarked: set[str] = set()
+
+    def note(name: str, side: str, path: str) -> None:
+        if _SKIPPED.fullmatch(name):
+            skipped.add(name)
+            return
+        seen.setdefault(name, set()).add(side)
+        if path not in marked:
+            unmarked.add(name)
+
+    diff = _code_diff(root, base)
     current, in_header = "", False
-    for line in diff.splitlines():
+    for line in diff.split("\n"):
         if line.startswith("diff --git "):
             current, in_header = "", True
         elif in_header and line.startswith(("--- ", "+++ ")):
@@ -1343,20 +1367,21 @@ def _derive_symbols(
         elif not in_header and line[:1] in ("+", "-") and current in keep:
             name = _definition(line[1:], current)
             if name:
-                note(name, "added" if line[0] == "+" else "removed")
+                note(name, "added" if line[0] == "+" else "removed", current)
     # A formatter splits a long signature one parameter per line, so a parameter added there
     # changes no definition line; its function still has a changed signature.
-    for name in _continued_signatures(root, base, diff, keep, inside):
-        note(name, "added")
-        note(name, "removed")
+    for name, path in _continued_signatures(root, base, diff, keep, inside):
+        note(name, "added", path)
+        note(name, "removed", path)
     for path in untracked:
         file = root / path
         if Path(path).suffix.lower() in _CODE_EXTENSIONS and _holds_lines(file):
             for line in file.read_text(encoding="utf-8", errors="replace").splitlines():
                 name = _definition(line, path)
                 if name:
-                    note(name, "added")
-    return seen, skipped
+                    note(name, "added", path)
+    order = sorted(seen, key=lambda name: (name not in unmarked, name))
+    return {name: seen[name] for name in order}, skipped
 
 
 # One line of `git grep -n -z`: the name, which can hold a line break, the number and the text.
@@ -1554,7 +1579,7 @@ def _read_hunks(diff: str) -> list[_Hunk]:
     """The hunks of a `-U0` diff made with fixed a/ and b/ prefixes, in the diff's own order."""
     hunks: list[_Hunk] = []
     path, in_header = "", False
-    for line in diff.splitlines():
+    for line in diff.split("\n"):
         if line.startswith("diff --git "):
             path, in_header = "", True
         elif in_header and line.startswith(("--- ", "+++ ")):
@@ -1791,23 +1816,7 @@ def _test_changes(
         )
 
     try:
-        diff = _git(
-            root,
-            "diff",
-            "--no-renames",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--text",
-            "-U0",
-            "--inter-hunk-context=0",
-            "--no-color",
-            "--src-prefix=a/",
-            "--dst-prefix=b/",
-            args.base,
-            "--",
-            *_CODE_PATHSPECS,
-        ).decode("utf-8", "replace")
-        hunks = _read_hunks(diff)
+        hunks = _read_hunks(_code_diff(root, args.base))
     except _GitError as exc:
         report.fail(f"test changes: the diff could not be read ({exc})")
         hunks = None
@@ -2308,9 +2317,11 @@ def main(argv: list[str] | None = None) -> int:
     derived: dict[str, set[str]] = {}
     skipped: set[str] = set()
     inside: set[str] = set()
+    # An untracked file is read from disk whatever git would show of it.
+    marked = {path for path, count in counts.items() if count[0] == "-"} - set(untracked)
     try:
         derived, skipped = _derive_symbols(
-            root, args.base, untracked, changed_set, inside
+            root, args.base, untracked, changed_set, inside, marked
         )
     except _GitError as exc:
         report.fail(f"dependents: the diff could not be read ({exc})")
@@ -2321,7 +2332,7 @@ def main(argv: list[str] | None = None) -> int:
     given = [name for name in dict.fromkeys(args.symbol) if name not in labels]
     # Every name given with --symbol is searched first, one the diff also derives included, so
     # the derived names never push a name the session asked for past --max-symbols.
-    names = list(dict.fromkeys([*args.symbol, *sorted(labels)]))
+    names = list(dict.fromkeys([*args.symbol, *labels]))
     roots: list[str] = []
     for folder in args.roots:
         at = _root_to_git(root, folder)

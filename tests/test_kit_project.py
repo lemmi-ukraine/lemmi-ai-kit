@@ -84,6 +84,15 @@ WORKTREE_OF_BARE = "a linked worktree of a bare repository"
 WORKTREE_OF_INNER_BARE = "a linked worktree of a bare repository in a listed service"
 WORKTREE_MAIN_GONE = "a linked worktree whose main folder is gone"
 GIT_FILE_JUNK = "a repository whose .git file names no path"
+# kit-project-local-only#TC-05, and a first row of #TC-01 in a layout of its own: a kit folder that
+# holds only working files is passed over.
+PARENT_WORKING_ONLY = (
+    "a listed service whose .ai/ holds only tmp and tasks, parent layout"
+)
+WORKTREE_OF_WORKING_ONLY = (
+    "a linked worktree beside a listed service whose .ai/ holds only tasks"
+)
+MONOREPO_WORKING_ONLY = "a monorepo service folder whose .ai/ holds only tmp"
 
 
 @dataclass(frozen=True)
@@ -205,6 +214,20 @@ def team_folder_inside(parent: Path) -> Path:
     return parent_layout(team)
 
 
+def plant_kit_folder(folder: Path, entries: Sequence[str]) -> Path:
+    """`folder/.ai/` made, holding `entries`: an empty file for a name with a dot in it (such as
+    `.DS_Store`, which macOS writes when the folder is opened in Finder), else an empty folder.
+    Returns the kit folder."""
+    kit = folder / ".ai"
+    kit.mkdir()
+    for name in entries:
+        if "." in name:
+            (kit / name).write_bytes(b"")
+        else:
+            (kit / name).mkdir()
+    return kit
+
+
 def plant_worktrees(root: Path) -> dict[str, Planted]:
     """The specs layout under `root` with linked worktrees and `.git` files, each with its answer:
 
@@ -291,6 +314,11 @@ def plant_kit_projects(root: Path) -> dict[str, Planted]:
     - a repository `orders` beside a parent-layout team folder (`team_folder_inside`) whose
       map lists an `orders` inside `team`: what `checks.find_project_root` answers (rule 3),
       since that map does not count at their parent;
+    - a kit folder of working files only, passed over (kit-project-local-only): in the parent
+      layout `orders` with `.ai/tmp` and `.ai/tasks` answers the team folder (rule 2), a linked
+      worktree beside a listed `orders` whose `.ai/` holds only `tasks` answers `specs` (rule 2,
+      by its main folder), and in a monorepo `apps/web` with only `.ai/tmp` answers the root
+      (rule 1);
     - the linked worktrees and `.git` files of `plant_worktrees`.
     """
     root = root.resolve()
@@ -308,6 +336,15 @@ def plant_kit_projects(root: Path) -> dict[str, Planted]:
     beside = root / "beside-a-team"
     team_folder_inside(beside)
     namesake = _repository(beside / "orders")
+    working = team_layout(root / "working-only")
+    plant_kit_folder(working / "orders", ("tmp", "tasks"))
+    shop_working = _monorepo(root / "monorepo-working" / "shop", web_kit=False)
+    plant_kit_folder(shop_working / "apps" / "web", ("tmp",))
+    ws_working = specs_team_layout(root / "worktree-working")
+    orders_working = ws_working / "orders"
+    _git(orders_working, "commit", "-q", "--allow-empty", "-m", "first")
+    plant_kit_folder(orders_working, ("tasks",))
+    beside_working = linked_worktree(orders_working, ws_working / "orders-fix")
     return {
         PARENT_SERVICE: Planted(team / "orders" / "src", team),
         OWN_KIT_SERVICE: Planted(own / "orders", own / "orders"),
@@ -321,6 +358,9 @@ def plant_kit_projects(root: Path) -> dict[str, Planted]:
         SECOND_OF_TWO_TEAMS: Planted(two / "billing", two / "beta"),
         NEITHER_OF_TWO_TEAMS: Planted(two / "notes", find_project_root(two / "notes")),
         BESIDE_A_TEAM_FOLDER: Planted(namesake, find_project_root(namesake)),
+        PARENT_WORKING_ONLY: Planted(working / "orders" / "src", working),
+        WORKTREE_OF_WORKING_ONLY: Planted(beside_working, ws_working / "specs"),
+        MONOREPO_WORKING_ONLY: Planted(shop_working / "apps" / "web", shop_working),
         **plant_worktrees(root / "worktrees"),
     }
 
@@ -755,7 +795,7 @@ COPIES = (
     "plugins/core/hooks/remind_readme_reads.py",
     "plugins/core/hooks/reorient_after_compact.py",
     "plugins/core/skills/post-task-review/scripts/close_state.py",
-    "plugins/core/skills/session-retrospective/scripts/extract_sessions.py",
+    "plugins/core/skills/task-learnings/scripts/extract_sessions.py",
 )
 # The block's first and last lines start with these.
 BLOCK_BEGIN = b"# --- kit project: begin "
@@ -883,6 +923,187 @@ def test_a_workspace_folder_that_cannot_be_listed_stops_every_reader(
 
     assert stopped == {(UNKNOWN, ws)}
     assert answers() == {(ANSWER, ws / "specs")}
+
+
+# --- a kit folder of working files only (kit-project-local-only) ---------------------------------
+
+# What a listed service's `.ai/` holds, as `plant_kit_folder` makes it: the rows of
+# kit-project-local-only#AC-01, each passed over, and of #AC-02, each still a kit folder of the
+# service's own.
+PASSED_OVER: dict[str, tuple[str, ...]] = {
+    "only tmp": ("tmp",),
+    "only handoffs": ("handoffs",),
+    "only retrospectives": ("retrospectives",),
+    "only tasks": ("tasks",),
+    "all four and .DS_Store": (
+        "tmp",
+        "handoffs",
+        "retrospectives",
+        "tasks",
+        ".DS_Store",
+    ),
+}
+STILL_COUNTS: dict[str, tuple[str, ...]] = {
+    "nothing": (),
+    "only .DS_Store": (".DS_Store",),
+    "only usage": ("usage",),
+    "tmp and usage": ("tmp", "usage"),
+    "tmp and consolidation-gates": ("tmp", "consolidation-gates"),
+    "tmp and an empty learnings": ("tmp", "learnings"),
+    "tmp and learnings.md": ("tmp", "learnings.md"),
+    "tmp and a switch file": ("tmp", "compaction-card.json"),
+    "tmp and an unknown name": ("tmp", "notes"),
+}
+REVIEW_WEIGHT = (
+    REPO_ROOT
+    / "plugins"
+    / "core"
+    / "skills"
+    / "post-task-review"
+    / "scripts"
+    / "review_weight.py"
+)
+
+
+@pytest.fixture(scope="module")
+def copies() -> Mapping[str, ModuleType]:
+    """The eight standalone copies, each loaded once for the module from its own file."""
+    return {relative: load_copy(relative) for relative in COPIES}
+
+
+def every_answer(
+    copies: Mapping[str, ModuleType], folder: Path
+) -> set[tuple[str, Path | None]]:
+    """What `workspace.kit_project` and every copy answer for `folder`, as `answer_of` gives it:
+    one element when all of them agree."""
+    return {
+        answer_of(folder),
+        *(copy_answer_of(module, folder) for module in copies.values()),
+    }
+
+
+@pytest.mark.parametrize("held", sorted(PASSED_OVER))
+def test_a_kit_folder_of_working_files_only_is_passed_over_by_every_reader(
+    tmp_path: Path, copies: Mapping[str, ModuleType], held: str
+) -> None:
+    """kit-project-local-only#TC-01: the parent layout, `orders` listed, its `.ai/` holding one
+    row of #AC-01. `workspace.kit_project` and every copy answer the team folder for
+    `orders/src`, as with no `.ai/`, and so does `usage_project`: lessons and usage go one way.
+    The rows of `test_any_other_kit_folder_still_makes_the_service_its_own_kit_project` are the
+    controls, each one entry away from a row here."""
+    team = team_layout(tmp_path / "layout")
+    orders = team / "orders"
+    plant_kit_folder(orders, PASSED_OVER[held])
+
+    assert every_answer(copies, orders / "src") == {(ANSWER, team)}
+    assert usage_project(orders / "src") == team
+
+
+@pytest.mark.parametrize("held", sorted(STILL_COUNTS))
+def test_any_other_kit_folder_still_makes_the_service_its_own_kit_project(
+    tmp_path: Path, copies: Mapping[str, ModuleType], held: str
+) -> None:
+    """kit-project-local-only#TC-02: the same layout, `orders/.ai/` holding one row of #AC-02 (an
+    empty folder, `.DS_Store` alone, a usage ledger, a record of an approved drain, a lessons
+    folder or file, a switch file, a name the kit does not know). Every reader answers `orders`,
+    as today, and so does `usage_project`."""
+    team = team_layout(tmp_path / "layout")
+    orders = team / "orders"
+    plant_kit_folder(orders, STILL_COUNTS[held])
+
+    assert every_answer(copies, orders / "src") == {(ANSWER, orders)}
+    assert usage_project(orders / "src") == orders
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0,
+    reason="file modes decide the case: POSIX only, and root ignores them",
+)
+def test_a_kit_folder_that_cannot_be_listed_still_counts_for_every_reader(
+    tmp_path: Path, copies: Mapping[str, ModuleType]
+) -> None:
+    """kit-project-local-only#TC-03: `orders/.ai/` holds only `tmp`, at mode 111, so its entries
+    cannot be listed. Unknown is never a reason to share: every reader answers `orders`, and none
+    raises. Control: with the mode restored, all answer the team folder."""
+    team = team_layout(tmp_path / "layout")
+    orders = team / "orders"
+    kit = plant_kit_folder(orders, ("tmp",))
+    mode = kit.stat().st_mode
+    kit.chmod(0o111)
+    try:
+        sealed = every_answer(copies, orders / "src")
+    finally:
+        kit.chmod(mode)
+
+    assert sealed == {(ANSWER, orders)}
+    assert every_answer(copies, orders / "src") == {(ANSWER, team)}
+
+
+def test_a_repository_no_map_lists_keeps_its_kit_folder_of_working_files(
+    tmp_path: Path, copies: Mapping[str, ModuleType]
+) -> None:
+    """kit-project-local-only#TC-04 (#AC-03): a repository `private` inside the parent layout's
+    team folder, which the map does not list. With no `.ai/` every reader answers the team folder
+    (rule 3), the control, as today. With `.ai/` holding only `tmp` and `tasks` it answers itself,
+    now by rule 3; with the team's map refused, every reader stops naming that map, as with no
+    `.ai/`; once `private/.ai/learnings` is made, it answers itself again."""
+    team = team_layout(tmp_path / "layout")
+    private = _repository(team / "private")
+    team_map = team / MAP_FILE
+
+    control = every_answer(copies, private)
+    plant_kit_folder(private, ("tmp", "tasks"))
+    kept = every_answer(copies, private)
+    refuse(team_map, "bytes not UTF-8")
+    stopped = every_answer(copies, private)
+    (private / ".ai" / "learnings").mkdir()
+
+    assert control == {(ANSWER, team)}
+    assert kept == {(ANSWER, private)}
+    assert stopped == {(UNKNOWN, team_map)}
+    assert every_answer(copies, private) == {(ANSWER, private)}
+
+
+def test_a_worktree_and_a_monorepo_folder_pass_a_kit_folder_of_working_files_over(
+    planted: Mapping[str, Planted],
+) -> None:
+    """kit-project-local-only#TC-05 (#AC-04, #AC-05): a linked worktree beside `orders`, whose
+    `.ai/` holds only `tasks`, answers the specs repository, by `orders`' listing, with `orders`
+    as the service; a monorepo's `apps/web` with only `.ai/tmp` answers the repository's root; and
+    `orders` with `.ai/tmp` and `.ai/tasks` in the parent layout, the team folder.
+    `test_every_standalone_copy_answers_as_kit_project_does` asks every copy about the same
+    folders."""
+    for name in (PARENT_WORKING_ONLY, WORKTREE_OF_WORKING_ONLY, MONOREPO_WORKING_ONLY):
+        found, expected = _answers(planted, name)
+        assert found == expected, name
+    assert (
+        resolve_kit_project(planted[WORKTREE_OF_WORKING_ONLY].asked).service == "orders"
+    )
+
+
+def test_the_first_step_of_a_task_leaves_the_kit_project_of_a_service_as_it_was(
+    tmp_path: Path,
+) -> None:
+    """kit-project-local-only#TC-07 (#AC-06): the parent layout, `orders` listed with no `.ai/`.
+    The real `review_weight.py start`, run in `orders` without `--record`, makes `orders/.ai/tmp/`
+    and nothing else there; the kit project of `orders` is the team folder before and after."""
+    team = team_layout(tmp_path / "layout")
+    orders = team / "orders"
+    _git(orders, "commit", "-q", "--allow-empty", "-m", "first")
+    before = kit_project(orders)
+
+    done = subprocess.run(
+        [sys.executable, "-B", str(REVIEW_WEIGHT), "start", "--slug", "demo-task"],
+        cwd=orders,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert sorted(entry.name for entry in (orders / ".ai").iterdir()) == ["tmp"]
+    assert (before, kit_project(orders)) == (team, team)
 
 
 # --- a map that is a named pipe --------------------------------------------------------------------

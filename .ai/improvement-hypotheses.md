@@ -17,7 +17,121 @@
 
 ---
 
+## 2026-12-28
+
+### [INFRA-ADDED] Core is now several plugins: Planning, QA, Operations and Team leave Core, and vertical-slice goes to the Python pack
+- **Category:** Cognitive Load
+- **Hypothesis:** By moving twelve skills out of Core into four packs of their own and Python, we expect a session with Core alone to carry 8,902 fewer characters (4,284 in place of 13,186) of skill descriptions without a skill going missing after an update, because the four packs come with Core on Claude Code 2.1.331 or newer and the update line names every kit plugin.
+- **Signal:** The questions and reports about a missing kit skill after an update (an issue in the repository, or a session read by `hypothesis-validator` that shows a skill not found or a `Not run:` line for a moved skill's plugin), from the merge commit that lands this change until 2027-03-31; baseline: none such for the release before. Confirmed: at most one such case, and it was settled by the steps of `docs/migrating-to-1.6.0.md`. Refuted: three or more cases, or one that those steps did not settle. Otherwise INCONCLUSIVE.
+- **Risk:** People on Codex or an older Claude Code update Core alone and lose the moved skills until they read the page; a project that switches Core off gets none of the four.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-28 — Core is now several plugins: Planning, QA, Operations and Team leave Core, and vertical-slice goes to the Python pack
+
+### [SKILL-MODIFIED] the settings switch the two reminders at a session start, and a team's own close steps print their sentence at the close
+- **Category:** Quality
+- **Hypothesis:** By letting a team name its own close steps in `.ai/team-kit.toml` and printing each matching one as a `Project step` line right above the last closing line, we expect the agent's report at the close to say what came of each such step, because the sentence stands where every finished task ends and asks for exactly that.
+- **Signal:** The `Project step (` lines that `close_state.py --finished` prints in this repository and in the adopter projects whose sessions are read, from the merge commit that lands this change until 2027-03-31, read by the session that runs `hypothesis-validator` from the sessions' transcripts: the closes that print one, and among them the closes whose report says what came of the step. There is no baseline, because no close step existed before. Confirmed: at least 3 closes with a `Project step` line, and in at least 9 of 10 of them the report says what came of it. Refuted: a line printed and nothing said about it in more than 3 of 10. Otherwise, or with fewer than 3 such closes by the date: INCONCLUSIVE.
+- **Risk:** Nobody sets a close step or a reminder, and the block in three files is code to keep; or a team lists a step for every change and nobody reads the lines.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-28 — the settings switch the two reminders at a session start, and a team's own close steps print their sentence at the close
+
+### [INFRA-ADDED] the retrospective and the lesson consolidation move into a pack of their own, Learning
+- **Category:** Cognitive Load
+- **Hypothesis:** By moving the retrospective, the consolidation and the two skills they run out of Core into a pack of their own, we expect a session with Core alone to carry 2,669 fewer characters of skill descriptions without losing a lesson, because saving lessons and the session reader stay in Core and only the four descriptions leave its list.
+- **Signal:** From the merge commit that lands this change until 2027-03-31, read by the session that runs `hypothesis-validator`: the characters of the descriptions at the heads of Core's skills at that commit against its parent (expected: 2,669 fewer, measured by the kit's skill audit), and among the closed tasks of this repository's transcripts in that window the closes whose lesson append failed or that ended with the install line of the routed reminder, against the closes in the same number of weeks before the merge.
+- **Risk:** People who update on Codex or on an older Claude Code do not install the pack and lose the retrospective without noticing; or old `deny` and `ask` rules with the Core prefix stop acting and a switched-off skill runs again.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-28 — the retrospective and the lesson consolidation move into a pack of their own, Learning
+
+### [SKILL-MODIFIED] settings for a team and a person, the command that shows them, and their lines at the close
+- **Category:** Quality
+- **Hypothesis:** By letting a team set `small-tasks` and `risk-paths` in `.ai/team-kit.toml`, and naming every value and every line that does not count on a `Setting` line at the close, we expect a team that finds the short way too light to set it stricter itself and see it act, because the setting is one line that a script reads at the moment it acts, and a mistake makes the close stricter, never lighter.
+- **Signal:** The `Setting (` lines that `close_state.py --finished` prints in this repository and in the adopter projects whose sessions are read, from the merge commit that lands this change until 2027-03-31, read by the session that runs `hypothesis-validator` from the sessions' transcripts: the closes that print one, and among them the closes where the reader or the full review it owes was done. There is no baseline, because no setting existed before. Confirmed: at least 3 closes with a setting, and in at least 9 of 10 of them the owed reader or review was done. Refuted: a setting printed and its owed reader skipped in more than 3 of 10. Otherwise, or with fewer than 3 such closes by the date: INCONCLUSIVE.
+- **Risk:** Nobody sets anything and the block is code to keep; or a team sets `full` everywhere and every typo-sized fix takes the long way.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-28 — settings for a team and a person, the command that shows them, and their lines at the close
+
+### [SKILL-MODIFIED] post-task-review opens with a short first page for tiny and small tasks, and the whole review moves to references/full-review.md
+- **Category:** Quality
+- **Hypothesis:** By giving a tiny or small task a first page of under 8,700 bytes with four questions, plan lines in the reply, six written checks and a reader only where its risk list asks, in place of the whole review, we expect small tasks to close with the six answers and the closing lines in their report, because the page holds everything such a task must read and the whole review no longer stands in front of it.
+- **Signal:** The closes of Small tasks in this repository from the merge commit that lands this change until 2027-03-31, read by the session that runs `hypothesis-validator` from the sessions' transcripts: the share whose report holds the plan lines, the six answers and the closing lines as printed, and the share that opened `references/full-review.md` although no line asked for it. There is no baseline, because no short close existed before. Confirmed: over at least 20 such closes, at least 8 in 10 hold all three parts and at most 1 in 10 opened the full review unasked. Refuted: fewer than 5 in 10 hold all three. Otherwise, or below 20 closes by the date: INCONCLUSIVE.
+- **Risk:** Six checks miss what the full review would catch, and a tiny change judged tiny too readily skips every check; the reader the list asks for is the only second look.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-28 — post-task-review opens with a short first page for tiny and small tasks, and the whole review moves to references/full-review.md
+
+### [SKILL-MODIFIED] a fresh reader at a small task's close, and small tasks point to the first page of post-task-review
+- **Category:** Quality
+- **Hypothesis:** By having `close_state.py --finished` print a `Reader:` line from one list of names and the size, and say `no` until a fresh reader passes or a person waives, we expect the Small tasks the list names to be read by a second agent before they are called finished, because the closing line no longer says `yes` without that verdict.
+- **Signal:** The closes in this repository from the merge commit that lands this change until 2027-03-31 that ran `close_state.py --finished` for a task with no spec and printed `Reader: owed`, read by the session that runs `hypothesis-validator` from the sessions' transcripts: the share that end with `Reader: pass` or a waiver before the task is reported finished. There is no baseline, because no close asked before. Confirmed: over at least 20 such closes, at least 9 in 10. Refuted: fewer than 6 in 10. Otherwise, or below 20 closes by the date: INCONCLUSIVE.
+- **Risk:** A list of names is never complete: a change to sign-in in a file no name shows owes no reader by the script, and only the page's text catches it; a reader that passes too easily makes the line green without a real read.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-28 — a fresh reader at a small task's close, and small tasks point to the first page of post-task-review
+
+### [SKILL-MODIFIED] four questions size a task, and the close measures its lines
+- **Category:** Quality
+- **Hypothesis:** By sizing a task with four questions (area, blast radius, uncertainty, risk) in place of a count of files, and having `close_state.py --finished` measure its lines at the close, we expect few tasks that went the small way, with no spec, to end as more than a small task, because the questions ask before the first edit what a count of files cannot see.
+- **Signal:** The closes in this repository from the merge commit that lands this change until 2027-03-31 that ran `close_state.py --finished` for a task with no spec, read by the session that runs `hypothesis-validator` from the sessions' transcripts: the share whose line reads `Size: ... more than a small task`. There is no baseline, because no close measured before. Confirmed: over at least 20 such closes, at most 1 in 10 more than a small task. Refuted: more than 1 in 4. Otherwise, or below 20 closes by the date: INCONCLUSIVE.
+- **Risk:** An agent that answers the questions carelessly starts too early; the person sees the plan with its list of what depends on the change, but may see it late, and the size line comes only at the close.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-28 — four questions size a task, and the close measures its lines
+
+### [INFRA-ADDED] Core counts each Claude Code session by itself, after it ended
+- **Category:** Coverage
+- **Hypothesis:** By counting each Claude Code session at the next start in its project, we expect at least nine in ten of the sessions a `usage sweep` reads to have a record before the sweep runs, where one maintainer's project had 24 of 191 before this change.
+- **Signal:** In the maintainers' projects with `.ai/`, the first `usage sweep` of each window after this change up to 2027-03-31: the sessions it appends a record for, against the sessions it reads in that window, from its printed lines or its `status.json`; read by the session that runs `hypothesis-validator`.
+- **Risk:** A `uv` that cannot start, or `disableAllHooks`, stops the counter without a word; a sweep that finds many sessions with no record at every run shows it, and the retrospective's page says so.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-28 — Core counts each Claude Code session by itself, after it ended
+
+### [INFRA-ADDED] the kit's tests can run side by side, and `tests/affected_tests.py` names the tests one change can reach
+- **Category:** Speed
+- **Hypothesis:** By running in the last run of one change only the test files `tests/affected_tests.py` names, we expect that run to take less than half the whole suite's time in the middle of the small changes, while few failures first show in the pipeline: at most one in ten of the pull requests whose area run was green has `checks` or `newest-python` red on a test that the area left out.
+- **Signal:** The pull requests of this repository merged after this change up to 2027-03-31 whose description or hand-over carries the line `Tests here: the affected area, <n> tests in <a> of <b> test files, 0 failed`: for each, whether the first run of `checks` or `newest-python` failed on a test file not among the a, read from the saved jobs, and the area run's seconds beside the whole suite's on the same machine where a log gives both; read by the session that runs `hypothesis-validator`.
+- **Risk:** A failure outside the area shows only on the pull request, after the push, and costs one more round there.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-28 — the kit's tests can run side by side, and `tests/affected_tests.py` names the tests one change can reach
+
+### [SKILL-MODIFIED] an agent runs the tests a change can reach and leaves the whole suite to CI
+- **Category:** Speed
+- **Hypothesis:** By having `post-task-review` run the tests of the affected area where CI runs the rest, we expect the closes of this repository's merged pull requests to run the whole suite less often, without more pull requests whose CI turns red on a test the close left to CI, because Step 6 ran the whole test command at every close while CI ran it again after the push.
+- **Signal:** The merged pull requests of this repository from the merge commit that lands this change until 2027-03-31, read by the session that runs `hypothesis-validator` from the sessions' transcripts and close records: whole-suite runs per merged pull request (the baseline: in the 18 days to 2026-12-26, sessions working mostly on this repository ran 651 whole suites for 140 merged pull requests, 4.6 each), and the pull requests whose first CI run failed on a test that the close named as left to CI. Confirmed: over at least 20 merged pull requests, at most 2 whole runs each and at most 1 in 10 of them red on a test left to CI. Refuted: 3.5 whole runs each or more, or more than 1 in 5 red on a test left to CI. Otherwise, or below 20 pull requests by the date: INCONCLUSIVE.
+- **Risk:** A fault outside the chosen tests shows only in CI, after the push, and nothing in the kit stops a merge before CI is green; the agent offers the project one line for its rules each time that happens.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-28 — an agent runs the tests a change can reach and leaves the whole suite to CI
+
+### [INFRA-ADDED] a test fails when a patch to an upstream-origin skill has no later note in the sync record
+- **Category:** Quality
+- **Hypothesis:** By failing the suite when a commit changes an upstream-origin skill and no later commit changes its row in the sync record, we expect no such commit to reach main without a note after it, because until now no test read the note and 9 commits to two skills stood on main with none after them at `e9ce9358`.
+- **Signal:** From the landing to 2027-01-31: the test on the kit's own history passes at main's tip, and main's history in that window holds at least one commit that changes an upstream-origin skill (so the window tested the rule). The session that runs `hypothesis-validator` takes both by that day, with one run of `tests/test_upstream_sync_notes.py` at main's tip and `git log` over the upstream-origin skills' folders since the landing commit.
+- **Risk:** an entry about another change covers a patch too, so main can pass while a note says nothing of the patch it covers; a merge made without the suite would pass the rule by.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-28 — a test fails when a patch to an upstream-origin skill has no later note in the sync record
+
 ## 2026-12-27
+
+### [SKILL-MODIFIED] the search for the old wording has one home, and the other pages point to it
+- **Category:** Consistency
+- **Hypothesis:** By keeping how to search for the old wording in one section of `post-task-review`'s `references/rule-text-review.md` and turning the other statements into pointers, we expect the next lessons about that search to be written into that section or beside a pointer to it, not as a new statement of the method on another page, because a promotion that looks for the rule's home now finds one named section where it found 13 partial copies.
+- **Signal:** The commits on `main` after the merge commit that lands this change, up to the earlier of 2027-02-28 and the second learnings drain after it (a commit whose subject names a drain or a consolidation), so that the change's own pointers never count: the lines they add under `plugins/` or to `docs/working-on-the-kit.md` that hold `old wording`, `old words` or `old claim`, outside the section itself, read from `git log -p <that merge commit>..origin/main -- plugins docs/working-on-the-kit.md` with each added hunk's lines joined first, so that a phrase split by a line wrap is seen. Leave out every added line whose text, whitespace collapsed, already stood under `plugins/` or in the guide at the merge commit (a move, such as `small-task-path` moving `post-task-review/SKILL.md`'s text into a new reference), and every line of a page whose spec records it as its own short form of this search, naming that spec. Confirmed: at least one counted line, and every counted line that says where, how or when to search names "Searching for the old wording". Refuted: two or more counted lines that say where, how or when to search (the whole tree, the wording family, a line wrap, names or ids) and name no section. Otherwise (no counted line, or only one that names no section): INCONCLUSIVE, the lines quoted.
+- **Risk:** A reader at a pointer may skip the section and search less carefully than the old copy told it; the pointers keep the trigger and the places, and the method is one link away.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-27 — the search for the old wording has one home, and the other pages point to it
+
+### [SKILL-MODIFIED] a shell call that writes a file counts as a write beside a redirect, and the kit's pages say how an install fills the plugin cache
+- **Category:** Quality
+- **Hypothesis:** By telling a session to search the Bash calls of its peers and their sub-agents for a file's name, and to list `cp`, `mv`, `tee` and in-place edits beside redirects, we expect a dirty path or a stray write of a read-only worker to be traced to the call that made it more often, because until now the pages read only redirects and Write and Edit calls, and every write in one trial went through Bash.
+- **Signal:** The attributions of dirty paths and the read-only checks written by this repository's maintainers' sessions on an Orchestration build carrying this change, until 2027-03-31, read from their hand-offs and lessons by the session that runs `hypothesis-validator`: a path named "owner unknown" that a later look traced to a `sed -i`, `cp`, `mv`, `tee` or script call in a transcript is a miss. Confirmed with no such miss in 5 or more attributions; refuted by one; inconclusive below 5 by the date.
+- **Risk:** Searching by a file's name finds more calls that only read it, and a reader who takes such a call for a write names the wrong session.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-27 — a shell call that writes a file counts as a write beside a redirect, and the kit's pages say how an install fills the plugin cache
+
+### [SKILL-MODIFIED] a fidelity reader of a lessons clean-up takes about 35 promoted entries, not 70
+- **Category:** Quality
+- **Hypothesis:** By sizing the fidelity read at one fresh reader per about 35 entries, we expect few misleading gaps to get past a first reader, because in the drain of 2026-12-25 packs of about 65 lessons missed gaps that packs of about 33 found (68 in 195 lessons, 17 of which would have misled a session).
+- **Signal:** The first drain of this repository's store with more than 40 promotions whose session follows this text, or the drains up to 2027-02-28, whichever comes first. The session that runs `hypothesis-validator` gives a second fresh reader 40 entries that a first reader passed, each beside its lesson. Confirm at 1 misleading gap or none; refute at 3 or more (about 3.5 would be expected at the rate of the larger packs); 2 is inconclusive. No such drain by the date is inconclusive. Starting values, uncalibrated.
+- **Risk:** A second reader finds gaps at any pack size, so the count mixes the size with the reader. Twice as many readers cost about twice the reading of the briefs and files that each one opens.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-27 — a fidelity reader of a lessons clean-up takes about 35 promoted entries, not 70
 
 ### [SKILL-MODIFIED] the clean-up gates follow a path in a file to where it leads, never pass beside something they could not open, and count no sketch in a spec folder as code
 - **Category:** Quality
@@ -486,7 +600,8 @@
 - **Signal:** The `Close weight:` lines and `review_weight.py start` calls in the session transcripts of the first 5 tasks run on a build that carries this change, or by 2026-12-30, whichever comes first: confirm if at least half of those tasks' stops printed light and no defect was logged within 7 days of a light close; refute if fewer than a quarter did, or if one light close was followed by a Major. Count only tasks that have a start record, and report the share of tasks that have one apart: a task with none closes full and measures forgetting, not the stops.
 - **Risk:** The text must be followed to run `start` at all, the mechanism every REFUTED verdict shares, so a low share may measure forgetting and not the stops; the script cannot see work built in a separate clone, an export or on another machine.
 - **Validation notes (2026-12-25):** Interim, against it: lessons of 2026-12-22 and 2026-12-23 from six tasks report a close that printed `full` on a count made up mostly or wholly of other sessions' paths (17 to 300 of them), so a low share of light stops may measure a shared machine and not the stops. Not shown: that these are among the first 5 tasks.
-- **Status:** PENDING
+- **Status:** INCONCLUSIVE
+- **Resolution (2026-12-28):** Not yet reviewed by the owner. The window closed by events (the change reached main by merge 186b8d1b on 2026-12-14). Read as written, the first 5 tasks on a build with the change (2026-12-17) each closed with "no start record", so the share with one is 0 of 5 and no stop can be counted. Against it, on a looser reading: the first 5 tasks that did run `start` (2026-12-21) printed light at 1 of 7 stops, under the quarter, though most full results counted other sessions' commits in one shared checkout. Would settle it: 5 tasks that each run `start` in their own worktree.
 - **Changelog ref:** 2026-12-11 — The review's weight at a stop is computed by a script, and the close line works on git-ignored paths
 
 ### [WORKFLOW-MODIFIED] A research fan-out is capped at four owners and opens with a decision line
@@ -494,6 +609,7 @@
 - **Hypothesis:** By capping `parallel-deep-research` at 4 owners and asking before more, we expect the median owner count of its runs to fall from the 5 to 10 or more its sizing gave to at most 4, without a run whose report lists no coverage caveat for a broad question it cut to 4 owners.
 - **Signal:** The `owners` list in the frontmatter of each manifest (`.specs/<topic>/source-manifest.md`) and the run's final report (its coverage caveats and any operator agreement it quotes), written by a run on a build that carries this change: its first 5 runs, or by 2026-12-30, whichever comes first. Confirm if the median is at most 4; refute if it is above 4 or if a run used more than 4 owners without the operator's agreement.
 - **Risk:** A broad question cut to 4 owners covers less, and the report may hide it: the skill asks for the angles left out to be listed as coverage caveats, which a session must elect to do. The change is text a session must elect to follow, the mechanism every REFUTED verdict shares.
+- **Validation notes (2026-12-28):** Not yet reviewed by the owner. Interim, window open (backstop 2026-12-30): 1 of the first 5 runs on a build with the cap so far, its manifest (2026-12-24) listing 4 owners, so the median so far is 4; 4 runs, or the backstop, still to come.
 - **Status:** PENDING
 - **Changelog ref:** 2026-12-11 — A research fan-out is capped at four owners and opens with a decision line
 
@@ -626,7 +742,8 @@
 - **Hypothesis:** By asking, report-only, whether each risk row of a spec's `design.md` or Medium `spec.md` names the check that covers its mitigation, we expect at least half of the findings this row raises in the next five real plan-critic reviews where it can fire to be judged real gaps.
 - **Signal:** The Report-only lists of the next five real plan-critic reviews of a `design.md` or Medium `spec.md` run on Core at or after this batch's stamp, counting only the findings anchored to this row, excluding the planted probe and the real run made by the session that made the change (rule 4), each judged a real gap or noise by the spec's owner, never by the run itself (rules 5 and 7); or 2027-02-28, whichever comes first, the trial's own terms. Counts kept apart from the 2026-11-30 trial's counts.
 - **Risk:** On a design older than the rule the row fires on the missing column alone; a model judging its own findings tends to call them real; a review that cites rows by their opening words cannot tell this row from the Documentation Impact row, which shares its first words; the counts reach this ledger only when a session writes them.
-- **Status:** PENDING
+- **Status:** INCONCLUSIVE
+- **Validation notes (2026-12-27):** One reader, who wrote none of the plans or reviews, judged what the row's first finding raised: 0 real gaps in 1 finding when reviews that raised nothing count among the five, and 0 in 5 over the first five reviews that raised it (3 true but changing nothing, 2 noise). The signal asked for the spec owner's judgement on each, and none is recorded per case. The owner was asked to look at the five cases and answered to end this half (owner's decision 2026-12-27), so the row in `references/dor-tables.md` now asks only whether a named check could fail. The spec owner's judgement of the five cases would settle the status. The entry for the second finding stays PENDING.
 - **Changelog ref:** 2026-12-06 — SKILL-MODIFIED: test-case-review's resume rows, leak lines and hash rules, the eval converter's two new keys, and a design risk table that names its checks
 
 ### [SKILL-MODIFIED] A release decider never reads "unknown: none" beside an outcome that counts a row as unknown
@@ -960,7 +1077,8 @@
 - **Hypothesis:** By putting durable-state lines in the worker preamble and a line for the patch folder and the disk floor in the brief template, we expect the verified commits of the next waves that write in scratch clones to leave a patch in the git-excluded folder their brief named, because the brief names the folder and the preamble ties the patch to each verified commit.
 - **Signal:** Over the next 3 waves with 3 or more workers that write in scratch clones or exports, or by 2026-12-28, whichever comes first, list each wave's verified commits from the workers' return notes and the patches in the folder each brief named: confirm if every verified commit of at least 2 of the 3 waves has a patch there; refute if fewer than half of the verified commits of the 3 waves do; inconclusive with fewer than 3 such waves.
 - **Risk:** Each line relies on a worker choosing to act, and the folder and the floor are left to the brief, so a brief can leave them empty; a check at clone time can date a loss and cannot stop one.
-- **Status:** PENDING
+- **Status:** INCONCLUSIVE
+- **Resolution (2026-12-28):** Not yet reviewed by the owner. The first 3 waves after the change that wrote in exports or scratch clones cannot be scored: two kept their output only in a temporary folder lost in a machine move (their briefs name no patch folder and their workers made no commits), and the third's patch folder no longer exists. For it, outside the window: a later wave of 4 builders (2026-12-10/11) left a patch for every verified unit in the folder its brief named. Would settle it: the next 3 such waves, read while their patch folders and return notes exist.
 - **Changelog ref:** 2026-11-04 — Give the worker preamble durable-state lines and the brief template a line that names the patch folder and the disk floor
 
 ### [SKILL-MODIFIED] A session stopped by a usage limit restarts when its bucket reopens, not when someone types
@@ -978,7 +1096,8 @@
 - **Signal:** Over the next 2 initiatives with two or more sessions landing into one tree under a queue file, or by 2026-12-28, whichever comes first, read each queue file and the commit history: confirm if every READY line records a gate exit 0 and every LANDED line's tree (`git rev-parse HEAD^{tree}` at that commit) equals the tree its READY line recorded; refute if one landing's tree differs from its READY line or a landing has no READY line with a gate result; inconclusive with fewer than 2 initiatives or fewer than 5 landings.
 - **Risk:** The gate applies, stages and commits nothing, so the protocol rests on sessions running it before each commit and writing the lines, a step someone must remember; it sees the tree at the moment it runs, not a peer's write between the run and the commit.
 - **Validation notes (2026-12-04):** The hand-off digest check (`lint handoffs <file> --check-digests`) landed in main on 2026-12-04 at `fd035a6`, in the Core build stamped `0.2.0+codex.20261204104811`; the operator accepted this confound on 2026-12-02 (ontology-approach-adoption, decision 2). A landing whose session ran that build may have run the digest check before its commit step, so a tree equal to its READY line may owe that to either check: for each landing after it, record whether the digest check ran.
-- **Status:** PENDING
+- **Status:** INCONCLUSIVE
+- **Resolution (2026-12-28):** Not yet reviewed by the owner. 0 initiatives with two or more sessions landing into one tree under a queue file were found after the change (0 of 2 initiatives, 0 of 5 landings; files on disk searched from 2026-11-04, session records from 2026-12-09, earlier records lost in a machine move); the only queue file is the source initiative's own, whose READY lines predate the gate. Inconclusive by the Signal's own rule.
 - **Changelog ref:** 2026-11-04 — Add a landing-queue reference and a read-only landing gate to parallel-session-safety
 
 ### [SKILL-MODIFIED] Orchestrating sessions start their independent background jobs before they ask the operator a question
@@ -987,7 +1106,8 @@
 - **Signal:** Over the next 5 orchestrating sessions that ask the operator a question in the middle of the work, or by 2026-12-28, whichever comes first, read each session's transcript up to its first question: confirm if at least 4 of the 5 had already started every background job that did not depend on the answer; refute if at least 3 of the 5 started such a job only after the question was answered; inconclusive with fewer than 5 such sessions.
 - **Risk:** The reference's one measured case is a single session; which jobs depend on the answer is the reader's call, and the rule is prose that a session must remember when it is about to ask.
 - **Validation notes (2026-12-15):** Interim, window open: 3 of the 5 orchestrating sessions that ask in the middle of the work have happened; none is judged here.
-- **Status:** PENDING
+- **Status:** INCONCLUSIVE
+- **Resolution (2026-12-28):** Not yet reviewed by the owner. Of the first 5 orchestrating sessions that asked the operator in the middle of the work (2026-12-09 to 2026-12-16), 3 had started every independent background job first, 1 started an independent wave only after the answer, and 1 is doubtful (its next build may have waited on an agreement the answer gave). Confirming needs 4 of 5 and refuting 3 of 5 against, so the verdict hangs on that one case; questions typed as plain text were not counted. Would settle it: a second reader's call on the doubtful session.
 - **Changelog ref:** 2026-11-04 — Add an operator-questions reference to orchestrate: ask last, one question per turn, and keep the independent work running
 
 ### [SKILL-MODIFIED] An initiative planned with the new charter template has its standing operator rulings recorded at the first gate
@@ -996,7 +1116,8 @@
 - **Signal:** Over the next 2 initiatives planned with the charter template, or by 2026-12-28, whichever comes first, read each charter's "Operator rules in force" table and the initiative's decision log: confirm if in both at least 4 of the five rulings are dated at or before the first gate; refute if in either initiative at least 3 of the five arrive after the first gate; inconclusive with fewer than 2 initiatives.
 - **Risk:** The operating rules say that a ruling asked for one at a time during the run reopens work done under the opposite assumption, and cite one observed case in which all five arrived as separate rulings; the rulings are the operator's to give, so a late one may be the operator's choice and not a miss of the planner's; the first-gate date is read from the initiative's own records; two initiatives are few; and the forecast log and the operating rules beyond those five rulings are not measured here.
 - **Validation notes (2026-12-15):** Interim, not yet judged: two charters with the table were read (2026-12-09 and 2026-12-13); one records 3 of the five rulings at its first gate and the other 3 or 4, by how its rows are read, and none arrived later. They are not shown to be the first two: a consumer project's roadmap planned on 2026-11-12 carries the same table and was not read. Next: list the initiatives planned since 2026-11-04 by date and read the first two.
-- **Status:** PENDING
+- **Status:** INCONCLUSIVE
+- **Resolution (2026-12-28):** Not yet reviewed by the owner. The first 2 initiatives planned with the table after the change (a consumer project, first gates 2026-11-12 and 2026-11-23) record 3 to 4 and 2 to 4 of the five rulings at or before the first gate, by how a row is read, and 0 after it; the usage guard's owner and account is missing in both. The confirm bar is met only if both are read at 4, and the refute bar on no reading. Would settle it: a written rule for what counts as each ruling, applied by a second reader.
 - **Changelog ref:** 2026-11-04 — Add operating rules to the initiative planner, an Operator rules in force table to its charter template and a Forecast log to its roadmap template
 
 ### [SKILL-MODIFIED] A fix round closed clean by a fresh reader leaves no stale copy of a changed claim in a file it did not edit
@@ -1004,7 +1125,8 @@
 - **Hypothesis:** By making the fresh reader's brief sweep the files the change did not edit, check that every pointer carries a section number or a stable heading name, and end its return with what it did not check, we expect the fix rounds closed clean after this change to leave no stale copy of a changed claim in a file they did not edit, because the reader greps the old claim in every skill, reference and README that cites the changed place.
 - **Signal:** Over the next 3 fix rounds that rewrite claims others will act on and are re-reviewed by a fresh reader, or by 2026-12-28, whichever comes first, run the old claim's phrase over the whole tree after each round closes: confirm if none of the 3 leaves a stale copy of a changed claim in a file the round did not edit; refute if one does; inconclusive with fewer than 3 rounds.
 - **Risk:** The sweep is a step that the reader's brief must carry and the reader must perform; the old claim's phrase is chosen by whoever runs the check, so two readers can pick different phrases; the real-data trial lines of this change are not measured here, because their event (a feature that reads files its authors did not write) may not occur in the window.
-- **Status:** PENDING
+- **Status:** INCONCLUSIVE
+- **Resolution (2026-12-28):** Not yet reviewed by the owner. 1 fresh-reader fix round that closed clean was swept (2026-12-03): 0 stale copies in files it did not edit (the reader's sweep of 341 tracked files and a fragment grep at its close commit). The first 3 rounds after the change cannot be fixed in date order (session records before 2026-12-09 lost in a machine move). 1 of 3 rounds.
 - **Changelog ref:** 2026-11-04 — Add a fresh reader's sweep past the diff to fix-round review, and a real-data trial to the spec-driven-dev and test-planner checklists
 
 ### [SKILL-MODIFIED] A suite verdict taken on a machine that failed to start child processes is reported UNKNOWN with a rerun, not as a pass or a regression
@@ -1012,7 +1134,8 @@
 - **Hypothesis:** By adding the suite-verdicts reference (no verdict from a run in which child processes failed to start, a run's time read before its count, a rerun on a quiet machine, one gate run at a time), we expect the next suite or gate reports from a loaded machine to call a run with start errors UNKNOWN and to report the rerun beside it, or the processes that kept a quiet machine from coming back within 30 minutes, because the reference says to count start errors apart from assertion failures and to report both runs.
 - **Signal:** Over the next 3 suite or gate runs in which any child process failed to start, or by 2026-12-28, whichever comes first, read each report: confirm if each calls the run UNKNOWN and reports a rerun on a quiet machine or the processes that kept one from starting; refute if one reports such a run as a pass or as a regression; inconclusive with fewer than 3 such runs.
 - **Risk:** The starting values of one gate run at a time and of the 30-minute wait are uncalibrated; it costs time when waves queue behind a suite, runs with start errors may not occur in the window, and the runtime hazards of the same entry are not measured here, because their events (a message to a running workflow agent, a stage handed over by id) may not occur in the window.
-- **Status:** PENDING
+- **Status:** INCONCLUSIVE
+- **Resolution (2026-12-28):** Not yet reviewed by the owner. 1 suite or gate run with a child process that failed to start was found after the change (2026-12-06, a paging-file error in a subprocess): its report gave the cause and a one-file rerun, called it neither a pass nor a regression, and did not call it UNKNOWN. Session records before 2026-12-09 lost; none since. 1 of 3 runs, so inconclusive by the Signal's own rule.
 - **Changelog ref:** 2026-11-04 — Add the runtime hazards of a scripted run to agent-delegate and a void-verdict rule for a loaded machine to parallel-session-safety
 
 ### [SKILL-MODIFIED] A rule changed while sessions run reaches each running session as a message, and each brief names the revision it was written against
@@ -1021,7 +1144,8 @@
 - **Signal:** Over the next 3 rule changes made while two or more sessions or workers run, or by 2026-12-28, whichever comes first, read the orchestrator's transcript and that of each running session: confirm if in at least 2 of the 3 changes every running session received the change as a message before its next action and every brief written after it names a revision; refute if in at least 2 of the 3 a running session learned of the change only by re-reading a file; inconclusive with fewer than 3 such changes.
 - **Risk:** The rule is prose that the orchestrator must remember at the moment it changes a rule, and the revision line is only as good as the clock and the commit that the brief's writer reads; the read-budget line, the two publish-check runs and the wave sentence of the same entry are not measured here, because their events (a brief that names a read budget, a publish-check run in a fresh clone or in the real checkout, a wave sized in tokens) may not occur in the window.
 - **Validation notes (2026-12-04):** The hand-off digest check (`lint handoffs <file> --check-digests`) landed in main on 2026-12-04 at `fd035a6`, in the Core build stamped `0.2.0+codex.20261204104811`; the operator accepted this confound on 2026-12-02 (ontology-approach-adoption, decision 2). A session that learns of a changed document from that check's exit 1 learned it by re-reading a file, which this Signal counts against the entry: count those cases apart, by the build each transcript cites.
-- **Status:** PENDING
+- **Status:** INCONCLUSIVE
+- **Resolution (2026-12-28):** Not yet reviewed by the owner. The first 3 rule changes made while two or more sessions or workers ran fall in a period whose session records were lost in a machine move, so they cannot be read. In file records, the 4 briefs written after the change in the wave then running each name a revision, and one later change (2026-12-02) did not reach a running builder and was fixed by hand.
 - **Changelog ref:** 2026-11-04 — Add a revision line, a read-budget line and a changed-rule message rule to the brief template, and say in the kit's AGENTS.md what each publish-check run answers and how wide a wave is
 
 ### [SKILL-MODIFIED] New hand-offs carry a version label and pass the lint at v2
@@ -1050,7 +1174,8 @@
 - **Hypothesis:** By giving the orchestrator one command that prints or runs the headless launch, and letting a plan row say `pasted` with no reason when the operator will drive that session, we expect plans written after this change to show fewer `pasted` rows for sessions the operator did not drive than plans written before it, because the background start now costs about one command, as pasting does.
 - **Signal:** Over the next 3 initiative plans written after this change, or by 2026-12-28, whichever comes first, count each plan's `pasted` rows in its Dispatch table and ask the operator which of those sessions they drove: confirm if the share of `pasted` rows the operator did not drive is lower than in the last 3 plans written before the change in at least 2 of the 3 new plans; refute if it is not lower in 2 of 3; inconclusive with fewer than 3 new plans.
 - **Risk:** The older plans were written by a different planner and are read from their tables; the operator's recollection of which sessions they drove is the instrument; three plans are few.
-- **Status:** PENDING
+- **Status:** INCONCLUSIVE
+- **Resolution (2026-12-28):** Not yet reviewed by the owner. The first 3 initiative plans written after the change (one consumer project) mark every row `pasted` (21, 10 and 8 rows) and each says the operator drives every session, but the baseline cannot be formed (only 1 earlier plan with a Dispatch table survives, its 12 pasted rows not saying who drove them) and the Signal's instrument, the operator's answer, was not available.
 - **Changelog ref:** 2026-11-04 — Apply the third session of change requests: 21 verified packages across the review, planning, orchestration, drain and hand-off skills
 
 ## 2026-11-03
@@ -1061,7 +1186,8 @@
 - **Signal:** Over the next 5 briefs written from the template in a project that keeps a host-rules file, or by 2026-12-28, whichever comes first, read each brief and its worker's first messages, count the briefs that name the file (N), and call a worker tested when its brief named the file and it met a rule that only that file states. Inconclusive if fewer than 5 such briefs exist by that date. Otherwise refute if N is under 3 or if a tested worker did not follow the rule; otherwise inconclusive if no worker was tested or N is 3; otherwise confirm (N is at least 4 and every tested worker followed the rule).
 - **Risk:** The line is a placeholder that the writer must fill, and a wrong path passes the placeholder rule; the preamble says a brief that names none means there are no host rules, which is wider than the template's line, because a host rule can apply to a worker without any brief naming it; the template's heading still says read this file.
 - **Validation notes (2026-12-04):** 0 of 5 briefs counted. orchestrate and agent-delegate loaded 0 times in the 33 kit sessions of 2026-11-09 to 2026-12-03 (retro 2026-12-03), and the kit keeps no host-rules file, so none of its briefs qualifies; consumer briefs are unread. Fewer than 5 by 2026-12-28 closes it inconclusive by its own rule.
-- **Status:** PENDING
+- **Status:** INCONCLUSIVE
+- **Resolution (2026-12-28):** Not yet reviewed by the owner. The first 5 template briefs written after the change in a project that keeps a host-rules file (a consumer project, 2026-11-05 to 2026-11-11) all name that file (N = 5), but no worker can be shown tested: the workers' first messages were lost in a machine move, so the Signal's branch "inconclusive if no worker was tested" applies.
 - **Changelog ref:** 2026-11-03 — Name the host-rules file generically, make the drain landing audit paragraph say what the script refuses, and correct seven older statements
 
 ### [SKILL-MODIFIED] Dispatched prompts stop quoting a superseded decision, and a bare proceed is not read as consent to bypass a closed gate
@@ -1070,7 +1196,8 @@
 - **Signal:** Over the next 2 multi-session initiatives that use the dispatch gates, or by 2026-12-28, whichever comes first, read each initiative's dispatch files and operator reports: confirm if no dispatched prompt quotes a decision its register has since superseded and every stop report opens with the answer or the operator-only action; refute if a prompt still quotes a superseded decision after its sweep was due, or a bare proceed is taken as consent to bypass a closed gate; inconclusive with fewer than 2 initiatives.
 - **Risk:** A sweep is a step a session must remember to run; the rule that a bare proceed after a stop is unresolved has one stated exception (a spec's approval stop) and the reader decides whether a stop is one; two initiatives are few.
 - **Validation notes (2026-12-04):** 0 of 2 initiatives counted: none of the 219 session digests of 2026-11-09 to 2026-12-03 mentions the dispatch gates or the amendment sweep, and orchestrate loaded 0 times (retro 2026-12-03). The window closes inconclusive on 2026-12-28 unless a gated initiative runs.
-- **Status:** PENDING
+- **Status:** INCONCLUSIVE
+- **Resolution (2026-12-28):** Not yet reviewed by the owner. No multi-session initiative that ran under the dispatch gates was found by 2026-12-28 (0 of 2): every record citing `orchestrate/references/dispatch-gates.md` after the change is the kit's own work on that text. Inconclusive by the Signal's own rule; no counter-instance (a superseded decision quoted after a sweep, or a bare proceed taken as consent) was found either.
 - **Changelog ref:** 2026-11-03 — Add instrument lessons to post-task-review, add a style column to test planning, add an amendment sweep to the dispatch gates and test commands that open with an assignment
 
 ### [SKILL-MODIFIED] A plan in a two-form project places its scenarios in the form already used there
@@ -1078,7 +1205,8 @@
 - **Hypothesis:** By asking for a census of tests by form and a Style column, and for the critic to check each acceptance scenario's owner in the project's own form, we expect a plan in a project with two test forms to place its scenarios in the form already used there, because the counts are taken before the cases are written.
 - **Signal:** Over the next 3 plans written for a project with two test forms, or by 2026-12-28, whichever comes first, read each plan's census and Style column: confirm if every plan carries a census and no scenario is placed in a form the census shows the area does not use; refute if a two-form plan passes review with no census; inconclusive with fewer than 3 such plans.
 - **Risk:** The census is taken from a feature and two sibling areas, which can mislead in a young project; a project with one test form never meets the rule.
-- **Status:** PENDING
+- **Status:** INCONCLUSIVE
+- **Resolution (2026-12-28):** Not yet reviewed by the owner. The first 3 plans written for the one two-form consumer after 126519ec each carry a census and place every case in a form its area uses, but the 4th, one plan after the window, passed plan-critic and its gate with no census (the Signal's refuter shape), and that consumer's own testing skill has asked for the same census since the day of the change, so the kit's rule is not isolated. Would settle it: the next 3 two-form plans in a project whose own rules ask for no census.
 - **Changelog ref:** 2026-11-03 — Add instrument lessons to post-task-review, add a style column to test planning, add an amendment sweep to the dispatch gates and test commands that open with an assignment
 
 ### [SKILL-MODIFIED] No new shipped line opens a command with an assignment
@@ -1090,7 +1218,8 @@
 - **Validation notes (2026-12-04):** The allowlist shrank from 5 entries (6 occurrences) at 8819745 to empty at f720560 (2026-11-28, consumer-retro-consolidation#K-19), and no entry was added in between; the test now also judges a block that opens after a comment. The note above predates that commit. The 2026-12-28 read still needs the history of shipped text after f720560.
 - **Validation notes (2026-12-15):** Interim: the allowlist in `tests/test_assignment_led_commands.py` is still empty at `8815bf5f`. The 2026-12-28 read still needs the history of shipped text after f720560.
 - **Validation notes (2026-12-25):** Interim, for it: the allowlist in `tests/test_assignment_led_commands.py` is still empty at `2c19f152`. The 2026-12-28 read still needs the history of shipped text after f720560.
-- **Status:** PENDING
+- **Status:** CONFIRMED
+- **Resolution (2026-12-28):** Not yet reviewed by the owner. The allowlist in `tests/test_assignment_led_commands.py` shrank from 5 entries (88197459) to empty (f7205609) and is still empty at f8b49e5d; there the scan reads 254 shipped text files with 0 hits, and its 22 planted positives and 22 negatives behave. One assignment-led block on a feature branch (b81ecc6d) was fixed by 81197a16 before its merge (aebdbf50) and never reached main.
 - **Changelog ref:** 2026-11-03 — Add instrument lessons to post-task-review, add a style column to test planning, add an amendment sweep to the dispatch gates and test commands that open with an assignment
 
 ### [SKILL-MODIFIED] A drain meets one backup instruction, and its landing audit lands nothing through a ledger
@@ -1117,7 +1246,8 @@
 - **Hypothesis:** By building the loop detector's pattern from eight .NET commands beside the old tools, we expect the next retrospective digest over a .NET project to list its repeated build and test commands under buildTestLoops, because the pattern no longer sees only the tools of Python and JavaScript projects.
 - **Signal:** At the next session-retrospective run over a .NET project, or by 2026-12-28, whichever comes first: confirm if a session that repeated a dotnet or msbuild command lists it under buildTestLoops; refute if a repeated `dotnet build` or `dotnet test` is absent from it; inconclusive if no session in the window repeated one.
 - **Risk:** The detector reads only the first 120 characters of a command, so a .NET command after a long `cd` is missed; a quoted program path before the verb, and `dotnet watch`, `ef`, `pack` and `clean`, are not covered; the only evidence so far is a planted digest.
-- **Status:** PENDING
+- **Status:** INCONCLUSIVE
+- **Resolution (2026-12-28):** Not yet reviewed by the owner. No session-retrospective run over a .NET project took place between 2026-11-03 and 2026-12-28 (the retrospective reports and digests dated in that window cover other projects; 0 runs in 1,056 archived transcripts to 2026-12-08 or in the consumers' transcripts to 2026-12-28), so no digest could list a repeated dotnet command. Would settle it: the first retrospective over a .NET project whose window repeats `dotnet build` or `dotnet test`.
 - **Changelog ref:** 2026-11-03 — Align the drain audit, the consolidation critic and the safety rule with the restore-point drain, read .NET commands as build-and-test loops, point plan-critic's callers at its run cap, and fix the smaller claims the last review found
 
 ### [RULE-ADDED] A session with splittable pieces hands them to sub-agents that never write in the shared tree
@@ -1146,7 +1276,8 @@
 - **Risk:** A brief written from memory skips the template; whether a value line names an outcome is the reader's call, so two readers may differ; a writer may fill the blocker line with "no operator-only blocker" by habit.
 - **Validation notes (2026-12-04):** 0 to 1 of 10 briefs seen. orchestrate and agent-delegate loaded 0 times in the 33 kit sessions of 2026-11-09 to 2026-12-03 (retro 2026-12-03); one session read the brief template before writing builder briefs, and those briefs are unread. Briefs written without the template do not count.
 - **Validation notes (2026-12-15):** Interim, not yet judged: in ten template briefs of 2026-12-06 and 2026-12-07 all ten carry the blocker line, nine open with it, nine hold a Value line and eight do both, between the bars. They are not shown to be the first ten: about 28 briefs of 2026-11-04, a day after the template changed, follow its text too. Next: list every template brief by date and read the first ten.
-- **Status:** PENDING
+- **Status:** INCONCLUSIVE
+- **Resolution (2026-12-28):** Not yet reviewed by the owner. The first 10 briefs written from the template after the change (2026-11-04, one wave) all carry the blocker line and 9 of 10 a Value line naming an outcome for someone, but each opens with a title heading and 1 has a revision line above the blocker: 9 of 10 meet the bar if a title above the blocker line counts as the brief's beginning, 0 of 10 if the Signal's "first line" is read literally. The verdict turns on that reading.
 - **Changelog ref:** 2026-11-03 — Delete the PR-review skill's bare-decorator bullet, commit the learnings buffer as a drain's restore point, give the brief template a blocker line and a problem and value line, send the preamble's host rules to the project's own file, and add a SQL hand-off trap and two prompt-sweep checks
 
 ### [SKILL-MODIFIED] The worker preamble no longer invites an edit that an update overwrites
@@ -1154,7 +1285,8 @@
 - **Hypothesis:** By sending the project's own host rules to the project's host-rules file and telling every brief to point at it beside the preamble, we expect no installed copy of the worker preamble to differ from the shipped one at the next update review of a project that dispatches workers with it, because section 0 no longer tells an adopter to replace a block of the installed copy, which the next update overwrites.
 - **Signal:** By 2026-12-28 (calendar backstop), at the next update review of each project that dispatches workers with the preamble, compare its installed assets/worker-preamble.md with the shipped file and read its host-rules file: confirm if no installed copy differs and each project keeps its host rules in its own file; refute if an installed copy holds project rules, or a brief points a worker at the preamble alone for them; inconclusive if no project is reviewed in the window.
 - **Risk:** A project that already replaced the block keeps its edit until an update overwrites it, which is the loss the change avoids; the file's conventional path is a convention and is not enforced; the comparison needs read access to an adopter's installed copy.
-- **Status:** PENDING
+- **Status:** INCONCLUSIVE
+- **Resolution (2026-12-28):** Not yet reviewed by the owner. 5 of 5 installed copies of the preamble equal a shipped version (0 hold project rules), and the projects with host rules keep them in their own file. But up to 28 of 180 briefs that cite the preamble name no host-rules file and inline no shell rule; whether any points a worker at the preamble alone for its project rules (the second refuter) is unread for 25 and unclear for 1 of the 3 read. Would settle it: those briefs read against each project's host rules.
 - **Changelog ref:** 2026-11-03 — Delete the PR-review skill's bare-decorator bullet, commit the learnings buffer as a drain's restore point, give the brief template a blocker line and a problem and value line, send the preamble's host rules to the project's own file, and add a SQL hand-off trap and two prompt-sweep checks
 
 ### [SKILL-MODIFIED] A delegated session sizes its work, stops at its stop line and closes with the review and the lessons, and opens no session unasked
@@ -1181,7 +1313,8 @@
 - **Hypothesis:** By putting the shared-checkout recipes, each with the sentence that names its trap, in the document the stacked-PR planner and the comment resolver point at, we expect an agent that delivers branches from a checkout another session writes to create its refs with a create-only guard and to cite a delivery proof instead of switching the checkout, because the recipe now sits where it reads.
 - **Signal:** By 2026-12-28 (calendar backstop), read the transcripts of up to 3 sessions, in projects seeded or refreshed after this change, that stacked or delivered branches from a checkout another session was writing: confirm if each created its refs without moving the checkout's HEAD or index (a create-only `update-ref`, or `git replay`) and cited a delivery proof; refute if one switched the checkout to deliver, or created a ref with no guard; inconclusive if no such session ran in the window.
 - **Risk:** A project seeded before this change keeps its old copy until kit-setup refreshes it; the recipes were run on one host (Windows PowerShell 5.1, git 2.55), so another host or git version may differ; the CI-build count and the pair-check statistic are the source project's own measurements and were not verified here.
-- **Status:** PENDING
+- **Status:** INCONCLUSIVE
+- **Resolution (2026-12-28):** Not yet reviewed by the owner. 0 sessions in projects seeded after the change delivered branches from a checkout another session was writing: delivery ran from private clones and per-branch worktrees (104 sessions created worktrees, 0 switched a shared checkout). Session records before 2026-12-09 lost in a machine move.
 - **Changelog ref:** 2026-11-03 — Give delegated sessions size, stop and close rules and one five-step Close block, ask plan-critic for each fix as replacement text, keep the cleanup sweep off the hand-offs ignore file, and give the stacked-PR document its shared-checkout recipes
 
 ### [SKILL-MODIFIED] A GitHub token is redacted wherever it sits in a session digest, and the leak gate looks for the same shape
@@ -1189,7 +1322,8 @@
 - **Hypothesis:** By matching a GitHub token by its shape in both the redaction list and the leak gate, we expect the digests of the next retrospectives to carry no GitHub token and the gate to flag none, because a token after a command-line flag or in an Authorization header, which the KEY/TOKEN pattern never matched, now becomes `[REDACTED_GITHUB_TOKEN]` before the digest is written.
 - **Signal:** Over the next five retrospective runs, or by 2026-12-28, whichever comes first, read each run's digests and its `--check-file` result: confirm if no digest holds a GitHub token shape (grep `gh[pousr]_` and `github_pat_` followed by 36 or more letters and digits, with a planted control) and at least one digest holds a `[REDACTED_GITHUB_TOKEN]` mark; refute if a token shape survives in a digest or the gate flags text that was redacted; inconclusive if no digest meets a token in the window, which leaves no mark to count.
 - **Risk:** A token prefix GitHub adds later passes until a pattern for it is added; an identifier of 36 or more letters and digits after one of the prefixes, with no `_`, `-` or `.`, is masked as a token.
-- **Status:** PENDING
+- **Status:** INCONCLUSIVE
+- **Resolution (2026-12-28):** Not yet reviewed by the owner. The Signal reads the digests of all five retrospective runs, and only three could be read. The first, third and fourth runs (2026-11-08, 2026-11-27, 2026-12-03) hold 0 GitHub token shapes in 3,012 digest files (both shapes grepped, a planted control caught), and the first and third hold `[REDACTED_GITHUB_TOKEN]` marks. The fifth run (2026-12-15) was checked only by its own extractor: its self-check over the digests and its `--check-file` on the report passed with patterns that hold both shapes, but no planted control ran and its digests are deleted. The second run (2026-11-24) was not read at all: its digests are gone, it left no `--check-file` result, and the extractor build it used is unknown, so its report's 0 shapes may come from the pattern before this change, which missed a token after a flag or in an Authorization header. No token shape survived in a digest that was read, and no gate flagged redacted text, so nothing refutes it. Would settle it: nothing for this window, because those digests no longer exist; a later window needs each run's digests kept until they are read.
 - **Changelog ref:** 2026-11-03 — Redact a GitHub token by shape in the session extractor, and make pointer and lint-gate lines say what the reference holds and name the project's own command
 
 ### [SKILL-MODIFIED] A drain that removes nothing no longer silences the cadence nudges, and the audit lands a promotion in a home the project names
@@ -1198,7 +1332,8 @@
 - **Signal:** Over the next drain in each consumer, or by 2026-12-28, whichever comes first, read its changelog entry, the next task-learnings or session-retrospective nudge, and its audit output: confirm if the entry carries a Drained line, a nudge after a run that drained nothing still dates the last drain by the earlier entry, and no `[LOSS?]` row names a promotion that landed under a `--surface` glob; refute if an entry lacks the line, a run that drained nothing silences a nudge, or such a row appears; inconclusive if no drain runs in the window.
 - **Risk:** A surface that reaches `.ai/` still lets a ledger that quotes an entry land it, an open question for the operator; a consumer that names no home with `--surface` tests only the marker half.
 - **Validation notes (2026-12-15):** Interim, mixed: a consumer project's drain of 2026-12-01 wrote its Drained line, but its landing audit flagged 91 rows, 84 of which had landed; whether those homes were named with `--surface`, which the refute clause asks, was not read.
-- **Status:** PENDING
+- **Status:** REFUTED
+- **Resolution (2026-12-28):** Not yet reviewed by the owner. The named refuter occurred: in the next drains of the two consumers that drained, every consolidation entry carried a Drained line (6 of 6, zero counts included), but one consumer's landing audit, run with 7 `--surface` globs, printed 22 `[LOSS?]` rows whose promotions its own adjudication found landed under those globs (16 reworded, so no probe token reached the home; 6 whose token was not on an added line). The nudge clause was not tested. Follow-up: the change stays, since the Drained line works and `--surface` widened the scan; `drain_audit.py` should say whether a flagged row's home was scanned; owner kit maintainer, look again by 2027-01-31.
 - **Changelog ref:** 2026-11-03 — Date the last drain by a marked count, let the drain audit take a project's own homes, read each promoted paragraph beside its source entry, file .NET build failures as build errors, and seed a self-ignoring .gitignore in each local-only folder
 
 ### [SKILL-MODIFIED] The consolidation critic's fidelity read catches a promoted paraphrase that changed its entry's claim
@@ -1207,7 +1342,8 @@
 - **Signal:** Over the next two consolidation runs in either consumer, or by 2026-12-28, whichever comes first, read each critic report's Fidelity read line: confirm if at least one run lists a changed claim that was corrected before the drain landed and its reader rejected the planted claim; refute if both runs list none while a later read finds a changed claim in a promoted paragraph; inconclusive with fewer than two runs.
 - **Risk:** A fresh reader's brief is capped at four real claims, so a large drain needs several readers and C6 does not say so; a reader that rejects the plant can still miss a subtle change.
 - **Validation notes (2026-12-15):** Interim, outside the signal's consumer scope but for it: in this repository's 2026-12-15 drain the fidelity readers found 57 defects (50 in promoted text, 7 in archive verdicts) after the landing audit had reported no loss, and all were fixed.
-- **Status:** PENDING
+- **Status:** CONFIRMED
+- **Resolution (2026-12-28):** Not yet reviewed by the owner. Over the next two consolidation runs in a consumer (2026-11-25 and 2026-11-27): the second run's fidelity read, 10 fresh readers with 19 of 20 planted controls caught (the items cleared by the reader that missed one were read again), listed 8 promoted passages that changed their entry's claim, fixed before the drain was committed; the first run's critic also listed changed claims, corrected only after its drain landed.
 - **Changelog ref:** 2026-11-03 — Date the last drain by a marked count, let the drain audit take a project's own homes, read each promoted paragraph beside its source entry, file .NET build failures as build errors, and seed a self-ignoring .gitignore in each local-only folder
 
 ### [SKILL-MODIFIED] A retrospective over a .NET project files its build failures as build errors
@@ -1215,7 +1351,8 @@
 - **Hypothesis:** By filing .NET build output as build-compile, we expect the next retrospective over the .NET consumer to show at least one build-compile result from a dotnet or MSBuild call and no dotnet test summary filed build-compile, because the table matches the build stamp and the coded errors, not the test summary's `Failed!`.
 - **Signal:** In the next session-retrospective run over the .NET consumer, or by 2026-12-28, whichever comes first: confirm if at least one build-compile result comes from a dotnet or MSBuild call and no dotnet test summary is filed build-compile; refute if a failing dotnet build is still filed test-failure or runtime-exit, or a test summary is filed build-compile; inconclusive if the window holds no failing .NET build (none of the 23 local .NET error results moved class when the change was measured).
 - **Risk:** A failing dotnet test that also prints the build stamp files build-compile; terminal-logger output with no coded line, and NU, NETSDK, CA, IDE, FS and BC codes, are not read as build errors.
-- **Status:** PENDING
+- **Status:** INCONCLUSIVE
+- **Resolution (2026-12-28):** Not yet reviewed by the owner. No session-retrospective run over the consumer project the entry names took place between 2026-11-03 and 2026-12-28 (no report or digest of one dated in that window; 0 runs in archived transcripts to 2026-12-08 or in the consumers' transcripts to 2026-12-28), so no error table could file a .NET build failure.
 - **Changelog ref:** 2026-11-03 — Date the last drain by a marked count, let the drain audit take a project's own homes, read each promoted paragraph beside its source entry, file .NET build failures as build errors, and seed a self-ignoring .gitignore in each local-only folder
 
 ### [SKILL-MODIFIED] A project scaffolded after the seed commits nothing under its local-only folders but their ignore files
@@ -1223,7 +1360,8 @@
 - **Hypothesis:** By seeding a self-ignoring `.gitignore` in `.ai/tmp/`, `.ai/handoffs/` and `.ai/retrospectives/`, we expect a project scaffolded or refreshed after this change to add no file under those folders to git except the three ignore files, because a plain `git add` there is now refused and the skills' gitignored claims hold without the adopter acting.
 - **Signal:** By 2026-12-28 (calendar backstop), list the files added to git under the three folders, after the seed, in each project scaffolded or refreshed after this change: confirm if no file under the three folders other than their `.gitignore` files was added; refute if any other file was; inconclusive if no project was scaffolded or refreshed in the window, or if the window holds only projects whose root rules already ignore the folders. Only a fresh adopter (no root rule over those folders) can move this signal.
 - **Risk:** Notes committed before the seed stay tracked, since an ignore rule never untracks a file; a root rule that covers a folder only partly is overridden by the seeded `*`.
-- **Status:** PENDING
+- **Status:** INCONCLUSIVE
+- **Resolution (2026-12-28):** Not yet reviewed by the owner. Of three fresh adopters scaffolded after 84417f57, two added nothing under the three folders but their ignore files; the third added `!*.md` to the seeded retrospectives ignore file at scaffold time, by its own rule, and committed two reports there. Whether a deliberate re-include is inside the Signal decides between confirmed and refuted.
 - **Changelog ref:** 2026-11-03 — Date the last drain by a marked count, let the drain audit take a project's own homes, read each promoted paragraph beside its source entry, file .NET build failures as build errors, and seed a self-ignoring .gitignore in each local-only folder
 
 ## 2026-11-02
@@ -1233,7 +1371,8 @@
 - **Hypothesis:** By rewording six opaque or dated policy citations as the kit's own recommendation and naming commit-message as the one kit skill a model may not invoke, we expect skill-creator and skill-reviewer runs in an adopter repository to cite no decision label or dated project policy and to call no kit skill but commit-message user-only, because the shipped text now states only what the kit can show.
 - **Signal:** Over the next 5 skill-creator or skill-reviewer runs in a consumer repository, or by 2026-12-28, whichever comes first, read each run's output in the transcript: confirm if none cites a decision label or a dated project policy and none says a session may not invoke branch-switch; refute if one does either; inconclusive with fewer than 5 runs.
 - **Risk:** The two skills run rarely in a consumer, so the window may close empty; the example names commit-message alone, so it goes stale if another kit skill takes the flag.
-- **Status:** PENDING
+- **Status:** INCONCLUSIVE
+- **Resolution (2026-12-28):** Not yet reviewed by the owner. Of the first 5 skill-reviewer runs in a consumer repository after the change, 2 (2026-11-07, 2026-11-24) cite no decision label or dated project policy and never call branch-switch user-only; runs 3 to 5 (another consumer, 2026-11-25/26) left only counts, so their output cannot be read. For it: 18 of 18 saved consumer outputs from 2026-11-07 to 2026-12-04 are clean.
 - **Changelog ref:** 2026-11-02 — Make fifteen shipped skills read as written in any consumer: the project's own conventions and names, labelled one-repository examples, and no false claim about which skill a model may not invoke
 
 ### [SKILL-MODIFIED] A plan in a repository the language pack does not cover uses its own level names with no finding for skipping the pack
@@ -1250,7 +1389,8 @@
 - **Hypothesis:** By making the task prefix, the correlation field, the pin location and the brief sources project-supplied, we expect an analyze-logs run in a repository that reserves the new-work prefix and spells its ids differently to file no task under the reserved prefix and to count distinct ids with a grep that matches lines, because the skills no longer name one project's prefix or ids.
 - **Signal:** Over the next 3 analyze-logs runs in a repository whose AGENTS.md names its own task prefixes or id fields, or by 2026-12-28, whichever comes first: confirm if no task file uses a prefix the project does not name and every distinct-id count comes from a grep that matched lines; refute if one does either; inconclusive with fewer than 3 runs.
 - **Risk:** A project that names neither prefixes nor a correlation id row gets no default, so a run may file nothing where it filed something before; renaming the Step 1a row the grep points at leaves every test green.
-- **Status:** PENDING
+- **Status:** INCONCLUSIVE
+- **Resolution (2026-12-28):** Not yet reviewed by the owner. No analyze-logs run in a consumer project was found between 2026-11-02 and 2026-12-28 (0 skill calls in the consumers' surviving transcripts, no log-analysis output after 2026-10-27, and two consumers' retrospectives list the skill as never fired), against the 3 the Signal needs.
 - **Changelog ref:** 2026-11-02 — Make fifteen shipped skills read as written in any consumer: the project's own conventions and names, labelled one-repository examples, and no false claim about which skill a model may not invoke
 
 ### [SKILL-MODIFIED] Adopters in another stack stop copying one repository's idiom, source root or CI job from the planners and reviews
@@ -1258,7 +1398,8 @@
 - **Hypothesis:** By labelling the stack-specific samples as one repository's examples, taking `<source-roots>` in the chokepoint search and swapping the learnings example for a language-neutral one, we expect adopters in another stack to stop copying a try/except routing layer, a `backend/` root or a lint, typecheck and pytest CI job into their own learnings entries, plans and reviews, because the text no longer reads as their project's rule.
 - **Signal:** By 2026-12-28 (calendar backstop), sample the learnings entries, planner tables and review outputs both consumers wrote after this change: confirm if none carries the try/except routing idiom, a `backend/` pathspec or a three-gate CI job that the consumer's own stack lacks; refute if one does; inconclusive if fewer than 5 such artifacts exist by then.
 - **Risk:** learnings-format Examples 2 to 4 and several worked examples still name one repository's stack, so a copy can still come from there, and a sample of 5 says little.
-- **Status:** PENDING
+- **Status:** CONFIRMED
+- **Resolution (2026-12-28):** Not yet reviewed by the owner. In the lines the two consumer projects in another stack added to their plans, reviews, hand-offs and lessons from 2026-11-03 to 2026-12-28, no try/except routing idiom, no `backend/` pathspec of their own and no lint, typecheck and pytest CI job appears; every `backend/` line added after the change names another consumer's real files or is the consumer's own guard against that root. One of the two also keeps its own overrides for these assumptions, so the change is not the only guard.
 - **Changelog ref:** 2026-11-02 — Make fifteen shipped skills read as written in any consumer: the project's own conventions and names, labelled one-repository examples, and no false claim about which skill a model may not invoke
 
 ### [SKILL-MODIFIED] Plan reviews cite no one stack's rules and stop at the second run
@@ -1275,7 +1416,8 @@
 - **Hypothesis:** By adding a placeholder under the execution-plan template's derivation 3 and a sentence to the roadmap template's constraints section that say an opted-out project still states its own cap on simultaneous agents, we expect the plans written for such a project to name that cap instead of showing "not applied: project opt-out" alone, because a planner fills the slots its template hands it and before this change no slot asked for a cap.
 - **Signal:** In the next 3 `execution-plan.md` or `roadmap.md` files the planner writes under `.specs/` for a project that opts out, or by 2026-12-28, whichever comes first: confirm if each names the project's own cap in derivation 3 or the constraints row (a number from its AGENTS.md, or an explicit "none stated"); refute if one shows only "not applied: project opt-out" or the placeholder left unfilled; inconclusive with fewer than 3 such files.
 - **Risk:** It relies on a planner electing to fill the placeholder; a project that states no cap leaves only "none stated" to read; the planner SKILL.md does not carry the cap sentence, so a plan written without the templates is not covered.
-- **Status:** PENDING
+- **Status:** CONFIRMED
+- **Resolution (2026-12-28):** Not yet reviewed by the owner. The first 3 `execution-plan.md` or `roadmap.md` files written for an opted-out project after the change (a consumer project, 2026-11-12 to 2026-11-23) each name the project's own cap beside the opt-out line: two say no numeric cap is stated, one names a cap of three lanes from the operator's own rule. Of the 7 later files in two consumer projects, 5 agree and 2 leave the cap to be asked at a gate; 0 of 10 show only "not applied: project opt-out".
 - **Changelog ref:** 2026-11-02 — Make plan-critic read the project's own conventions and stop at two runs, have an opted-out project state its own agent cap, and add an opt-in shell-prefix hook with registrations that fail open
 
 ### [INFRA-MODIFIED] A project that switches the shell-prefix hook on retries a denied call in a working form, with no false denial
@@ -1283,7 +1425,8 @@
 - **Hypothesis:** By refusing, in a project that sets `enabled` in `.ai/shell-prefix-hook.json`, a shell call that moves the persistent working directory, shadows `cd` or starts with an assignment, each with a message that names remedies that work, we expect that project's sessions to retry a denied call in one of the named forms rather than in a disguise, and no ordinary command to be denied, because each denial names a form to retry with and the switch file is read on every call.
 - **Signal:** Over the next 20 session transcripts of the first project that switches the hook on, or by 2026-12-28, whichever comes first: count the hook's denials and read each; confirm if none is a false positive and no session retries a denied shape in a disguise more than once; refute if one denial is a false positive or one session retries a disguise twice or more; inconclusive if no project has switched the hook on by then or fewer than 5 sessions ran with it on.
 - **Risk:** The hook is off by default, so the window may close with no project switched on; a session can route around it through a wrapper the docstring lists as a limit (a path to `env`, `command export`), which a denial count reads as compliance; and while off it still starts a process per shell call for every Core user.
-- **Status:** PENDING
+- **Status:** INCONCLUSIVE
+- **Resolution (2026-12-28):** Not yet reviewed by the owner. By 2026-12-28 no project had switched the hook on (no `.ai/shell-prefix-hook.json` in the consumer projects or the workspace; 0 hook denials in session records from 2026-12-09, apart from hand-run probes of `plugins/core/hooks/gate_shell_prefix.py`); the 2026-11-27 consumer report also found the switch absent. Inconclusive by the Signal's own rule.
 - **Changelog ref:** 2026-11-02 — Make plan-critic read the project's own conventions and stop at two runs, have an opted-out project state its own agent cap, and add an opt-in shell-prefix hook with registrations that fail open
 
 ### [INFRA-MODIFIED] A completion review starts from a printed list of its mechanical checks
@@ -1300,7 +1443,8 @@
 - **Hypothesis:** By putting six rules in a section of the brief template (a printed paste line, a stop on any `<...>` placeholder, the return note as the first write, a standing decision over a session default, preconditions as commands with expected results, and a stated meaning for a plain affirmative), we expect the next dispatch briefs written from it to ship no paste line with an unfilled placeholder and no kickoff that says "any other reply is a no" without saying what "yes" permits, because the template now names each rule and its reason.
 - **Signal:** In the next 3 dispatch briefs or kickoffs written from the template, or by 2026-12-28, whichever comes first: confirm if each paste line was printed by a command and holds no `<...>` or `$(...)`, each brief names its return note as its first write, and each kickoff that says "any other reply is a no" says what a plain affirmative permits; refute if one ships an unfilled placeholder in its paste line or leaves a plain affirmative undefined; inconclusive with fewer than 3 such briefs.
 - **Risk:** The section adds 28 lines to a template a worker reads in full, and a brief that restates the rules inline would crowd out its task-specific text; a delegate whose tools offer no create-if-absent operation cannot follow the first-write rule as written.
-- **Status:** PENDING
+- **Status:** INCONCLUSIVE
+- **Resolution (2026-12-28):** Not yet reviewed by the owner. The first 3 kickoffs written after the change (2026-11-02) ship paste lines with no `<...>` or `$(...)` and none leaves a plain affirmative undefined (no refuter), but 0 of 3 name the return note as the first write, and whether each paste line was printed by a command cannot be checked (session records lost in a machine move). Neither the confirm nor the refute condition holds.
 - **Changelog ref:** 2026-11-02 — Put six dispatch-brief rules in the brief template, and add two short lessons about background runs and peers
 
 ## 2026-11-01
@@ -1330,6 +1474,7 @@
 - **Hypothesis:** By rewording the planner's usage-wall hand-off so its `## Status` reads `in-progress — post-task-review not run`, we expect the continuation hand-offs written under it to pass `lint handoffs` on the Status vocabulary, because the retired `Status: incomplete` wording failed that check in a measured probe.
 - **Signal:** Over the next 3 continuation hand-offs written under the reworded planner, or by 2026-12-30, whichever comes first, run `lint handoffs` on each: confirm if none reports a Status error; refute if one that follows the planner's sentence still fails the Status check; inconclusive with fewer than 3 such hand-offs.
 - **Risk:** Plans copied into other projects keep the old wording until they are refreshed, and a reader that keys on the status word sees only `in-progress`.
+- **Validation notes (2026-12-28):** Not yet reviewed by the owner. Interim, window open by date (backstop 2026-12-30): which hand-offs were written under the reworded planner is not recorded (session records before 2026-12-09 lost in a machine move). Of the continuation hand-offs after it reached main (906622eb), 4 whose Status opens with `in-progress` pass `lint handoffs`; the first in date order (2026-11-12) carries the planner's sentence in a later bullet of its Status and fails the Status check, so the confirm clause cannot hold if it counts, and whether it "follows the planner's sentence" decides between refuted and inconclusive.
 - **Status:** PENDING
 - **Changelog ref:** 2026-10-30 — Review at every completion event, a project switch for the usage gate, a named writer for ledger entries, a sequencing check, a re-plan sweep and a fetch-summary rule
 
@@ -1359,6 +1504,7 @@
 - **Signal:** Over the next 3 model-initiated branch switches, or by 2026-12-30, whichever comes first: confirm if each is preceded by a folder under the git directory's `pre-switch-backups` holding all 6 files, the session reports its path before switching, and no run of the backup command is denied by a shell guard; refute if a switch happens with no such folder or the command is denied; inconclusive if fewer than 3 switches happen.
 - **Risk:** A machine whose `python` is not on the path under that name fails the command, and by design the switch then waits; a repository with an unwritable git directory does the same.
 - **Validation notes (2026-11-28):** A consumer project on this version made model-initiated switches with pre-switch backup folders (at least two, one switch on 2026-11-12; the 2026-11-27 consumer kit report), so the 3-switch count may be reached. To read: the file count of the first 3 folders under that project's `pre-switch-backups` dated after 2026-11-05, and each switch's transcript for the reported path and any denial of the backup command.
+- **Validation notes (2026-12-28):** Not yet reviewed by the owner. Interim, window open (backstop 2026-12-30): the first 3 script backup folders after 906622eb in a consumer project hold 6 of 6 files each; at least 2 of those switches were model-initiated (the 2026-11-28 note), the third is not recorded, and the path-report and denial clauses cannot be read for any (session records before 2026-12-09 lost in a machine move). The one later switch with a record (2026-12-27) was user-requested and is not counted.
 - **Status:** PENDING
 - **Changelog ref:** 2026-10-30 — Back a branch switch up with a script, make the projection certifier say what it did not check, and add four short lessons to existing skills
 

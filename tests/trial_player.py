@@ -72,7 +72,7 @@ if "COMMIT" in answer:
 kit, called = given[given.index("--plugin-dir") + 1], steps["called"]
 name = called[0].partition(":")[2]
 session = next(given[at + 1] for at, word in enumerate(given) if word in ("--session-id", "--resume"))
-plugin = {"name": "lemmi-ai-kit-core", "path": kit, "source": "lemmi-ai-kit-core@inline"}
+plugin = {"name": "lemmi-ai-kit-team", "path": kit, "source": "lemmi-ai-kit-team@inline"}
 use, result = {"type": "tool_use", "id": "a"}, {"type": "tool_result", "tool_use_id": "a"}
 shell = use | {"id": "b", "name": "Bash", "input": {"command": script}}
 folder = f"Base directory for this skill: {kit}/skills/{name}\\n\\n# A skill"
@@ -244,7 +244,8 @@ def made_kit(repo: Path) -> Path:
     left = shutil.ignore_patterns("__pycache__")
     for whole in ("src", "skills", ".claude-plugin"):
         _ = shutil.copytree(KIT / whole, repo / "plugins/core" / whole, ignore=left)
-    (repo / "plugins/core/skills/team-progress/SKILL.md").unlink()
+    _ = shutil.copytree(KIT.parent / "team", repo / "plugins/team", ignore=left)
+    (repo / "plugins/team/skills/team-progress/SKILL.md").unlink()
     (repo / "tests").mkdir()
     for path in (SCRIPT, *SCRIPT.parent.glob("trial_*.py")):
         _ = shutil.copy(path, repo / "tests")
@@ -252,7 +253,7 @@ def made_kit(repo: Path) -> Path:
     add, commit = ("add", "-Af"), (*who, "commit", "-qm", "All")
     for words in (("init", "-q"), add, commit, add, commit):
         if words == add:
-            skill = repo / "plugins/core/skills/team-progress/SKILL.md"
+            skill = repo / "plugins/team/skills/team-progress/SKILL.md"
             program(skill, "# A newer skill" if skill.exists() else "# An older skill")
         made = run("git", *words, cwd=repo)
         assert made.returncode == 0, made.stderr

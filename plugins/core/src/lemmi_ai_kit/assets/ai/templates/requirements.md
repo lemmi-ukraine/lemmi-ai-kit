@@ -5,7 +5,7 @@
 > Replace all `{placeholders}` with actual content. Delete instructional comments after filling in.
 >
 > **Section guide**:
-> - `Ticket` line — optional: the tracker key or link of the work, several separated by commas. Delete the line when the work has no ticket. Only this document carries it, and it never goes in the folder name (`references/spec-folder.md` in the spec-driven-dev skill says why).
+> - `Ticket` line — optional: the tracker key or link of the work, several separated by commas. Delete the line when the work has no ticket. Only this document carries it, and it never goes in the folder name (`references/spec-folder.md` in the `plan-critic` skill says why).
 > - `Actors` — include when the feature has user-facing interaction or involves multiple systems/agents. Omit for purely internal/subtractive changes.
 > - `Acceptance Scenarios` — choose **one format per feature area**:
 >   - **User Stories + Gherkin**: primary actor is a human user; flow is goal-driven; branching is simple.
@@ -56,12 +56,12 @@
 
      FORMAT A — User Stories + Gherkin
      Use when: primary actor is a human user; flow is goal-driven; branching is simple.
-     See requirements-guide.md → "Gherkin Syntax Reference" for full rules.
+     See references/requirements-guide.md in the plan-critic skill → "Gherkin Syntax Reference" for full rules.
 
      FORMAT B — Use Cases
      Use when: primary actor is a system, job runner, timer, or external API;
                flow has multiple sequential steps, branching, or exception paths.
-     See requirements-guide.md → "Use Cases — Format and When to Use" for full rules.
+     See references/requirements-guide.md in the plan-critic skill → "Use Cases — Format and When to Use" for full rules.
 -->
 
 <!-- ═══════════════════════════════════════════════════════════

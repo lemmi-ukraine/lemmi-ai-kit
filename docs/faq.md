@@ -38,22 +38,37 @@ prompt starts from nothing and ends where it ends.
 documented seam in a file you own, and a rule there says which of the kit's it
 replaces. That is the reason nobody needs to fork this.
 
+Four more differences:
+
+- **What is read.** A pasted prompt goes into the context whole. A skill is one `SKILL.md`, and the
+  detail of most sits in `references/`, read only when a step needs it.
+- **How much checking.** Review effort follows risk: the size decides how long the close is, so a small task
+  gets the first page's written checks and a reader only where it touches a risk, a script decides whether a stop gets the full review
+  or a light close, a code patch of 300 or more changed lines gets two readers who do not see each other's
+  findings, and a research run asks before it goes past its cap of agents.
+- **Which skills get used.** The kit counts its own use per task in a file on your machine that git ignores.
+  It holds no message text. Low use alone is never a reason to retire a skill.
+- **What is tested.** CI checks that no pack depends on one it should not, that the skills name no path of
+  one person's machine, that the links between these pages resolve, and the skill count in the README. It does
+  not check that a skill's advice is right, nor that a drawn flow still matches its skill.
+
 ## Does it work with Codex?
 
-Yes. All six packs carry a Codex manifest alongside the Claude Code one and
-install from the same catalog. Research and Python stand alone. Skill
-Authoring requires Core 0.2.0 or newer, and Orchestration and Prior Art Core
-1.4.0 or newer. Their Claude manifests declare that minimum version. Fresh installs of
+Yes. Every pack carries a Codex manifest alongside the Claude Code one and
+installs from the same catalog. Research and Python stand alone. The
+others require Core in the version that the [README's table](../README.md#what-you-get)
+names. Their Claude manifests declare that minimum version. Fresh installs of
 Orchestration or Skill Authoring automatically added Core in the 2026-09-14
-local check; Prior Art came later and has not been through that check. Upgrade
+local check, and one of Prior Art did on 2026-12-27; the others have not been through that check. Upgrade
 an existing Claude Core first. Codex users add or refresh Core explicitly.
 
-All five packs were installed locally from source on Claude Code 2.1.266 and
+The five packs that existed then were installed locally from source on Claude Code 2.1.266 and
 Codex 0.154.0 on 2026-09-14, with installed bytes matching source. That run
 installed from a local checkout. The repository is public and publishes its
 releases, and its public-repository marketplace commands, which use the
 `owner/repo` shorthand, were verified from clean temporary client configurations
-with Claude Code 2.1.278 and Codex 0.155.1 on 2026-09-21 (README, [How far these
+with Claude Code 2.1.278 and Codex 0.155.1 on 2026-09-21, and the packs of that day with Claude
+Code 2.1.357 on 2026-12-27 (README, [How far these
 have been proven](../README.md#how-far-these-have-been-proven)). The
 [install section](adoption-guide.md#3-install) shows the local commands and
 distinguishes the two clients' path spellings.
@@ -75,8 +90,8 @@ No. The core pack does not depend on the Python pack, and that is enforced rathe
 than promised: no core skill references a Python-pack skill, and where a core skill
 needs language conventions it refers to them by role — "the installed coding
 conventions skill" — never by name. `tests/test_pack_boundaries.py` fails if that
-stops being true. Core does carry a skill about Python itself, `vertical-slice`,
-which applies only to Python repositories laid out by feature.
+stops being true. The skill about
+Python backends laid out by feature, `vertical-slice`, is in the Python pack too.
 
 Install Core on its own and skip the Python pack entirely, or add one of the
 optional workflow families you need.
@@ -85,7 +100,7 @@ optional workflow families you need.
 
 Yes, and you probably do not want a pack anyway. Install core, then put your Go,
 Rust, TypeScript or C# conventions in the `### Project rules` section of your
-`AGENTS.md`. Every core skill except `vertical-slice`, which is about Python, works
+`AGENTS.md`. Every core skill works
 unchanged, and none of them will point you at a Python-pack skill.
 
 A second repository does not mean a pack either. One team's shared rules go in its team
@@ -106,6 +121,14 @@ The [seam section](adoption-guide.md#5-the-seam--where-your-conventions-attach) 
 the adoption guide covers it, including what to do when you already have conventions
 written down somewhere else.
 Skills of your own have a place too: see [your project's own skills](adoption-guide.md#8-your-projects-own-skills-on-both-hosts).
+
+## Can I change how the kit behaves?
+
+Yes. Type `/lemmi-ai-kit-core:kit-setup settings` and say what you want, for the whole team or only
+for yourself. You see every setting, its value, whose it is and what it changes. The team's settings stand in
+`.ai/team-kit.toml`, yours in `~/.lemmi-ai-kit.toml`; yours count, unless the team locked that one.
+
+Switching a pack or one skill off, and adding a step of your own, is [another page](changing-steps.md).
 
 ## What does it actually put in my repository?
 
@@ -265,8 +288,9 @@ installation. `claude plugin install` alone reports an already installed pack
 without refreshing it. On Codex, `codex plugin add <plugin-id>@lemmi` refreshes
 the pack. Check your client's `plugin --help` for other scopes and versions.
 
-On Claude Code one such command moves one install of one pack, and none adds a new pack or takes a
-step that a change asks of your project. To bring everything up to date, ask a session to
+On Claude Code one such command moves one install of one pack. Only that of Core adds packs, those
+[split off from it](migrating-to-1.6.0.md#the-core-plugin-is-split), and none takes a step that a
+change asks of your project. To bring everything up to date, ask a session to
 "update the kit": `kit-setup` then follows
 [its update page](../plugins/core/skills/kit-setup/references/updating-plugins.md).
 
@@ -293,10 +317,53 @@ On Claude Code you can [install a numbered release](adoption-guide.md#stay-on-a-
 `claude plugin update` keeps such an install on its release and reports it as already at the latest
 version; to move to another release, change the pin.
 
+An update does not change your `AGENTS.md`, so the short way for small tasks of 1.6.0 needs one line
+there by hand: the pointer, which begins "Small tasks. Load the post-task-review skill", whole in
+[Migrating to 1.6.0](migrating-to-1.6.0.md#the-pointer). It goes directly below the last rule on
+closing (a rule that asks for the full review, the checklist, a closing line or a lesson); with none below `### Project rules`, as the first paragraph there; with no
+such line, at the end of the file. Then look for a rule above it that small tasks shall still meet, a
+rule on closing in a `CLAUDE.md` that loads `AGENTS.md`, and a document that `AGENTS.md` sends the agent
+to: [Migrating to 1.6.0](migrating-to-1.6.0.md) says what to do with each. A project whose product
+prompts live in files also adds `Prompt folders: <folder>/, <folder>/`; to try it once, change one
+word in one prompt and run the closing command with `--finished` and that file in `--paths`: it must
+print `Reader: owed (…: <that file, or the ignored folder that holds it>)`. Take the word back afterwards.
+
+## Where did the retrospective and the consolidation go after an update?
+
+They were in Core. Now `session-retrospective`, `learning-consolidator` and the two skills they run,
+`consolidation-critic` and `hypothesis-validator`, are in a pack of their own, Learning. Claude Code 2.1.331 or newer installs
+it when it updates Core; where Core is installed for one project only, it does so once you have trusted that folder, and for
+you alone: the pack goes into your local settings, and the project's `.claude/settings.json` does not change. On Codex, and
+on an older Claude Code, update Core and then install it once:
+
+```sh
+claude plugin install lemmi-ai-kit-learning@lemmi   # Claude Code
+codex plugin add lemmi-ai-kit-learning@lemmi        # Codex
+```
+
+Saving lessons stays in Core and works without the pack. If you do not want the pack, switch it off or uninstall it: an
+update does not bring it back. On Claude Code a later update of Core leaves the pack at its version, so update it too:
+`claude plugin update lemmi-ai-kit-learning@lemmi`. Look in your project for five things that you change by hand:
+
+- **A project that lists its plugins** under `enabledPlugins` in `.claude/settings.json`: add
+  `"lemmi-ai-kit-learning@lemmi": true` beside Core's line.
+- **Permission rules that name one of the four.** The prefix is now `lemmi-ai-kit-learning:`. A `deny` or `ask` rule
+  with the old prefix `lemmi-ai-kit-core:` matches nothing after the update, and no message says so: the skill runs.
+  To stop a skill, write `Skill(session-retrospective)` under `deny`, which stops its short and its full name. To be
+  asked before a run, write two `ask` rules for each skill, `Skill(skill:learning-consolidator)` and
+  `Skill(skill:lemmi-ai-kit-learning:learning-consolidator)`: `Skill(<name>)` without `skill:` asks nobody under `ask`.
+- **Your own texts and scripts** that have the prefix `lemmi-ai-kit-core:` before one of the four names, including the
+  lines that kit-setup wrote into your `AGENTS.md` (two to five of them) and any scheduled prompt: change it to
+  `lemmi-ai-kit-learning:`. The skill list that kit-setup wrote into your `CLAUDE.md` names two of them with the prefix
+  too: `scaffold <your project> --print-skills-index` prints the kit's current list with the new names, and
+  `/lemmi-ai-kit-core:kit-setup` offers it in place of yours, as the next answer says.
+- **A call of `extract_sessions.py` by its path:** it is now in Core's `skills/task-learnings/scripts/`.
+- **A team project:** add `"learning"` to `packs` in `.ai/team-kit.toml`.
+
 ## My `/lemmi-ai-kit:...` commands stopped working. What happened?
 
 The kit used to install as one plugin called `lemmi-ai-kit`. It now installs as
-six packs, so the prefix you type comes from the pack that owns the skill: for
+several packs, so the prefix you type comes from the pack that owns the skill: for
 example, `/lemmi-ai-kit-core:kit-setup` or
 `/lemmi-ai-kit-orchestration:orchestrate`. The old plugin id is gone from both marketplace catalogs:
 it cannot be reinstalled and will never be updated again.
@@ -450,6 +517,32 @@ this particular triad matches [Kiro's spec artifacts](https://kiro.dev/docs/spec
 The kit's version is smaller than either and is designed to sit inside a normal task
 rather than replace your process.
 
+## How does a small task close?
+
+With the first page of `post-task-review`: four questions before the first edit decide whether a task
+is small and whether it may start at once, a few plan lines stand in the reply, and the checks of that
+page and the closing command end it. A typo, a comment or formatting takes three steps and one line `Tiny: …`.
+
+- **It waits for your yes** when the cause or the way is open, the change touches sign-in,
+  permissions, secrets, money, personal data, deletion or stored data, a plain revert would leave
+  something behind, or something that depends on it was not opened.
+- **It starts one more agent,** a fresh reader of the finished change, for those kinds of change, for a
+  change to text that agents follow, a hook, a pipeline, a deploy or a dependency file, for more than
+  100 lines outside tests, and when only tests changed. That costs one agent run; a pull request review
+  by somebody else counts once it is written, and you may waive the reader for one task: the words and
+  the date stand in its report, `Waived: "<your words>" (<date>)`.
+- **It corrects the tests, test cases and test plans it makes untrue,** and adds the test or written
+  case that is missing. A project that keeps written cases outside `.specs/` says where in one sentence
+  of its `AGENTS.md`; a case in a tool outside the repository is not changed, its new words stand in the
+  report for a person to enter.
+- **To switch the short way off,** for a team put this line into the project's `AGENTS.md`, directly
+  below the pointer; for one person, into `~/.claude/CLAUDE.md`, or `~/.codex/AGENTS.md` on Codex. It
+  counts from the next session on ([Migrating to 1.6.0](migrating-to-1.6.0.md#switching-the-short-way-off)):
+
+  ```
+  **The short way for small tasks is off.** Every task, a typo too, keeps the plan, the yes before the edit and the closing that the other rules ask for, and gets the full review of the `post-task-review` skill. This line wins over the first page of that skill and over the pointer to it.
+  ```
+
 ## Can I use it in a monorepo?
 
 Yes. Run `/lemmi-ai-kit-core:kit-setup workspace` at the repository's root. Each service
@@ -486,7 +579,9 @@ prints the one-line `CLAUDE.md` that keeps its own `AGENTS.md` loading under the
 `CLAUDE.md`, for you to add. The
 [adoption guide](adoption-guide.md#several-service-repositories-workspace-mode) walks
 through the steps. A lesson written in a service that has no `.ai/` of its own lands in the
-team project, where the whole team sees it.
+team project, where the whole team sees it. An `.ai/` that holds only working files (`tmp`,
+`handoffs`, `retrospectives`, `tasks`) does not count; `.ai/learnings/` keeps the lessons in the
+service.
 
 ## How does the rest of my team get the team project?
 
@@ -508,7 +603,8 @@ Each of these steps runs only after a yes to a table that names the action and i
 The kit's own code never pushes, clones or grants anything, and never asks for a token:
 sign-in goes through your git host's own tool. The `git` and kit commands were run with a
 local repository standing in for the git host. On GitHub, creating a private repository for an
-organisation, reading it back and pushing to it were run on 2026-12-23. GitHub's `gh` commands
+organisation, reading it back and pushing to it were run on 2026-12-23, and joining from it on
+2026-12-26, by one person on one Mac. GitHub's `gh` commands
 for sharing, and the web steps for GitHub, GitLab, Azure DevOps and Bitbucket, were not run on
 those hosts and are marked unverified.
 

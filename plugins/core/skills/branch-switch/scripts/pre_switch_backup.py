@@ -15,11 +15,14 @@ Each file holds the output of one git command, byte for byte:
 
     unstaged-tracked.patch    git diff --binary
     staged-tracked.patch      git diff --cached --binary
-    untracked-inventory.txt   git ls-files --others --exclude-standard
+    untracked-inventory.txt   git ls-files --others --exclude-standard --full-name -- :/
     stash-list.txt            git stash list
     head-at-backup.txt        git rev-parse HEAD
     branch-at-backup.txt      git rev-parse --abbrev-ref HEAD    (`HEAD` when detached)
     tracked-against-head.patch  git diff --binary HEAD
+
+Every file is of the whole repository, also when the script is started in a subfolder, and the
+inventory names each untracked file from the top of the work tree.
 
 `--binary` is deliberate: without it a changed binary file is backed up as the words "Binary
 files differ", which restores nothing. The patches are written as git itself writes them, whatever
@@ -85,11 +88,24 @@ _PATCH = (
     "-U3",
 )
 
+# By itself `git ls-files` lists only what is below the folder it runs in. `:/` asks for the whole
+# work tree and `--full-name` names each file from its top. With GIT_LITERAL_PATHSPECS set, git
+# would read `:/` as a name and list nothing, with exit 0, so that setting is switched off.
+_UNTRACKED = (
+    "--no-literal-pathspecs",
+    "ls-files",
+    "--others",
+    "--exclude-standard",
+    "--full-name",
+    "--",
+    ":/",
+)
+
 # (file name, the git arguments whose output it holds), in the order the files are written.
 SNAPSHOTS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("unstaged-tracked.patch", _PATCH),
     ("staged-tracked.patch", (*_PATCH, "--cached")),
-    ("untracked-inventory.txt", ("ls-files", "--others", "--exclude-standard")),
+    ("untracked-inventory.txt", _UNTRACKED),
     ("stash-list.txt", ("stash", "list")),
     ("head-at-backup.txt", ("rev-parse", "HEAD")),
     ("branch-at-backup.txt", ("rev-parse", "--abbrev-ref", "HEAD")),

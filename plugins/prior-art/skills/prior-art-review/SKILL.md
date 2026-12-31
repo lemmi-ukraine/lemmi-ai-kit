@@ -27,6 +27,10 @@ metadata:
 
 ultrathink
 
+**A skill or a page you are sent to is not there?** Its plugin is off or not installed. Write `Not run: <step>. It needs the plugin
+<plugin>: claude plugin install <plugin>@lemmi` (Codex: `codex plugin add <plugin>@lemmi`) in your report and go on. Skip
+nothing silently. The plugin is the part of a skill's full name before the colon.
+
 This workflow runs one analysis of one source against one target and keeps its gates, decisions and
 replies. The work itself sits in four task skills of this pack, each runnable alone; this skill
 sequences them, sizes the fan-out, writes the briefs and holds the gates:
@@ -84,7 +88,7 @@ brief templates and the worker rules: [references/briefs.md](references/briefs.m
   `initiative-planner`.
 - Not for choosing between alternative tools for one job: a `depend` or `recommend` row names the
   alternatives it was weighed against in its Reason.
-- Not for deciding whether a release may go out (`/lemmi-ai-kit-core:release-readiness`), nor for
+- Not for deciding whether a release may go out (`/lemmi-ai-kit-qa:release-readiness`), nor for
   installing the kit or seeding instruction files (`/lemmi-ai-kit-core:kit-setup`).
 
 ## Arguments
@@ -440,7 +444,7 @@ requests, issues, releases, web pages) nor opens, clones or fetches a checkout o
 history and its pages can name what the old analysis proposed. One such read by the blind run voids
 its recall, one by the judge its precision (rescan-compare's scoring.md, sections 2, 3 and 6), so the
 phase-1 reply of a blind run offers no such read. Its numbers decide nothing before
-`/lemmi-ai-kit-core:metric-validity-check`. A host with no sub-agent tool runs the same phases, each
+`/lemmi-ai-kit-operations:metric-validity-check`. A host with no sub-agent tool runs the same phases, each
 role taken by you by its rendered brief: run-protocol.md, "Without a sub-agent tool".
 
 ## Never
@@ -458,9 +462,9 @@ was nearly lost); never drop a planning row from the plan to make it shorter.
    `task-learnings`, each as its own top-level step.
 2. To build the plan: `/lemmi-ai-kit-orchestration:initiative-planner` with `next-session-prompt.md`.
    Without the Orchestration pack, the prompt says to install `lemmi-ai-kit-orchestration@lemmi` first.
-   One suggestion alone goes to `/lemmi-ai-kit-core:spec-driven-dev`; a suggestion that becomes a new
+   One suggestion alone goes to `/lemmi-ai-kit-planning:spec-driven-dev`; a suggestion that becomes a new
    skill to `/lemmi-ai-kit-skill-authoring:skill-creation-workflow`, with the run's evidence as its
-   known approaches; a new user-facing capability to `/lemmi-ai-kit-core:product-brief`.
+   known approaches; a new user-facing capability to `/lemmi-ai-kit-planning:product-brief`.
 3. After a blind run, the scoring coordinator runs `/lemmi-ai-kit-prior-art:rescan-compare` in score
    mode on the run folder and the reference list, with at most two agents (a matcher, and a judge
    unless the owner judges) outside the run's cap; the run's temporary items, its briefs among them,

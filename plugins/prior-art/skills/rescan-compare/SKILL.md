@@ -18,8 +18,8 @@ when_to_use: >
   precision of the rescan". NOT for a first analysis of a source, nor for a whole rescan or
   release run with its pins and readers (both `/lemmi-ai-kit-prior-art:prior-art-review`, which
   hands these modes to this skill), NOT for deciding whether a release may go out
-  (`/lemmi-ai-kit-core:release-readiness`), and NOT for deciding whether a score tracks an outcome
-  (`/lemmi-ai-kit-core:metric-validity-check`).
+  (`/lemmi-ai-kit-qa:release-readiness`), and NOT for deciding whether a score tracks an outcome
+  (`/lemmi-ai-kit-operations:metric-validity-check`).
 argument-hint: "delta <old run folder or report> | releases <N> <repository URL> | score <reference list> <new run folder>"
 metadata:
   type: task
@@ -55,7 +55,7 @@ below the engineer wants answered, in one plain sentence.
    write of such a name, and the work came back only as text.
 6. **A number decides nothing yet.** Recall, precision and the bound describe one comparison.
    Before any of them decides what to build or whether the pack works, run
-   `/lemmi-ai-kit-core:metric-validity-check` on it, and say in `score.md` whether that ran.
+   `/lemmi-ai-kit-operations:metric-validity-check` on it, and say in `score.md` whether that ran.
 
 ## Choose the mode
 

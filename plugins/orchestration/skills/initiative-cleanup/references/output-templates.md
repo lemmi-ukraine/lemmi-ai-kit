@@ -4,6 +4,11 @@
 
 Present this, then wait. Nothing is removed before it returns.
 
+Under `inbound refs (4b)` write how many there are and why they are expected, in the words of Step 5.5a. Only
+`expected, goes too: <file>` names a file, one with a delete row of its own in this plan. Every other cell of that
+column leaves out the name of a page and of another file: `coverage` takes each name in the plan for a row of that
+file.
+
 ```markdown
 ## Cleanup plan — <initiative>
 

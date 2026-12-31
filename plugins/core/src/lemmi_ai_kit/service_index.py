@@ -314,7 +314,7 @@ from lemmi_ai_kit import (
     team_setup,
     workspace,
 )
-from lemmi_ai_kit.manifest import PACKS, load_manifest
+from lemmi_ai_kit.manifest import PACKS, PACKS_WITH_CORE, load_manifest
 from lemmi_ai_kit.programs import find_program
 from lemmi_ai_kit.spec_tables import (
     BYTE_ORDER_MARK,
@@ -4246,12 +4246,17 @@ UPDATE_LINE = (
     "to update it with kit-setup's workspace mode."
 )
 # Where a session started in a service keeps the kit's files. The kit's checks take the nearest
-# `.ai/` folder for the project, so one a skill's step makes in a service would keep that
-# service's later lessons and usage from the team.
+# `.ai/` folder of its own for the project, and pass over one that holds only working folders
+# (`workspace.WORKING_FOLDERS`): a lessons folder or usage records a skill's step makes in a
+# service would keep that service's later lessons and usage from the team, and the notes and
+# reports it writes in a working folder there are not read where the team project's are. A change
+# to this text changes the block's bytes, so `team-project status` names a block written before
+# as not current until the map is written again.
 AI_FOLDER_LINE = (
-    "In a service that has no `.ai/` folder of its own, never create one: read and write every "
-    "`.ai/` path the kit's skills name in the team project's `.ai/`, the folder that holds the "
-    "map file."
+    "In a service that has no `.ai/` folder of its own (none, or one that holds only `tmp`, "
+    "`handoffs`, `retrospectives` or `tasks`), never create one unless the person asks to keep "
+    "the service's lessons in it: read and write every `.ai/` path the kit's skills name in the "
+    "team project's `.ai/`, the folder that holds the map file."
 )
 # A parent `CLAUDE.md` the run creates; the team's own text, and the import kit-setup's
 # workspace mode puts there, stay as they are when there is one.
@@ -4412,6 +4417,9 @@ def _rules_in(path: Path, folder: Path) -> tuple[SourceLine, ...]:
         raise CouldNotMeasure(path, None, workspace.NOT_OPENED)
     if not workspace.is_file(opened, path):
         raise CouldNotMeasure(path, None, "it is not a file")
+    # Asked of a file that passed the checks above alone, since it is read for the answer.
+    if link_text.holds_a_saved_line(path):
+        raise CouldNotMeasure(path, None, f"it {link_text.AS_TEXT}")
     document = read_document(path, opened)
     for first, last in workspace.conflict_hunks(document):
         raise CouldNotMeasure(
@@ -6551,16 +6559,18 @@ def _kit_texts(prepared: _Prepared) -> list[str]:
 
 def _skills_indexes(tracked: Path) -> set[str]:
     """The skills index of the installed kit in each form a team may rightly hold: with the packs
-    that lie beside this copy, which are all in a whole checkout; with Core alone, as an installed
-    Core prints it; and with Core and the packs of the team's kit file."""
+    that lie beside this copy, which are all in a whole checkout, with and without the packs that
+    come with Core, which the printed index always lists; with Core and the packs that come with it,
+    as an installed Core prints it; with Core alone, as a build before that printed it; and with
+    Core and the packs of the team's kit file."""
     manifest = load_manifest()
     beside = {entry.pack for entry in manifest.skills}
     teams = team_project.read_team_kit(tracked).packs or ()
     indexes: set[str] = set()
-    for packs in (beside, {"core"}, {"core", *teams}):
+    installed = {"core", *PACKS_WITH_CORE}
+    for packs in (beside, beside | installed, installed, {"core"}, {"core", *teams}):
         skills = tuple(e for e in manifest.registry.skills if e.pack in packs)
-        text = scaffold.render_claude_md(replace(manifest, skills=skills))
-        indexes.add(scaffold.skills_section(text))
+        indexes.add(scaffold.skills_section(scaffold.claude_md_of(skills)))
     return indexes
 
 
@@ -6574,6 +6584,12 @@ def _skills_index_said(root: Path, path: Path, tracked: Path) -> str:
     not said."""
     if _same_folder(str(path), tracked / RULES_FILE):
         return ""
+    if link_text.is_text(path):
+        # A link that git wrote as a text file is read through, as one on this disk is.
+        led = link_text.to_open(tracked, path)
+        if led is None or _same_folder(str(led), tracked / RULES_FILE):
+            return ""
+        path = led
     data = _current(root, path)
     if data is None:
         return ""

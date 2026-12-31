@@ -85,7 +85,7 @@ from lemmi_ai_kit import (
     team_setup,
     workspace,
 )
-from lemmi_ai_kit.manifest import Manifest, SkillEntry, assets_root
+from lemmi_ai_kit.manifest import PACKS_WITH_CORE, Manifest, SkillEntry, assets_root
 from lemmi_ai_kit.spec_tables import CouldNotMeasure, parse_document, shown
 from lemmi_ai_kit.team_project import (
     _checked_docs_home,  # pyright: ignore[reportPrivateUsage]
@@ -115,6 +115,7 @@ Kind = Literal["managed", "adaptable", "seed"]
 LinkReason = Literal[
     "symbolic link",
     "link held as text",
+    "may be a link held as text",
     "hard link",
     "outside the project",
     "link loop",
@@ -134,6 +135,7 @@ SeedDiagnosis = Literal[
     "agents-md-not-read",
     "claude-md-not-read",
     "link-held-as-text",
+    "may-be-a-link-held-as-text",
 ]
 
 AGENTS_MD = "AGENTS.md"
@@ -324,7 +326,8 @@ class Report:
         ]
 
     def diagnosed_seeds(self) -> list[tuple[str, SeedDiagnosis]]:
-        """The kept seeds that lack what kit-setup works on, each with what it lacks."""
+        """The kept seeds that kit-setup works on, each with what it lacks or why no line may be
+        added to it."""
         return [
             (r.relative, r.diagnosis) for r in self.results if r.diagnosis is not None
         ]
@@ -378,14 +381,22 @@ def _skill_line(entry: SkillEntry) -> str:
 
 
 def render_claude_md(manifest: Manifest) -> str:
-    """Render the supplied catalog with each skill's native plugin namespace.
+    """The kit's `CLAUDE.md`: its index lists the skills of the packs that lie beside this copy, and
+    of the packs that come with Core, from the registry.
 
-    A checkout catalog covers all packs; an installed core payload covers core.
-    Rendering this index never installs or enables any plugin.
+    A checkout holds all packs. An installed Core lies alone, so without the second part the index
+    would leave out the skills of packs that its manifest asks the host to install with it. Rendering
+    this index never installs or enables any plugin.
     """
+    packs = {entry.pack for entry in manifest.skills}.union(PACKS_WITH_CORE)
+    return claude_md_of([e for e in manifest.registry.skills if e.pack in packs])
+
+
+def claude_md_of(skills: Sequence[SkillEntry]) -> str:
+    """The `CLAUDE.md` template with an index of exactly these skills, each under its plugin's name."""
     template = (assets_root() / "templates" / "CLAUDE.md").read_text(encoding="utf-8")
     for placeholder, invocation in _CLAUDE_PLACEHOLDERS.items():
-        lines = [_skill_line(e) for e in manifest.skills if e.invocation == invocation]
+        lines = [_skill_line(e) for e in skills if e.invocation == invocation]
         block = "\n".join(lines) if lines else "- (none)"
         template = template.replace(placeholder, block)
     return template
@@ -695,6 +706,8 @@ def _link_reason(target: Path, relative: str) -> LinkReason | None:
         return "symbolic link"
     if link_text.takes_no_write(path):
         return "link held as text"
+    if link_text.may_be_text(path):
+        return "may be a link held as text"
     try:
         os.stat(path.parent)
     except OSError as error:
@@ -717,11 +730,29 @@ def _link_reason(target: Path, relative: str) -> LinkReason | None:
     agents = target / AGENTS_MD
     if relative == CLAUDE_MD and (
         _is_same_file(agents, path)
-        # The link may lead to a CLAUDE.md that is not there yet; one spelled `claude.md` is not seen.
+        # The link may lead to a CLAUDE.md that is not there yet.
         or os.path.realpath(agents) == os.path.realpath(path)
+        or _leads_there_in_other_letters(agents, path)
     ):
         return "read as AGENTS.md"
     return None
+
+
+def _leads_there_in_other_letters(link: Path, path: Path) -> bool:
+    """Whether the link `link` leads to `path`, a file that is not there yet, under a name in other
+    letter case, on a disk that takes the two for one: the folders are one, and `link` itself is
+    found under its own name in other letters too."""
+    end = Path(os.path.realpath(link))
+    if end.name.casefold() != path.name.casefold() or not _is_same_file(
+        end.parent, path.parent
+    ):
+        return False
+    try:
+        return os.path.samestat(
+            os.lstat(link), os.lstat(link.with_name(link.name.swapcase()))
+        )
+    except OSError:
+        return False
 
 
 def _inside(path: Path, root: Path) -> bool:
@@ -901,25 +932,31 @@ def _is_same_file(first: Path, second: Path) -> bool:
 def _diagnose(target: Path, item: PlannedFile, action: Action) -> SeedDiagnosis | None:
     """Read a kept AGENTS.md or CLAUDE.md to say what it lacks. Reads only, also on a dry run.
 
-    A seed the run writes, and one equal to the kit's bytes, is the kit's own file and has
-    nothing to say. Nor has a CLAUDE.md that is the same file as AGENTS.md: Claude Code
-    reads that content once, and it holds no import to lack. A file that git keeps as a link and
-    holds as text (`link_text`) gets the way out in place of what it lacks, since no line may be
-    added to it. That holds for the text of a link to AGENTS.md too: Claude Code reads the text there
-    and not AGENTS.md.
+    A seed the run writes has nothing to say, nor has one equal to the kit's bytes, the kit's
+    own file, unless it is a link held as text. Nor has a CLAUDE.md that is the same file as
+    AGENTS.md: Claude Code reads that content once, and it holds no import to lack. A file that
+    git keeps as a link and holds as text (`link_text`) gets the way out in place of what it
+    lacks, since no line may be
+    added to it, and also when it lacks nothing: the next commit makes what it holds the place the
+    link leads to. That holds for the text of a link to AGENTS.md too: Claude Code reads the text
+    there and not AGENTS.md.
     """
-    if action != "skipped-seed" or item.relative not in (AGENTS_MD, CLAUDE_MD):
+    kept = action in ("skipped-seed", "unchanged")
+    if not kept or item.relative not in (AGENTS_MD, CLAUDE_MD):
         return None
     if item.relative == CLAUDE_MD and _is_same_file(
         target / CLAUDE_MD, target / AGENTS_MD
     ):
         return None
     path = target / item.relative
-    diagnose = diagnose_agents_md if item.relative == AGENTS_MD else diagnose_claude_md
-    lack = diagnose(path.read_bytes())
-    if lack is not None and link_text.takes_no_write(path):
+    if link_text.takes_no_write(path):
         return "link-held-as-text"
-    return lack
+    if link_text.may_be_text(path):
+        return "may-be-a-link-held-as-text"
+    if action == "unchanged":
+        return None
+    diagnose = diagnose_agents_md if item.relative == AGENTS_MD else diagnose_claude_md
+    return diagnose(path.read_bytes())
 
 
 def _diff_lines(content: bytes) -> list[str] | None:

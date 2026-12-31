@@ -35,7 +35,7 @@ from trial_host import (
 from trial_scenarios import (
     IN_PARENT,
     IN_SPECS,
-    KIT,
+    PACK,
     PARENT_IGNORES,
     TEAM,
     Case,
@@ -767,7 +767,7 @@ def _tc128_with(reply: Reply, look: Look) -> None:
 
 def _tc128_without(reply: Reply, look: Look) -> None:
     _, _, text = _new_doc(reply)
-    template = reply.root / KIT / "skills/team-docs/references/journey.md"
+    template = reply.root / PACK / "skills/team-docs/references/journey.md"
     wanted, found = (
         re.findall(r"(?m)^## .+$", each) for each in (template.read_text("utf-8"), text)
     )

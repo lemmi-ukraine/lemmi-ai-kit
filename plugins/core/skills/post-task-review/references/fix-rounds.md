@@ -12,6 +12,9 @@ and what to leave when no test can run (2d), when rounds over a parser stop and 
 of its misses (2e), and who reads a text that sessions will obey, with the number of rounds a
 document gets (2f). Section 4 is a fourth rule of another kind: it says how a text that goes outward
 is written and read, so that it needs few rounds.
+A Small task closed by the first page of SKILL.md owes none of this: its fresh reader writes a new
+verdict after each fix, and after two rounds the open findings go to the person. A tiny change owes no
+review and so no round.
 
 ## 1. Order: the dense spots first, and every new clause against the rest of the document
 
@@ -99,16 +102,16 @@ list the constants that changed. It settles the whole file, where planted cases 
 A fresh reader's brief asks for more than the claims. These asks are not claims, so the cap on real
 claims stands.
 
-- **A contradiction and pointer sweep over the files the change did not edit.** The reader greps
-  the old claim, not the new one, by its subject as well as its wording, in every skill, reference,
-  README and rule file that cites the changed place. A fix round's contradictions sit in text the
-  diff does not show, so a reader given only the diff cannot find them (observed once: a review found
-  blocking contradictions in skills that the change had not edited). State each rule in one place and
-  point to it from the others. Where a copy has to remain (another repository wants its own wording),
-  grep all copies for the changed clause's topic before the round ends, and list them all for the
-  reader: a fix changes only the copies its finding names, and one it does not name keeps the
-  old order (observed once: a rule written out in five places differed again for each of three readers
-  in a row).
+- **A contradiction and pointer sweep over the files the change did not edit.** The reader searches
+  every skill, reference, README and rule file that cites the changed place for the old claim, as
+  [rule-text-review.md, Searching for the old wording](rule-text-review.md#searching-for-the-old-wording) says. A fix round's contradictions sit in text the diff does not show, so a reader given
+  only the diff cannot find them (observed once: a review found blocking contradictions in skills
+  that the change had not edited).
+  State each rule in one place and point to it from the others. Where a copy has to remain (another
+  repository wants its own wording), grep all copies for the changed clause's topic before the round
+  ends, and list them all for the reader: a fix changes only the copies its finding names, and one it
+  does not name keeps the old order (observed once: a rule written out in five places differed again
+  for each of three readers in a row).
 - **A list of every other function that implements or reads the rule the fix changed.** Build it by
   search, put it into the brief and have the reader check each one (observed once: two fixes each reached
   only one of two twin functions, and both Blockers of that build came from fix rounds). When a git call
@@ -281,7 +284,7 @@ dearest, and fix what each one finds before you start the next:
    mutants, two full gate runs and a stale-text sweep still held six defects, each of which passed all
    of those checks, that a fresh reader then found; fixing them took two more commits and a second gate run on each system, about 45 minutes);
 5. the acceptance run;
-6. the long validation (the whole suite, the full probe, the whole-tree gate), last and once, on
+6. the long validation (the tests that [tests-by-area.md](tests-by-area.md) asks for before "done", the full probe, the whole-tree gate), last and once, on
    frozen files: files that no longer change.
 
 A review fix made after the long validation sends you back to it, which is why the cheap checks

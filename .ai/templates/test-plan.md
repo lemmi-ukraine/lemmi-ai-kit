@@ -35,6 +35,15 @@
 
 - {What this plan covers — features, flows, layers}
 
+### Affected Area
+
+<!-- A forecast; before the work is called done the area is taken again from the real diff. How to
+     find it and what widens it: `references/tests-by-area.md` in the post-task-review skill. -->
+
+| What changes | Who depends on it | Existing tests that reach it | Before "done" |
+|--------------|-------------------|------------------------------|---------------|
+| {file, table, interface, setting} | {its users and their users; a service in another repository by name} | {test files, or the command that finds them} | {these tests here, the rest in CI by {check} \| the whole suite here once: {no CI runs it \| the change reaches everything}} |
+
 ### Out of Test Scope
 
 - {Excluded area} — {why: covered by {id}, accepted risk, or belongs to another spec}

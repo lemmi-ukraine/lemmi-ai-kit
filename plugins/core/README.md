@@ -1,6 +1,7 @@
 # Lemmi AI Kit Core
 
-Development, planning, verification and the project learnings loop.
+Project setup, the review of plans and of finished work, which tests to run, commit messages, branch switches and the lessons
+saved at each close. Every pack that requires Core finds its shared pages, scripts and commands here.
 
 Install `lemmi-ai-kit-core@lemmi` with the host plugin manager. Skills are
 canonical under this pack's `skills/`; do not copy them into a consuming project.
@@ -11,13 +12,13 @@ The skills' script lines start with `uv tool run`, which needs uv 0.5.26 or newe
 
 ## FFF file search
 
-Core bundles [FFF v0.10.6](vendor/fff/README.md) and a shared [MCP declaration](.mcp.json)
+Core bundles [FFF v0.12.1](vendor/fff/README.md) and a shared [MCP declaration](.mcp.json)
 for Claude Code and Codex (Codex: unverified). The declaration names the launcher through
 `${CLAUDE_PLUGIN_ROOT}`; Codex's MCP page, read on 2026-12-15 and not run, gives no variable for a
 plugin server's arguments and no default working folder for it, and no run of FFF in Codex is on
 record. There is no separate FFF installation, PATH configuration or
 FFF download on first use. The six bundled binaries cover macOS, Linux and Windows
-on x64 and ARM64, adding about 78 MB to the plugin payload.
+on x64 and ARM64, adding about 69 MB to the plugin payload.
 
 The launcher uses the kit's existing `uv` runtime, uv 0.5.26 or newer, which must be available
 to the agent client. The declaration starts it with `uv tool run --python "~=3.11" python -B -E`,
@@ -34,44 +35,15 @@ FFF retains its normal user cache locations and Git-root discovery. Existing use
 FFF registrations may take precedence over this plugin; removing such a registration
 through the host's MCP manager opts into the bundled version.
 
-## Flow mapping
-
-Invoke `lemmi-ai-kit-core:flow-mapping` to document scenarios, callers, invariants
-and cross-flow dependencies. The [skill](skills/flow-mapping/SKILL.md) includes
-its schema, validation tools for Python, C#, Go and TypeScript code and synthetic
-self-check fixtures. Pass the consumer project root and code directory; project
-documents and overrides stay in the project. Existing installations need a Core
-update and a new agent session.
-
-Python is read with the standard library and downloads nothing. C#, Go and TypeScript
-are read by tree-sitter parsers in a helper script that `uv` runs, so the first flow
-check over code in one of them needs the network, unlike the FFF launcher above: `uv`
-fetches four packages from PyPI, pinned in a lock file beside the script and checked
-against its SHA-256 digests (about 9 MB in uv's cache), and downloads a CPython 3.11
-to 3.14 when none is installed. Later runs reuse uv's cache, offline too. `uv` keeps
-one script environment per installed copy of the plugin, and `uv cache prune` removes
-the old ones. A first run without the network, a missing `uv` or a lock that no
-longer matches its script leaves C#, Go and TypeScript unread, as does a language no
-parser reads: a symbol that depends on unread code is reported NOT CHECKED with
-exit 2, never as a pass, and so is a diagram word that resolves nowhere while any
-code is unread. `--languages python` makes the flow validator, the register
-validator and the projection generator read Python only, as they did before the other
-parsers. `uv` is looked for in the absolute folders on the PATH only, never in the
-current folder or a relative PATH entry, so a `uv` in the analysed repository is not
-found through either.
-
-Python gets symbol and comment-token checks. C#, Go and TypeScript get symbol checks, read by
-parsers that `uv` fetches on the first run. A structural pass does not prove runtime claims.
-Optional comment cleanup and parallel work require Orchestration.
-
 ## Hooks
 
-Core registers six command hooks. Four are in [hooks/hooks.json](hooks/hooks.json): two on
-`PreToolUse`, one on `PostToolUse` and one on `SessionStart`. The other two are for Claude Code only
+Core registers seven command hooks. Four are in [hooks/hooks.json](hooks/hooks.json): two on
+`PreToolUse`, one on `PostToolUse` and one on `SessionStart`. The other three are for Claude Code only
 and are in [hooks/claude-code-hooks.json](hooks/claude-code-hooks.json), the file the `hooks` key of
 `.claude-plugin/plugin.json` names: one on `UserPromptSubmit` (see
-[The README reminder hook](#the-readme-reminder-hook)) and one on `SessionStart` after a compaction
-(see [The compaction card hook](#the-compaction-card-hook)). The `PostToolUse` hook is registered once
+[The README reminder hook](#the-readme-reminder-hook)), one on `SessionStart` after a compaction
+(see [The compaction card hook](#the-compaction-card-hook)), and one in the background when a session
+opens (see [The session counter](#the-session-counter)). The `PostToolUse` hook is registered once
 for each file tool (Write, Edit and MultiEdit), each time behind a path filter. Each hook starts its
 script through `uv`, which must be available to the agent client, as for the rest of Core.
 
@@ -79,22 +51,38 @@ script through `uv`, which must be available to the agent client, as for the res
 |---|---|---|
 | `gate_learnings_drain` | Removing entries from the learnings store, the legacy buffer `.ai/learnings.md` or a top-level `*.md` file of `.ai/learnings/` other than its `README.md` (an Edit, MultiEdit or Write that drops entries, or a shell call shaped like a rewrite or a removal of the file), or rewriting a store file it cannot read, while no approved consolidation plan is recorded for the day. Adding entries is never blocked. | Registered whenever Core is enabled; there is no switch. |
 | `gate_shell_prefix` | Shell calls (the Bash and PowerShell tools) that move the persistent working directory, start with a variable assignment, or shadow `cd`; by option, also three reads whose wrong answer looks right. | Off by default: it does nothing until a project switches it on, except one message per session if its script is missing. |
-| `nudge_learnings_drain` | Nothing: when a session opens it prints a line if the learnings store is due for a drain, a line if the newest retrospective is overdue, and one to the person if the installed kit has an update waiting or was not checked for updates lately. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
+| `nudge_learnings_drain` | Nothing: when a session opens it prints a line if the learnings store is due for a drain, a line if the newest retrospective is overdue, and one to the person if the installed kit has an update waiting or was not checked for updates lately. | Off by default: it prints nothing until a project or a setting switches it on, except one message per session if its script is missing or a line of the settings does not count. |
 | `remind_memory_lessons` | Nothing: after a Write, Edit or MultiEdit of a memory note it adds one line to the session's context, which asks for a lesson in the note to be recorded in the shared intake as well. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
 | `remind_readme_reads` | Nothing: in Claude Code, with each prompt it adds one line to the session's context, which says to read a folder's README before editing under that folder, when git tracks a README below the project root. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
 | `reorient_after_compact` | Nothing: in Claude Code, after a compaction it adds a card of at most 2,000 characters to the session's context: the hand-off note the session wrote, else the newest that lists it, with its status and next step, or the open review starts of the last 14 days when no note lists it. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
+| `record_session_usage` | Nothing: in Claude Code, when a session opens, it counts in the background the earlier sessions of the project and of its git worktrees that no record holds yet, in the project's usage ledger. | On in every project that holds `.ai/`; off with `collect = false` in `.ai/kit-usage.toml`. |
 
 **Where a hook reads its `.ai/` files.** In the kit project of the folder the session started in
 (`CLAUDE_PROJECT_DIR`): the nearest folder from there up to the top of its git repository that holds
-`.ai/`; else, for a service a team map lists or a linked worktree of one, its team project; else the
-nearest folder above that holds `.ai/`. So a switch file in a parent folder also governs a repository
+an `.ai/` of its own, which an `.ai/` holding only `tmp`, `handoffs`, `retrospectives` or `tasks` is not; else,
+for a service a team map lists or a linked worktree of one, its team project; else the nearest folder
+from there up that holds `.ai/`. So a switch file in a parent folder also governs a repository
 below it that holds no `.ai/`. To keep a hook off there, give that repository its own switch file with
 `"enabled": false`. That gives it an `.ai/`: its lessons and usage records then stay in it, and no
 other switch file of the parent folder reaches it. A linked worktree of a bare repository, of a
 submodule or of a repository whose git folder lies elsewhere is not taken for a listed service's: it
 keeps its own usage records, and from its first record on, which gives it an `.ai/`, its lessons too.
-In any linked worktree the compaction card hook looks in the worktree and its
-main worktree first ([its section](#the-compaction-card-hook)).
+Two such worktrees are taken for the listed service's all the same: one that is itself the folder
+the map lists (`orders.git` with its worktree at `orders`), and one of a bare repository kept as
+that folder's `.git` (`orders/.git`). One more does not keep its own records: where a repository
+that is not bare keeps its git folder elsewhere under the name `.git`, a worktree that holds no
+`.ai/`, below a folder that holds one, records its usage in the folder that holds that `.git`, and
+its lessons stay with the folder above.
+The compaction card hook looks in the folder the session started in first, and in a linked
+worktree in its main worktree next ([its section](#the-compaction-card-hook)).
+
+### Settings
+
+A team sets a few things for everybody in the table `[settings]` of `.ai/team-kit.toml`, and a person for
+all their projects in `~/.lemmi-ai-kit.toml`. The person's value counts, unless the team's `locked` names the
+setting. Without either file nothing changes. `/lemmi-ai-kit-core:kit-setup settings` shows every setting with
+its value and whose it is, and changes one; [the page behind it](skills/kit-setup/references/settings.md)
+explains each. No setting switches off a guard, a permission rule or a skill.
 
 ### Hooks per host
 
@@ -111,6 +99,7 @@ session, or `unverified`. The last column is what Codex's hooks page says differ
 | `remind_memory_lessons.py` | verified 2026-12-18, 2.1.341 | unverified | Its `if` field is not among the handler fields documented there, and it answers none of Codex's tools: the edit tool is `apply_patch` |
 | `remind_readme_reads.py` | verified 2026-12-18, 2.1.341 | unverified | Not registered there |
 | `reorient_after_compact.py` | unverified | unverified | Not registered there |
+| `record_session_usage.py` | unverified | unverified | Not registered there, and it reads Claude Code's transcripts only |
 
 A cell records one run and no lasting guarantee: a later change to the launcher or to a hook's code,
 or another host version, can change what it records. The Claude Code cells come from headless
@@ -226,11 +215,15 @@ already has the hook registered on its next shell call.
 `nudge_learnings_drain` runs when a session opens (the `startup`, `resume` and `clear` sources) and
 prints at most one line per arm, three arms under one switch. The drain arm speaks
 when the learnings store is due for a drain:
-`intake at N entries, last drain D days ago -> run /lemmi-ai-kit-core:learning-consolidator`.
+`intake at N entries, last drain D days ago -> run /lemmi-ai-kit-learning:learning-consolidator
+(missing? install the plugin lemmi-ai-kit-learning@lemmi)`.
 The retrospective arm speaks when the newest report in `.ai/retrospectives/` is old, or there is
 none:
-`no retrospective in D days -> run /lemmi-ai-kit-core:session-retrospective`, or
-`no retrospective recorded -> run /lemmi-ai-kit-core:session-retrospective`.
+`no retrospective in D days -> run /lemmi-ai-kit-learning:session-retrospective
+(missing? install the plugin lemmi-ai-kit-learning@lemmi)`, or
+`no retrospective recorded -> run /lemmi-ai-kit-learning:session-retrospective
+(missing? install the plugin lemmi-ai-kit-learning@lemmi)`.
+Both skills are in the pack Learning, which is installed apart from Core.
 When both are due, the reply holds both lines, the drain line first. [The update arm](#the-update-arm)
 speaks to the person and not to the session: in the terminal its line is shown on the screen. In the
 VS Code panel it was not tried. The panel runs its own copy of Claude Code, and where Claude Code
@@ -244,7 +237,9 @@ run that comes too soon after the newest report, and no skill says that a retros
 
 It is off by default. Except for the missing-script message (see [Registration](#registration)),
 it prints nothing until the project holds `.ai/drain-nudge-hook.json` with
-`{"enabled": true}`; the file is read at every session start, so a change takes effect at the next
+`{"enabled": true}`, or until [a setting](#settings) switches one of the first two arms on. The update arm speaks
+when at least one of the two is on. A line of the settings that does not count gives one message to the person, with
+the hook off too: `lemmi-ai-kit: a setting does not count: ` and the first such line. The files are read at every session start, so a change takes effect at the next
 session start and needs no change to the plugin. A file the hook cannot use (not UTF-8 JSON, not an
 object, an unknown key, a value that is not a boolean) never blocks and never passes in silence: one
 warning message says what is wrong with the file, and nothing else is checked.
@@ -261,8 +256,8 @@ With no drain recorded the age rule stays quiet, and a store over the entry coun
 `no drain recorded` in place of the age. A part of the store it cannot read (a file it cannot open,
 a file where the folder `.ai/learnings/` should be, a folder it cannot list) is never counted as
 empty or skipped: the drain arm prints `intake not counted: <path> cannot be read` for the first
-such part in that order, and no count. It reads no stash, branch or backup copy of the store, and a
-project cannot change these numbers.
+such part in that order, and no count. It reads no stash, branch or backup copy of the store. The setting
+`remind-lessons` puts one number in place of both.
 
 The retrospective arm reads the file names in `.ai/retrospectives/`, where `session-retrospective`
 writes `{date}-retrospective.md`. Only a name of that form, `YYYY-MM-DD-retrospective.md` with a
@@ -270,7 +265,7 @@ real day, dates a report, and the newest date wins; the modification time is nev
 copy or a checkout gives every file one. Any other name is ignored, a dated one too (a kit report a
 consumer project sent, or the skill's own `{date}-kit-report.md`), and a date in the future counts
 as today. The arm
-speaks when the newest report is 14 days old or more, the default window of `session-retrospective`,
+speaks when the newest report is 14 days old or more (or as old as the setting `remind-retrospective` says), the default window of `session-retrospective`,
 and a test fails when the hook or this section disagrees with it. A folder that is missing, empty or
 without such a name counts as no report. A folder it cannot list (the path is a file, for
 example) silences this arm alone: the drain line is still printed and the exit code is still 0.
@@ -291,14 +286,18 @@ somebody asks for an update. This arm says when to ask, from four files under Cl
 folder and with no network call:
 
 - `kit update waiting: Core A is loaded, B is fetched -> run claude plugin update
-  lemmi-ai-kit-core@lemmi --scope S, then /reload-plugins or restart Claude Code`, when the
+  lemmi-ai-kit-core@lemmi --scope S and every other @lemmi plugin that claude plugin list
+  shows, each at its own scope, then /reload-plugins or restart Claude Code`, when the
   marketplace's copy of Core is another build than the one that runs. Installing one more pack is enough
   to get there: it fetches the marketplace and leaves Core as it is.
 - `kit not checked for updates in D days -> run claude plugin marketplace update lemmi, then claude
-  plugin update lemmi-ai-kit-core@lemmi --scope S, then /reload-plugins or restart Claude Code`, when
+  plugin update lemmi-ai-kit-core@lemmi --scope S and every other @lemmi plugin that
+  claude plugin list shows, each at its own scope, then /reload-plugins or restart
+  Claude Code`, when
   the marketplace was last fetched 14 or more days ago. It does not know whether there is an update. The
   check resets it, also when nothing is new.
 
+Every kit plugin is updated, not Core alone: an older pack can name skills that Core no longer has.
 S is the scope of the copy that runs. With Core installed at two scopes, the command without it can
 update the copy that does not run, and the line would never end. Run the commands in the project's
 folder. Until the last step an open window goes on with the old build, and `/clear` does not change that.
@@ -382,7 +381,7 @@ To check that it fires: after a session saves a memory note, its transcript hold
 record of type `hook_additional_context` that carries the call's tool-use id and the line, and a
 debug log (`--debug-file`) shows a `Hooks: PostToolUse:<Tool>` line for each launcher start. Both
 were seen in the live trial, for a Write and for an Edit of a note. Over many sessions,
-`session-retrospective` ships `skills/session-retrospective/scripts/memory_routing_join.py`, which
+`session-retrospective`, in the pack Learning, ships `scripts/memory_routing_join.py`, which
 counts a project's memory-note writes in its transcripts and how many of them got the line. Not
 established: whether a session acts on the line, which is one sentence in its context.
 
@@ -429,7 +428,7 @@ the others. Codex picks one manifest, `.codex-plugin/plugin.json` before `.claud
 alone, so it never reads this hook. A test pins that layout: the Claude manifest names
 `hooks/claude-code-hooks.json`, the Codex manifest has no `hooks` key, the plugin has no root
 `plugin.json` that Codex would read first, `hooks/hooks.json` registers the same hooks as before, and
-the Claude-only file registers this one and the compaction card alone. Removing the Codex manifest, or
+the Claude-only file registers this one, the compaction card and the session counter alone. Removing the Codex manifest, or
 adding a `hooks` key to it, would change what Codex loads.
 
 Every prompt pays one launcher start, switched on or off: Claude Code waits for the hook before the
@@ -476,12 +475,13 @@ that would take it past the cap, so a shorter line after it may still be kept; a
 the item quoted with it are kept or skipped together. A last line says how many lines were left out.
 
 It reads the project folder (`CLAUDE_PROJECT_DIR`, else the payload's `cwd`; outside a linked
-worktree, the kit project of `CLAUDE_PROJECT_DIR`, which for a service a team map lists, with no
-`.ai/` of its own, is its team project) and then, when that folder is a linked worktree, the main
+worktree, then its kit project when that is another folder, which for a service a team map lists,
+with no `.ai/` of its own (none, or one that holds only working files), is its team project) and
+then, when that folder is a linked worktree, the main
 worktree: a file git does not track is in its own worktree
 alone, and the kit's skills expect `.ai/handoffs/` and `.ai/tmp/` to be ignored, so notes and
 records written in the main worktree are not in a linked one. When that main worktree holds no
-`.ai/`, it reads the linked worktree's kit project last, for a listed service its team project, where
+`.ai/` of its own, it reads the linked worktree's kit project last, for a listed service its team project, where
 the session's notes and records then go. Of two notes the session wrote, or
 of two that only list it, the one in the folder read first wins over a newer one; a note
 the session wrote, in any of them, wins over one that only lists it. It finds the main worktree
@@ -494,10 +494,12 @@ nothing.
 It is off by default. Except for the missing-script message (see [Registration](#registration)),
 it prints nothing until the project holds `.ai/compaction-card.json` with
 `{"enabled": true}`; the first folder it reads that holds the file decides. Switched
-off it starts no process and reads that file alone, and in a linked worktree also its `.git` file,
-the `commondir` file and the main worktree's switch file; outside one, where no folder up to the git
-top holds `.ai/`, and in one where the main worktree holds none either, finding the kit project also
-lists the folder above the git top, in a linked worktree the one above the main worktree too, and
+off it starts no process and opens only the switch file of each folder it reads, and in a linked
+worktree also its `.git` file and the `commondir` file. Finding the kit project lists each `.ai/` it
+meets, to tell whether it holds only working files: once, but in a linked worktree the main worktree's
+up to twice. Outside a linked worktree, where no folder up to the git top holds an `.ai/` of its own,
+and in one where the main worktree holds none either, it also lists the folder above the git top, in
+a linked worktree the one above the main worktree too, and
 reads the team map files there. The file is read at every compaction, so a
 change takes effect at the next one and deleting the file switches the hook off. A file the hook
 cannot use (not a regular file of at most 4 KiB, not UTF-8 JSON, not an object, a key other than
@@ -520,6 +522,78 @@ gave the note's path and its next step, which it could not name before the compa
 off, the hook ran, printed nothing and exited 0. Not tried: an automatic compaction, an editor or
 terminal session, the card of open review starts or of a note another session wrote in a live
 session, and Windows. Not established: whether a session reads its notes less often with the card.
+
+### The session counter
+
+Each session is counted after it ended, with nobody asking: which tools, skills, commands, programs and
+Workflow runs it used and how often, and its tokens. When a session opens, the hook starts in the
+background ([Claude Code's hooks page](https://code.claude.com/docs/en/hooks#run-hooks-in-the-background)),
+so the session does not wait for it; nor does its registration's `timeout` of 600 seconds stop it, because
+Claude Code cancels no background command hook at its timeout. It looks for transcripts of the folder the session opens in,
+and of the same folder in the repository's other worktrees, that changed after their session's newest
+record and were quiet for 10 minutes, and writes one record for each to `.ai/usage/ledger.jsonl`, the
+longest quiet first. A session changes when its helpers write too: Claude Code keeps their transcripts under
+`<session>/subagents/` beside the session's own ([where Claude Code keeps
+them](https://code.claude.com/docs/en/claude-directory#cleaned-up-automatically)). So the last session of a day is counted at the next start. A session that goes on after
+its record is counted again, and the newer record replaces the older one for every reader. A start that is
+stopped halfway, as at the end of a short headless run, keeps what it wrote, and the next start does the
+rest. That rest can wait: a project that only ever runs short headless sessions (`claude -p`) may end each
+run while the counter still reads the same long session, which goes first as the longest quiet, so that no
+session after it is counted until a longer session runs there or the retrospective's sweep counts them. A
+start with nothing to count writes nothing. One that finds the folder a stopped run left,
+`.ai/tmp/usage-recorder/`, removes it as a count does, with the ignore file and the lock that a count places;
+where git does not ignore the ledger, the folder stays, and git ignores it by its own ignore file. The first start after an update counts every session that Claude Code still keeps, by default those
+of the last 30 days ([`cleanupPeriodDays`](https://code.claude.com/docs/en/settings-reference#cleanupperioddays)),
+and in a busy project it works for some minutes.
+
+**Git worktrees.** The sessions of all worktrees of a repository are counted together, in the ledger of its
+main folder, because a worktree's own ledger goes when the worktree is removed. That takes in each worktree
+that git lists and each one that `claude --worktree` made under `.claude/worktrees/`, also after Claude Code
+removed it ([Claude Code's worktrees page](https://code.claude.com/docs/en/worktrees#clean-up-worktrees)). A worktree that
+you placed elsewhere and removed before the next start is not counted, and the retrospective's sweep does
+not find it either. Where the main folder holds no `.ai/`, a worktree counts its own sessions alone.
+So does a start in a subfolder that the main folder lacks. A subfolder that you start Claude Code in counts
+as a folder of its own: a start there counts its sessions, into the same ledger. A folder in no git repository
+counts into the nearest folder above it that holds `.ai/`, as a hand-off there would: where your home folder
+holds an `.ai/`, a session in a plain folder below it is counted in your home folder's ledger.
+
+**One folder for two projects.** Claude Code keeps the transcripts of a folder in `projects/<project>/`,
+named by its path with `-` for every sign but a letter or a digit ([where Claude Code keeps
+them](https://code.claude.com/docs/en/sessions#where-transcripts-are-stored)). So two projects whose paths
+differ only in signs, as `shop-api` and `shop_api`, share one folder of transcripts, and each counts the
+sessions of both. Two limits follow from the same page. A name longer than 200 signs Claude Code cuts at 200
+and ends with a hash of the path, and the counter does not cut it: such a folder is not found from another
+worktree, so the sessions of a worktree placed elsewhere with a path that long are counted only by a start
+in it, and so are those of a main folder with a path that long. And with
+[`CLAUDE_CODE_PROJECT_DIR_NAME`](https://code.claude.com/docs/en/sessions#name-the-project-directory-yourself)
+every project started under one configuration keeps its transcripts in one folder, so each counts the
+sessions of all.
+
+**Hook runs are not counted.** A transcript names a hook when it failed, was cancelled, refused a call or
+added text, and after `Stop` hooks it holds a line that says how many ran; the kit has no `Stop` hook, and
+every other hook that ran and said nothing leaves no trace.
+
+**What is kept.** Counts, names, dates and ids, never message text or a path. A program's name is the first
+word of a shell command as typed, without its path and its arguments; known forms of tokens and addresses
+are left out. Git ignores the file: where a project set up by an older kit has no `.ai/usage/.gitignore`,
+the hook places it. Where a link stands in the place of `.ai/`, or of a file or folder that the hook writes
+in it, the hook counts nothing, because the link could lead out of the project. The hook shares nothing. **In
+a team that shares its records (`share = true`), the next hand-off, task close, lessons run or sweep shares
+these too: every session of this month and the last, also one that nobody closed.**
+
+**Switch it off** for a project with one line in `.ai/kit-usage.toml`: `collect = false`. Then the hook
+counts nothing, and a count already going stops before its next session. The line is read in one place, the
+folder whose ledger takes the sessions: the repository's main folder, for all its worktrees, and in a team the
+team project, for all its services. A line in a worktree or in a service of a team is not read. Do not make an
+`.ai/` folder there for it: a folder whose `.ai/` holds that file becomes a project of its own, so its lessons,
+its hand-offs and the records of its hand-offs and closes stay there, out of the main folder or the team
+project, and can go with a worktree when it is removed. A hand-off, a sweep that somebody runs and the close of a task with a spec or a hand-off still
+record; the close of a smaller task records nothing, so its sessions wait for a sweep. A file
+that cannot be read counts as off. For yourself alone, leave that line uncommitted in your own copy
+of the main folder or of the team project, or set Claude Code's `disableAllHooks` to `true` in your user settings. That switches off
+every hook of every plugin, the kit's guard of the learnings store among them; and it does not hold in a
+project whose own settings set it to `false`, nor for the hooks an administrator set
+([Claude Code's hooks page](https://code.claude.com/docs/en/hooks#disable-or-remove-hooks)).
 
 ### Registration
 

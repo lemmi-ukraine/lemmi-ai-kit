@@ -73,8 +73,8 @@ uv tool run --python "~=3.11" python -B -E "<folder>/kit_installs.py"
 
 ## 3. Update every row marked `UPDATE`, Core first
 
-Core goes first because Orchestration, Skill Authoring and Prior Art load only beside a Core as new
-as they ask for.
+Core goes first because every other pack but Python and Research loads only beside a Core as new as
+it asks for.
 
 - **A `user` row:** `claude plugin update <pack>@lemmi --scope user`. It leaves every project row as
   it is.
@@ -96,9 +96,12 @@ one in `~/.local/bin` can be older.
 
 ## 4. Offer every pack marked `NOT INSTALLED`
 
-An update adds no pack. Say what the pack gives ([packs and hosts](packs-and-hosts.md)) and, on the
-user's yes, run `claude plugin install <pack>@lemmi --scope user`: it then loads in every project and
-changes no repository's settings file.
+Only an update of Core adds packs: on Claude Code 2.1.331 or newer, and where Core is on, it brings
+Planning, QA, Operations, Team and Learning along, but none that the user has switched off or
+uninstalled. So run the script again first. For each pack it still marks, say what the pack gives
+([packs and hosts](packs-and-hosts.md)) and, on the user's yes, run
+`claude plugin install <pack>@lemmi --scope user`: it then loads in every project and changes no
+repository's settings file.
 
 ## 5. Check the installs, then a fresh session
 

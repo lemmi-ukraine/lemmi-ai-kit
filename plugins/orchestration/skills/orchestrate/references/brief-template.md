@@ -280,8 +280,8 @@ the brief: apply each one to the brief you are about to send.
   suite takes seconds**, because only a gate run on a real checkout decides: in two exports, which
   hold no git, the suite failed the same 61 tests with the patch and without it, and on a real
   checkout it passed (observed once). Such a brief also says that the worker's completion review
-  lists the suite as not run, barred by the brief: the Close block orders that review, which runs
-  the project's test command otherwise.
+  lists the suite as not run, barred by the brief: the Close block orders that review, which
+  otherwise runs the tests of the affected area, and the whole suite where no CI runs it.
 - **A builder's brief says to read the spec's `test-cases.md`, when it exists, before the first red
   run, and to look for it, or a newer version, again before the commit.** A verification plan that
   landed in the middle of a build could be shown red only against a stub, after the code was written

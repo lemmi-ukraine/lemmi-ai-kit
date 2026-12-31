@@ -22,7 +22,7 @@ from typing import cast
 import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-_SKILL_DIR = _REPO_ROOT / "plugins" / "core" / "skills" / "learning-consolidator"
+_SKILL_DIR = _REPO_ROOT / "plugins" / "learning" / "skills" / "learning-consolidator"
 _REFERENCE = _SKILL_DIR / "references" / "consolidation-actions.md"
 _GUARD = _REPO_ROOT / "plugins" / "core" / "hooks" / "gate_learnings_drain.py"
 

@@ -71,7 +71,7 @@
 ### Regression
 
 Affected areas: direct {…}; indirect {…}; critical steps {…}; not affected {…} (the
-affected-area questions in the test-planner skill's `references/design-techniques.md`).
+questions of `references/affected-area.md` in the post-task-review skill).
 
 - [ ] **must** — {neighbouring behaviour the change could break} → {expected result} [{source}; why: {the root cause, a dependent, an affected-area answer}]
 

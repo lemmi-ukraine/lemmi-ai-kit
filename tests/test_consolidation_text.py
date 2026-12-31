@@ -28,7 +28,7 @@ from pathlib import Path
 import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-_SKILLS = _REPO_ROOT / "plugins" / "core" / "skills"
+_SKILLS = _REPO_ROOT / "plugins" / "learning" / "skills"
 _CONSOLIDATOR = _SKILLS / "learning-consolidator"
 _CRITIC = _SKILLS / "consolidation-critic"
 _VALIDATOR = _SKILLS / "hypothesis-validator"
@@ -304,7 +304,7 @@ def _audit_commands_missing_a_ref(text: str) -> list[list[str]]:
 # --- rule: every printed support-CLI command has the one canonical form --------------
 
 _CANONICAL = re.compile(
-    r'^uv run --no-project --directory "\$\{CLAUDE_PLUGIN_ROOT\}/src" '
+    r'^uv run --no-project --directory "\$\{KIT_CORE_PLUGIN_ROOT\}/src" '
     r"python -B -m lemmi_ai_kit "
     r'(?:lint|audit-skills)\b.*--project "<absolute project root>"$'
 )
@@ -708,7 +708,7 @@ def test_every_rule_sees_its_planted_positive() -> None:
     ):
         assert _kit_command_problems(old), f"missed an old command form: {old!r}"
     canonical = (
-        '`uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m '
+        '`uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m '
         'lemmi_ai_kit lint learnings --list-entries --project "<absolute project root>"`'
     )
     assert _kit_command_problems(canonical) == []

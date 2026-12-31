@@ -431,7 +431,7 @@ Onboarding mode only. Two tables, with these exact headers:
 
 | Kit skill | Pack | Folder | Why it matters here |
 |---|---|---|---|
-| release-readiness | core | plugins/core/skills/release-readiness | <one line> |
+| release-readiness | qa | plugins/qa/skills/release-readiness | <one line> |
 ```
 
 - **Local item**: the item's Path from `map.md`'s local-items table, copied as map.md writes it: a folder or a

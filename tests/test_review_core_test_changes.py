@@ -49,6 +49,7 @@ _SCRIPT = _SKILL / "scripts" / "review_core.py"
 _MATRIX = _SKILL / "references" / "doc-impact-matrix.md"
 _CHECKLIST = _SKILL / "references" / "review-checklist.md"
 _SKILL_MD = _SKILL / "SKILL.md"
+_FULL_REVIEW = _SKILL / "references" / "full-review.md"
 
 _KINDS = ("REMOVED", "CHANGED", "MOVED?", "DELETED")
 _UNKNOWN = "UNKNOWN"
@@ -840,9 +841,9 @@ def test_a_git_failure_in_the_diff_read_is_not_checked_and_exits_two(
     planted: _Facts, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """White-box on purpose, and one of two such tests (the other reads the call's arguments): no
-    black-box input makes git fail on this one call and not on the earlier ones, so the script is
-    imported and its git runner is made to fail for the section's own diff read (the one call that
-    asks for --text)."""
+    black-box input makes git fail on this one diff and not on the earlier calls, so the script is
+    imported and its git runner is made to fail for the diff that sections 3 and 7 read (the calls
+    that ask for --text). Each of the two says it did not read it."""
     module = _load_script()
     real_git = module._git  # pyright: ignore[reportPrivateUsage]
 
@@ -856,12 +857,11 @@ def test_a_git_failure_in_the_diff_read_is_not_checked_and_exits_two(
     code = module.main([])
     printed = capsys.readouterr().out.splitlines()
     assert code == 2
-    assert (
-        "NOT CHECKED: test changes: the diff could not be read (planted failure)"
-        in printed
-    )
+    for section in ("dependents", "test changes"):
+        said = f"NOT CHECKED: {section}: the diff could not be read (planted failure)"
+        assert said in printed, printed
     assert printed[-1].startswith(
-        "review_core: 8 changed file(s); 6 of 7 sections ran; 1 NOT CHECKED"
+        "review_core: 8 changed file(s); 5 of 7 sections ran; 2 NOT CHECKED"
     )
     assert any(line.startswith("census: ") for line in printed), (
         "the census does not need the diff"
@@ -948,7 +948,7 @@ def _run_with_no_hunk(
 ) -> _Run:
     """White-box, as the git failure above: no git setting empties this diff any more, and a file
     that changes between the stat and the diff cannot be timed, so the script is imported and the
-    one call that asks for --text gets nothing from git."""
+    calls that ask for --text (sections 3 and 7) get nothing from git."""
     module = _load_script()
     real_git = module._git  # pyright: ignore[reportPrivateUsage]
 
@@ -1017,8 +1017,8 @@ def test_the_text_form_is_asked_for_code_files_only(
     planted: _Facts, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """White-box, with the one before it: `--text` makes git print every file as text, so the
-    section's diff names the code extensions it reads, one case-blind pathspec for each, and never
-    asks for an image or an archive. (A black-box run cannot see the difference.)"""
+    diff that sections 3 and 7 read names the code extensions, one case-blind pathspec for each,
+    and never asks for an image or an archive. (A black-box run cannot see the difference.)"""
     module = _load_script()
     real_git = module._git  # pyright: ignore[reportPrivateUsage]
     calls: list[tuple[str, ...]] = []
@@ -1031,7 +1031,9 @@ def test_the_text_form_is_asked_for_code_files_only(
     monkeypatch.setattr(module, "_git", spy)
     monkeypatch.chdir(planted.repo)
     assert module.main([]) == 0
-    assert len(calls) == 1, "the section reads its diff with one call"
+    assert len(calls) == 2 and calls[0] == calls[1], (
+        "sections 3 and 7 read the same diff"
+    )
     args = calls[0]
     assert "--no-ext-diff" in args and "--text" in args
     specs = args[args.index("--") + 1 :]
@@ -1499,10 +1501,10 @@ def _opening_paragraph(text: str) -> str:
 
 
 def test_the_skill_pointer_names_the_seventh_section() -> None:
-    text = _SKILL_MD.read_text(encoding="utf-8")
-    paragraph = _opening_paragraph(text)
+    paragraph = _opening_paragraph(_FULL_REVIEW.read_text(encoding="utf-8"))
     assert _POINTER_NEW in paragraph
     assert _POINTER_OLD not in paragraph, "the old pointer is still there"
+    text = _SKILL_MD.read_text(encoding="utf-8")
     assert len(text.splitlines()) <= checks.MAX_SKILL_LINES, (
         f"over the skill audit's cap of {checks.MAX_SKILL_LINES} lines"
     )
@@ -1511,7 +1513,7 @@ def test_the_skill_pointer_names_the_seventh_section() -> None:
 def test_the_pointer_markers_survive_a_re_wrapped_paragraph() -> None:
     """The planted positive: re-wrapped at 30 columns the paragraph splits its first sentence, so
     a plain search for the marker fails (the control) and the folded paragraph is unchanged."""
-    text = _SKILL_MD.read_text(encoding="utf-8")
+    text = _FULL_REVIEW.read_text(encoding="utf-8")
     region = _between(text, _PARAGRAPH_START, "### Step 0:")
     paragraph = textwrap.fill(
         " ".join(region.split()),

@@ -74,12 +74,15 @@ Applies when the plan introduces: new endpoints, new auth flows, new service int
   was not run: the older `gh api` calls of one skill went to the wrong host, past two plan reviews.
 - Did another plan, whose work is not finished, promise to leave alone a file or test file that this
   one changes? Search the specs and tasks of the project and of its workspace for each file's name,
-  and for its folder's (`find -H .specs tasks -maxdepth 2 -name '*.md' -exec grep -lF '<name>' {} +`). In
-  each unfinished plan it lists, read the "Files NOT to modify" entries and the requirements that
-  promise unchanged output. A clash this document does not name is Major: a yes to it changes the
-  other plan too. A paper with ten repairs named one such plan; a fresh reader found a second.
-- Does the plan answer test-planner's affected-area questions on the screens and roles that show or
-  use the changed data and on backward compatibility (its `references/design-techniques.md`,
+  and for its folder's (`find -H .specs tasks -maxdepth 2 -name '*.md' -exec grep -lF '<name>' {} +`).
+  The search lists finished plans too. A plan is finished when the main branch holds all its work:
+  read that in `git log` and `git grep`, not in the plan's status line, which goes stale; when you
+  cannot tell, count it unfinished. In each unfinished plan it lists, read the "Files NOT to modify"
+  entries and the requirements that promise unchanged output. A clash this document does not name is
+  Major: a yes to it changes the other plan too. A paper with ten repairs named one such plan; a
+  fresh reader found a second.
+- Does the plan answer the affected-area questions on the screens and roles that show or
+  use the changed data and on backward compatibility (`references/affected-area.md` in the `post-task-review` skill,
   questions 4, 5 and 7)? Minor, report-only.
 
 **Who Reads What Changes**
@@ -127,7 +130,7 @@ Applies when the plan introduces: new endpoints, new auth flows, new service int
   criterion of the code task? Ask it at the gate where `tasks.md` is reviewed and in every later
   full review, reading the table from the spec's `design.md`, or `spec.md` for a Medium spec. A row
   with no task is a doc update nobody makes in the same PR as the code
-  (`references/human-docs.md` in the `spec-driven-dev` skill says how the table is filled). Minor,
+  (`references/human-docs.md` in the `post-task-review` skill says how the table is filled). Minor,
   report-only (trial from 2026-12-01), until real runs show how often it fires on sound specs.
 
 **Testing Strategy**
@@ -203,7 +206,7 @@ that reference's anchors when there is no `design.md`.
 **Vacuous passes**
 - Can any case pass without proving anything? Check every shape in test-planner's Step 4 list
   ("Can this case pass without proving anything?" in
-  [test-planner's SKILL.md](../../test-planner/SKILL.md)), read from that skill rather than restated
+  test-planner's SKILL.md), read from that skill rather than restated
   here: two copies of the list drifted on their first change. Was each new checker command run once
   where the right answer is fail, and does the plan name that tree? A case that passes for want of a
   reachable precondition is indistinguishable from a correct one and never fails. Minor,

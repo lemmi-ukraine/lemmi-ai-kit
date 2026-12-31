@@ -1,8 +1,7 @@
 # Authoring a pack
 
 A **pack** is a plugin: its own directory under `plugins/`, its own manifest for
-each host, its own `skills/` tree. The existing Core, Research, Orchestration,
-Skill Authoring, Python and Prior Art families all use this shape.
+each host, its own `skills/` tree. Every pack of the kit has this shape.
 
 This document is the **mechanics** — the command, the files, the verification.
 Two policy questions are settled elsewhere and are not restated here, because a
@@ -52,6 +51,11 @@ skill. A multi-skill pack is one `new-pack` run plus a directory per additional
 skill, each registered by hand in step 4 below — there is no repeat form, and
 passing `--skill` twice is refused with exit 2. `--author` is a bare string
 (`--author "Some Team"`), paired with `--author-url`.
+
+**Keep the pack name to 15 letters.** `new-pack` takes a longer one, but the process map's
+command in step 4 stops on it: the map gives the pack's name a column of that width. Choose a
+shorter name, or raise `_LABEL_WIDTH` in `tests/process_map.py`, which widens that column in
+every box of the map.
 
 ### What the two manifests actually contain
 
@@ -124,7 +128,7 @@ tooling cannot see.
 | 1 | `.claude-plugin/marketplace.json` | an entry with `"source": "./plugins/<pack>"` — a bare string |
 | 2 | `.agents/plugins/marketplace.json` | the same pack with `"source": {"source": "local", "path": "./plugins/<pack>"}`, plus `policy` and `category` |
 | 3 | `plugins/core/src/lemmi_ai_kit/manifest.py` | the pack name in `Pack`, `PACKS` and `PACK_PLUGIN_NAMES`; and the pack's **profile**, which is its own name, in `PROFILES` (`pack_for_profile()` needs no edit) |
-| 4 | `plugins/core/src/lemmi_ai_kit/assets/manifest.toml` | one `[[skills]]` entry per skill, each with `name`, `id` (the next free `LAK-S` number, never reused), `aliases` (a list, empty for a new skill), the profile from step 3, `invocation` and `summary` |
+| 4 | `plugins/core/src/lemmi_ai_kit/assets/manifest.toml` | one `[[skills]]` entry per skill, each with `name`, `id` (the next free `LAK-S` number, never reused), `aliases` (a list, empty for a new skill), the profile from step 3, `phase` (one of the `[[phases]]` ids; a workflow also gets `runs`), `invocation` and `summary`; then run `uv run python -B tests/process_map.py`, which puts the skills on the process map, `docs/process-map.md` |
 | 5 | `docs/upstream-sync.toml` | one row per skill, **sorted by name**, each with an explicit `upstream` (`""` when there is no counterpart) and a `direction` (`"kit-origin"` when `upstream` is empty) |
 | 6 | `README.md` | the skill counts |
 | 7 | `tests/test_upstream_sync.py` | each `kit-origin` skill: one line in the pinned set of `test_the_kit_origin_set_is_the_measured_one` |
@@ -212,7 +216,7 @@ same job for a whole session.
 
 Measured 2026-08-24 by generating `plugins/rust` and registering it in a throwaway
 clone. Two of them failed **by construction** — no correct third pack could satisfy
-either — and a third failed more quietly. All three were fixed in `386a507`, so
+either — and a third failed more quietly. All three were fixed in `671ee40b`, so
 **you should not need to touch them.** They are kept here because the shape recurs
 and the next one will look just like them:
 
@@ -238,10 +242,15 @@ the README it writes, left the full suite with 0 failures, `publish-check` passe
 
 The template's example skill is a skeleton with `TODO` markers, and the skeleton
 encodes one rule worth repeating: **a core skill must never name a skill in your
-pack.** Core routes by role — "the installed coding-conventions skill" — so a
+language pack.** Core routes by role — "the installed coding-conventions skill" — so a
 project that installs a different language pack still resolves. This is enforced;
 `tests/test_pack_boundaries.py` fails a core asset that hardcodes a pack skill's
 name.
+
+Core may name a skill of the kit's own workflow packs, such as Planning or QA, with its full
+name, because such a pack can be off: the text then says what happens without it. No pack links
+into another pack's folder. It names the page, `references/x.md` in the `y` skill, and a page or
+script that two packs need lives in Core; `tests/test_pack_links.py` fails otherwise.
 
 The reverse direction is fine for packs that require Core: their skills may
 name core skills. Keep a standalone Research or Python skill independent of
@@ -282,8 +291,7 @@ failure is readable rather than a surprise.
 
 Step 3 of registration asks for a **profile**. The manifest records a skill's
 profile and `pack_for_profile()` resolves it to the native plugin that ships the
-skill. The approved families now map one-to-one: `core`, `research`,
-`orchestration`, `skill-authoring`, `python`, and `prior-art`. Keep this mapping explicit so
+skill. The approved families map one-to-one: each profile has its pack's name. Keep this mapping explicit so
 the manifest remains the source of truth for skill ownership.
 
 For a new pack, **add one profile named after your pack** to `PROFILES`:

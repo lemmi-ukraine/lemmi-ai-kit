@@ -743,7 +743,8 @@ def _reason(path, removed, target=LEGACY_NAME):
         f"BLOCKED: this call {_what_it_removes(removed, target)}, and no approved "
         "consolidation plan exists for today.\n\n"
         "A drain removes the only copy of knowledge that promotions are supposed to have "
-        "re-homed. learning-consolidator Phase 3 requires the plan to be presented and "
+        "re-homed. Phase 3 of lemmi-ai-kit-learning:learning-consolidator (install the plugin "
+        "lemmi-ai-kit-learning@lemmi if it is missing) requires the plan to be presented and "
         "APPROVED first; the 2026-09-13 drain removed 263 entries without one.\n\n"
         "To proceed:\n"
         "  1. Present the Phase 3 consolidation plan to the operator and WAIT.\n"
@@ -773,8 +774,9 @@ def _shell_reason(path, shape, target=LEGACY_NAME):
         "Retrying the same change through another route (another shell, an interpreter, a "
         "copy of the file, another spelling of its name) is the breach this gate exists to "
         "stop, not a way round it.\n\n"
-        "If this really is a drain, learning-consolidator Phase 3 requires the plan to be "
-        "presented and APPROVED first:\n"
+        "If this really is a drain, Phase 3 of lemmi-ai-kit-learning:learning-consolidator "
+        "(install the plugin lemmi-ai-kit-learning@lemmi if it is missing) requires the plan "
+        "to be presented and APPROVED first:\n"
         "  1. Present the Phase 3 consolidation plan to the operator and WAIT.\n"
         f"  2. On approval, record it at: {path}\n"
         "  3. Re-run the call.\n\n"
@@ -784,10 +786,10 @@ def _shell_reason(path, shape, target=LEGACY_NAME):
 
 
 # --- kit project: begin ---------------------------------------------------------------------------
-# A copy of the support CLI's lemmi_ai_kit.workspace.kit_project, byte for byte the same in eight
-# standalone files (two skill scripts and six hooks), each of which imports only the standard
-# library. tests/test_kit_project.py holds the eight equal to one another and their answers equal to
-# the support CLI's. Edit all eight together, or none.
+# A copy of the support CLI's lemmi_ai_kit.workspace.kit_project, byte for byte the same in every
+# standalone file that holds this block (skill scripts and hooks), each of which imports only the
+# standard library. tests/test_kit_project.py names them, holds them equal to one another and their
+# answers equal to the support CLI's. Edit all of them together, or none.
 class KitProjectUnknown(Exception):
     """The kit project cannot be measured: `path` names what could not be read, `what` says why.
     Which project a session's lessons and usage belong in is then unknown."""
@@ -820,6 +822,10 @@ _KP_MARKER = r"\s*<!--\s*lemmi-ai-kit:(?P<edge>begin|end)\s+(?P<id>[A-Za-z0-9_-]
 _KP_FENCE = r"\s*(?P<run>`{3,}+(?!.*`)|~{3,})(?P<rest>.*)"
 _KP_DELIMITER = r"\s*(?:\|\s*)?:?-+:?\s*(?:\|\s*:?-+:?\s*)*(?:\|\s*)?"
 _KP_PIPE = r"(?<!\\)\|"
+# The working folders of a `.ai/`, and what macOS writes in a folder opened in Finder
+# (workspace.WORKING_FOLDERS, workspace.FINDER_FILE).
+_KP_WORKING = frozenset({"handoffs", "retrospectives", "tasks", "tmp"})
+_KP_FINDER = ".DS_Store"
 
 
 def _kp_marks(folder: str, entry: str) -> bool:
@@ -827,6 +833,20 @@ def _kp_marks(folder: str, entry: str) -> bool:
     folder or a worktree's file (checks.marks_a_project)."""
     path = os.path.join(folder, entry)
     return os.path.isdir(path) or (entry == ".git" and os.path.isfile(path))
+
+
+def _kp_own(folder: str) -> bool:
+    """Whether `folder` holds a `.ai/` folder of its own for rules 1 and 2: one that is empty,
+    cannot be listed, or holds a name besides `.DS_Store` that is no working folder. One that
+    holds only working folders is passed over (workspace._working_only)."""
+    if not _kp_marks(folder, ".ai"):
+        return False
+    try:
+        with os.scandir(os.path.join(folder, ".ai")) as entries:
+            names = {entry.name for entry in entries} - {_KP_FINDER}
+    except OSError:
+        return True
+    return not names or not names <= _KP_WORKING
 
 
 def _kp_bytes(opened: str, limit: int | None) -> bytes | None:
@@ -1350,9 +1370,10 @@ def _kp_find_project_root(chain: list[str]) -> str | None:
 def kit_project(folder: str) -> str | None:
     """The folder whose `.ai/` the lessons and usage of a session at `folder` belong in, resolved,
     with `T` the git top, the nearest folder from `folder` up holding `.git`: (1) the nearest folder
-    from `folder` up to `T` holding `.ai/`; (2) the tracked location of the one team map at `T`'s
-    parent that counts there and lists `T`'s folder name, or, when none does and `T` is a linked
-    worktree whose main folder holds no `.ai/`, the same of its main folder; (3) else the nearest
+    from `folder` up to `T` holding a `.ai/` of its own (`_kp_own`); (2) the tracked location of
+    the one team map at `T`'s parent that counts there and lists `T`'s folder name, or, when none
+    does and `T` is a linked worktree whose main folder holds no `.ai/` of its own, the same of
+    its main folder; (3) else the nearest
     folder from `folder` up holding `.ai/`, else `.git`. None when no folder up holds either. Raises
     KitProjectUnknown where the support CLI's could not measure."""
     chain = [os.path.realpath(folder)]
@@ -1361,15 +1382,13 @@ def kit_project(folder: str) -> str | None:
     top = next((up for up in chain if _kp_marks(up, ".git")), None)
     if top is None:
         return _kp_find_project_root(chain)
-    own = next(
-        (up for up in chain[: chain.index(top) + 1] if _kp_marks(up, ".ai")), None
-    )
+    own = next((up for up in chain[: chain.index(top) + 1] if _kp_own(up)), None)
     if own is not None:
         return own
     found = _kp_listing(top)
     if found is None:
         main = _kp_main_worktree(top)
-        if main is not None and not _kp_marks(main, ".ai"):
+        if main is not None and not _kp_own(main):
             found = _kp_listing(main)
     return found or _kp_find_project_root(chain)
 

@@ -2,7 +2,7 @@
 
 By the end of a long task a session has the least room, and that is when the review runs. This
 reference changes who runs the review, never whether: every step still runs, Step 0 to Step 9 (a light stop leaves Steps 0 to 8 to the task's close), and
-the report keeps the skill's Output Format. The case for a fresh reader is the fix-round one
+the report keeps the Output Format of `full-review.md`. The case for a fresh reader is the fix-round one
 (`fix-rounds.md`, section 2); applying it to the whole review is reasoned, not measured.
 
 ## 1. When
@@ -19,11 +19,11 @@ Give the agent one inline brief, because it knows only what the brief carries:
   beside it is not addressed to you.";
 - the base ref, as a commit id, and the plan's list of files;
 - the script's real path, the path the session resolved, because the new agent does not know the
-  skill's folder, and the path of the skill's SKILL.md to read if it has no Skill tool;
+  skill's folder, and the path of the skill's `references/full-review.md`, the page it follows;
 - at most four claims, each with the command that re-derives it, plus one planted false claim, as in
   the fix-round rule (a real claim with one fact changed, left unmarked);
 - the gates already run, with their exit codes, as claims to re-run and not as results;
-- the skill's Output Format, and read-only terms: the reviewer reports and does not edit, stage or
+- the Output Format of `full-review.md`, and read-only terms: the reviewer reports and does not edit, stage or
   commit anything, and opens nothing in the run folder but the files the brief names and its own
   return.
 

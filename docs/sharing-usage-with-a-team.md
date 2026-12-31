@@ -18,13 +18,31 @@ the repository can read them.
 
 - What a team file holds. Each line is a copy of a line of their own ledger: one record per session
   and task (the session's id, the task's slug, its day and time, the kit and Claude Code versions,
-  and counts of the kit's skills and commands, tools, shell programs, Workflow kinds and tokens), and
+  and counts of skills and commands, tools, shell programs, Workflow kinds and tokens), and
   one record per learnings entry (its key, its task's slug, its date and the kit ids it names). No
-  message text, no user name, and no path but a kit skill script's own `<skill>/<file>.py`. But a
-  program's name can be a password, when somebody typed one where a command stands in a form the
-  masking does not know, such as alone on a line of a shell's list: so before the first share each
-  member looks over the names under `programs` in their ledger, changes a password found there and
-  deletes its line; one already shared goes as [Removing records](#removing-records) says.
+  message text, no user name, and no path but a skill script's own `<skill>/<file>.py`. The names of
+  the project's own skills and commands are kept as they are, those that name a person or a client
+  too, and so is a script of a project's own skill as `<skill>/<file>.py`.
+  A tool's name holds the name of its MCP server, which can name a client. But a program's name can
+  be a password, when somebody typed one where a command stands in a form the masking does not know,
+  such as alone on a line of its own. So before each commit of a team file, not only the first, the
+  member who commits it looks over the names under `programs` in it: each share now takes sessions
+  that nobody closed or read. Where one is a password, change that password; in your ledger change
+  the word in its line, to `removed` for example, and keep the line; and delete the team file before
+  it is committed, so that the next share writes it again from your ledger. Never delete the ledger
+  line: the counter takes a session with no record for one not yet counted, writes the line back at
+  the next start, and the next share sends it to the team. A session that goes on after the change, or
+  that a hand-off, a close or a sweep records again, is counted anew, its line with the word again, so
+  look once more after it. One already shared goes as
+  [Removing records](#removing-records) says.
+- Which sessions: in Claude Code every session in the team's folders, closed or not, because Core
+  [counts each one by itself](../plugins/core/README.md#the-session-counter) after it ended. A team
+  that shared before this release tells its members again. A member can switch that off for
+  themselves with `collect = false` in `.ai/kit-usage.toml` in their own copy of the main folder, or of
+  the team project where the team has services, left uncommitted. A line in a worktree or in a service
+  is not read, and they make no `.ai/` there for it. What they hand off or sweep is still recorded and
+  shared, and so is the close of a task with a spec or a hand-off; the close of a smaller task records
+  nothing there.
 - Who can read it: everyone with access to the team repository, and its git host. The commit that
   adds a file names its author, so the file's records are tied to the member who committed it.
 - What the first share takes: each member's records of this month and the month before. Older
@@ -103,13 +121,26 @@ looks for one team repository from the folder it runs in:
 
 **A session in a service.** `usage append` and `usage lessons` record in the session's kit project,
 `learnings-file` picks the lessons file there and `lint learnings` checks that store: the
-nearest folder holding `.ai/` from the folder they are given up to the top of its repository.
-A service the team map lists that has no `.ai/` folder of its own has none, so its kit project
+nearest folder holding an `.ai/` folder of its own from the folder they are given up to the top of
+its repository. An `.ai/` whose every entry is `tmp`, `handoffs`, `retrospectives` or `tasks`
+(a `.DS_Store` aside) holds only working files, such as the scratch folder a kit script makes, and
+is not one of its own: it is passed over. An empty one, one that cannot be listed and one with any
+other entry, `usage` or a lessons folder among them, count. To keep a listed service's lessons and
+usage in it, make the folder `.ai/learnings/` there, and in each linked worktree of it, since git
+does not carry an empty folder; when `learnings-file` passes a folder over, it says so on a
+`passed over:` line that names the folder to make. A service the team map lists that has no `.ai/`
+folder of its own has none, so its kit project
 is the team project, the team map's tracked location; the same holds for a linked worktree of
 that service, unless the service is a bare repository, a submodule or one whose git folder lies
-elsewhere: such a worktree keeps its own usage records, and from its first record on, which
-gives it an `.ai/`, its lessons too; before that they go to the nearest folder above it that holds
-`.ai/`, as in the parent layout. Every team map that counts for the folder
+elsewhere: such a worktree keeps its own usage records, and from its first record on, which gives it
+an `.ai/`, its lessons too; before that they go to the nearest folder above it that holds `.ai/`, as
+in the parent layout. There are two exceptions, whose kit project is the team project: a worktree
+that is itself the folder the map lists (`orders.git` with its worktree at `orders`), and a worktree
+of a bare repository kept as that folder's `.git` (`orders/.git`). One more does not keep its own
+records: where a repository that is not bare keeps its git folder elsewhere under the name `.git`, a
+worktree that holds no `.ai/`, below a folder that holds one, records its usage in the folder that
+holds that `.git`, and its lessons stay with the folder above.
+Every team map that counts for the folder
 holding the service is read: the folder's own map, and the map of each repository in it whose
 services sit in that folder, as in the specs layout. So two team repositories side by side each serve the services they list, and
 the map of a team folder whose services sit inside it (the parent layout, a monorepo) does not
@@ -120,7 +151,8 @@ shares as the table says. A repository that no team map lists records its sessio
 ledger, also when a team folder above it is its kit project. A linked worktree of it that holds
 no `.ai/`, below a folder that does (the repository itself or a team folder), records in the
 repository's main folder, so the records outlive the worktree. A worktree with an `.ai/` of its own,
-as where git tracks that folder, keeps its records, and they go when the worktree is removed.
+as where git tracks that folder, keeps its records, and they go when the worktree is removed; Core's
+session counter records its sessions in the main folder all the same.
 
 `learnings-file` and `lint learnings` stop with exit 2, naming what stopped them, and the `usage`
 runs print `usage not recorded:` naming it and exit 0, writing nothing, when:
@@ -165,8 +197,14 @@ These share nothing, and print nothing:
   at least one service is cloned inside the workspace folder.
 - A repository the team map does not list: a personal one in the workspace folder, or a service not
   indexed yet. Its sessions stay in its own ledger. Its lessons do not: in the parent layout, those
-  of one with no `.ai/` folder of its own go to the team project's `.ai/learnings/`, so give a
-  personal repository its own `.ai/` folder to keep them out of the team's files.
+  of one with no `.ai/` folder at all go to the team project's `.ai/learnings/`, so give a
+  personal repository its own `.ai/learnings/` folder to keep them out of the team's files. With
+  only working files in its `.ai/`, it keeps its lessons too, but meets the stops listed above as
+  one with no `.ai/` does: where the folder holding it shows a team, which an `.ai/` there does with
+  no team map at all, a folder beside it or a team map there that cannot be read stops
+  `learnings-file`, `lint learnings` and `session-retrospective`'s extractor with exit 2, turns its
+  close line to `Safe to close: no - kit project unknown`, and leaves the `usage` runs recording
+  nothing. Its own `.ai/learnings/` folder ends that as well.
 - Every folder but the team repository itself while the team map is still kept in `AGENTS.md` (the
   old layout), until `service-index --write` moves the map into `.ai/team-map.md`.
 
@@ -348,7 +386,7 @@ git ls-remote https://github.com/lemmi-ukraine/lemmi-ai-kit refs/heads/main
 
 If the team [pins a numbered release](adoption-guide.md#stay-on-a-numbered-release) instead, set
 `ref` to the commit of that release's tag, and move it in the same change that moves the pin. Read it
-with the tag's name, such as `1.4.0`, in place of `<tag>`:
+with the tag's name, such as `1.5.0`, in place of `<tag>`:
 
 ```bash
 git ls-remote --exit-code https://github.com/lemmi-ukraine/lemmi-ai-kit 'refs/tags/<tag>' 'refs/tags/<tag>^{}'
@@ -517,6 +555,9 @@ Remove `share = true` from `.ai/kit-usage.toml`, or set it to `false`. From then
 nothing. The files already committed stay as plain JSONL lines, no member's ledger changes, and the
 job can stay: it still judges every change to the team folder. A file a run wrote before the switch
 went off is still named by the close line until it is committed or deleted.
+
+To stop the automatic counting as well, write `collect = false` in the same file of the project whose
+ledger it is. A hand-off, a close and a sweep still record there.
 
 When the team moves its kit pin to a release that has no `usage check`, remove the job and
 `share = true` in the same change. A job left in place exits 2, since the kit's command line then

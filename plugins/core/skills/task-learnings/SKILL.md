@@ -7,7 +7,7 @@ description: >
   Extract and record project learnings after task completion. Captures architecture
   decisions, pitfalls, patterns, and convention gaps discovered during implementation.
   Automatically updates the learnings store and relevant project rules. Use at the close of
-  every task, whatever its kind or size (code, documentation, a plan, an audit, a report),
+  every task but a tiny or Small one (code, documentation, a plan, an audit, a report),
   at a stop or hand-off before it (a light stop that a later session will close leaves it to that close), and when the AI
   discovers something non-obvious about the project.
 ---
@@ -18,7 +18,7 @@ description: >
 
 Run the learnings extraction process when any of these occur:
 
-- A task of any kind or size is completed, or stops at a gate or a hand-off (a light stop that a later session will close defers the extraction to that close; a finding already settled is still appended now)
+- At the close of every task but a tiny or Small one (a Small task answers the lesson question on the first page of `post-task-review`), or when a task stops at a gate or a hand-off (a light stop that a later session will close defers the extraction to that close; a finding already settled is still appended now)
 - A surprising or non-obvious behavior is discovered in the codebase
 - The human corrects the AI's approach or assumption
 - An external API or service behaves unexpectedly
@@ -27,24 +27,24 @@ Run the learnings extraction process when any of these occur:
 
 ## Learnings Extraction Process
 
-Follow these steps in order at the close of every task and at each event above:
+Follow these steps in order at the close of every task but a tiny or Small one and at each event above:
 
 A run that finds nothing new is a valid result, not a skipped step: say so in one line. When
 `post-task-review` runs, its Step 8 is this run. At a stop, a candidate that waits on an answer
 is not yet a finding and may wait if the report names it; a finding already settled is appended
 now, and Step 5's rule that the append itself is never deferred stands. Once a compaction hits this run, reread this page before continuing.
 
-### Step 0: Measure the Task's Sessions (counts always, interaction entries gated)
+### Step 0: Measure the Task's Sessions (Core counts by itself, interaction entries gated)
 
 Steps 1–8 extract from **recollection**, which is the weakest available evidence for the agent's
 *own* behavior: only findings dramatic enough to notice survive, and no count can be audited
 afterwards. This step measures instead, for the one class of finding recollection is worst at —
 how the human and the agent actually interacted.
 
-**At a hand-off and at the task's close, Step 0 always runs the extractor (items 1 to 5) and then
-usage append (the Counts paragraph after item 5), whatever the gate below decides.** The gate decides
-only whether the INTERACTION entries (items 6 to 8) are written: the counts are the kit's usage
-record, and a short clean session has uses to count too. A sub-agent runs neither (item 1's note).
+**In Claude Code, Core counts every session by itself, after it ended. This step only adds the task's
+name:** at a hand-off, and at the close of a task that has a spec or a hand-off, run the extractor
+(items 1 to 5) and usage append (the Counts paragraph after item 5), whatever the gate below decides.
+The gate is for the INTERACTION entries (items 6 to 8). A sub-agent runs neither (item 1's note). A Small task that the first page of `post-task-review` closes answers that page's lesson question and runs no Step 0: Core's own count, or the usage sweep of a later retrospective, records its sessions.
 
 **Gate — skip the interaction entries (items 6 to 8) when ALL of these hold** (no digest is read):
 
@@ -57,10 +57,10 @@ record, and a short clean session has uses to count too. A sub-agent runs neithe
 A session that delegated, or that closes a chain of sessions, never skips: what its sub-agents and
 earlier sessions hit is in no count it can see from its own calls.
 
-When the gate holds, say "no interaction signal — no interaction entries", run items 1 to 5 and the
-counts, skip items 6 to 8 and go to Step 1. A run that is at neither a hand-off nor the task's close
-(a finding mid-task) takes no counts: with the gate holding it skips Step 0 as it always did, and
-otherwise it runs items 1 to 8 and appends no counts.
+When the gate holds, say "no interaction signal — no interaction entries", skip items 6 to 8 and go to
+Step 1; run items 1 to 5 and the counts first only where the paragraph above asks for them. A close with
+no spec and no hand-off, and a finding mid-task, append no counts: with the gate holding they skip
+Step 0, and otherwise they run items 1 to 8.
 **A clean session is a valid result, not a skipped step.**
 
 > **Do not read the gate off the extractor's first-user-message field.** When a session opens with a
@@ -70,7 +70,7 @@ otherwise it runs items 1 to 8 and appends no counts.
 > chain), not from a summary field that can be empty for a reason unrelated to the session's
 > content.
 
-**The measurement** (items 1 to 5 always at a hand-off and at the close; items 6 to 8 unless the gate holds):
+**The measurement** (items 1 to 5 as the first paragraph says; items 6 to 8 unless the gate holds):
 
 1. **Resolve THIS session's id** — on Claude Code print `CLAUDE_CODE_SESSION_ID`; where it is empty, take the id from
    the name of this session's transcript file (`<SESSION-ID>.jsonl`) in the project's folder under
@@ -112,7 +112,7 @@ otherwise it runs items 1 to 8 and appends no counts.
 2. **Run the extractor from the project root, scoped by session id:**
 
    ```bash
-   uv tool run --python "~=3.11" python -B -E "${CLAUDE_PLUGIN_ROOT}/skills/session-retrospective/scripts/extract_sessions.py" \
+   uv tool run --python "~=3.11" python -B -E "${CLAUDE_PLUGIN_ROOT}/skills/task-learnings/scripts/extract_sessions.py" \
      .ai/tmp/task-learnings/<SESSION-ID>/ --session <SESSION-ID> \
      [--sessions-from <HAND-OFF>] --digest --self-check
    ```
@@ -161,7 +161,7 @@ otherwise it runs items 1 to 8 and appends no counts.
    learnings append — but do **not** write interaction entries from recollection to compensate.
    State that the measurement failed and move on.
 
-   **Counts — usage append, at a hand-off and at the task's close, whatever the gate decided.** The
+   **Counts — usage append, where the first paragraph asks for it, whatever the gate decided.** The
    extractor's `aggregate.json` (in `.ai/tmp/task-learnings/<SESSION-ID>/` under the kit project the extractor names on stderr as `kit project: <path>`, else under the project root) holds
    what its measured sessions used: kit skills and commands, Claude Code tools, shell programs. One run
    of the command below records them in the project's usage ledger, which git ignores: at a close the
@@ -406,10 +406,10 @@ Fifteen days later the identical defect blocked the pipeline again.
    `unknown` for `{N}`. If the store holds **> 25 entries** OR the last drain is **≥ 7 days old** (the newest `CONSOLIDATION`
    entry in that kit project's `.ai/ai-changelog.md` whose `- **Drained:** N entries` line has N above 0; one without the line counts
    as drained), you MUST surface one line in your user-facing output: `intake at {N} entries, last drain {D} days ago →
-   run /lemmi-ai-kit-core:learning-consolidator`. Never refuse or defer the append itself (a lost learning is worse
-   than a fat store) — up to 100 entries the surfaced line is the enforcement. This is the capture-side twin of the
-   consolidator's cadence guard; the 06-23→07-16 lapse grew the buffer to 115 entries because nothing at append time
-   said so.
+   run /lemmi-ai-kit-learning:learning-consolidator`. When your list of skills does not hold that skill, its plugin is off or not installed: end the
+   line with `(install the plugin lemmi-ai-kit-learning@lemmi)` and go on. Never refuse or defer the append itself (a lost learning is worse
+   than a fat store) — up to 100 entries the surfaced line is the enforcement. This is the capture-side twin of the consolidator's
+   cadence guard; the 06-23→07-16 lapse grew the buffer to 115 entries because nothing at append time said so.
    **Above 100 entries (a starting value) ask as well, once:** one store went from 38 entries to 360 as 13 sessions in
    14 days printed the line, none starting a drain, since a drain waits for the operator's yes: the one plan
    written was never approved, and no session had asked in a question dialog. The session that talks to the operator puts

@@ -587,6 +587,104 @@ def test_a_diff_tool_of_the_users_own_hides_no_changed_name(
     assert (set_up.returncode, set_up.stdout) == (plain.returncode, plain.stdout)
 
 
+_GENERATED_BASE = "def removed_helper():\n    return 1\n\n\ndef build(\n    first,\n):\n    return first\n"
+_GENERATED_TASK = "def added_helper():\n    return 1\n\n\ndef build(\n    first,\n    second,\n):\n    return first\n"
+
+
+@pytest.mark.parametrize(
+    ("attribute", "config"),
+    [
+        ("-diff", ()),
+        ("binary", ()),
+        ("diff=blob", (("diff.blob.binary", "true"),)),
+    ],
+    ids=["-diff", "the binary macro", "a binary diff driver"],
+)
+def test_a_code_file_git_shows_as_binary_still_gives_its_changed_names(
+    tmp_path: Path, attribute: str, config: tuple[tuple[str, str], ...]
+) -> None:
+    """Generated code is often marked so. Its names have readers in code written by hand, and
+    without them section 3 reported 0 derived names for a change it had not read."""
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / ".gitattributes", f"*_gen.py {attribute}\n")
+    for key, value in config:
+        _git(repo, "config", key, value)
+    _write(repo / "src" / "schema_gen.py", _GENERATED_BASE)
+    _write(repo / "src" / "reader.py", "from schema_gen import removed_helper\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "generated")
+    _write(repo / "src" / "schema_gen.py", _GENERATED_TASK)
+    assert "Binary files" in _git(repo, "diff", "HEAD"), "control: git shows no hunk"
+    run = _run(repo)
+    lines = _section(run, 3)
+    text = "\n".join(lines)
+    for header in (
+        "added_helper (added): ",
+        "build (signature changed): ",
+        "removed_helper (removed): ",
+    ):
+        assert re.search(f"^{re.escape(header)}", text, re.MULTILINE), text
+    assert any(
+        re.fullmatch(r"\s+UNKNOWN\s+src/reader\.py\s+1 hit\(s\)", x) for x in lines
+    ), text
+
+
+def test_a_binary_file_with_a_code_extension_does_not_stop_the_diff_being_read(
+    tmp_path: Path,
+) -> None:
+    """A video named `.ts` is such a file. The diff of the code files is asked for as text, so its
+    bytes are lines of it: only a line feed may end one, as in git, or the bytes after a form feed
+    or a lone carriage return are read as a hunk header of their own. In a text file, too, a form
+    feed ends no line: a definition behind one keeps its name."""
+    repo = _base_repo(tmp_path / "repo")
+    (repo / "src" / "clip.ts").write_bytes(b"\x00one\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "a clip")
+    (repo / "src" / "clip.ts").write_bytes(
+        b"\x00two\x0c@@ a\r@@ b\r+def ghost_name():\n"
+    )
+    paged = "def alpha(x, y):\n    return x\n\x0cdef paged_helper():\n    return 2\n"
+    _write(repo / "src" / "app.py", paged)
+    run = _run(repo)
+    assert "the diff could not be read" not in run.result.stdout, run.result.stdout
+    text = "\n".join(_section(run, 3))
+    assert re.search(r"^alpha \(signature changed\): ", text, re.MULTILINE), text
+    assert re.search(r"^paged_helper \(added\): ", text, re.MULTILINE), text
+    assert "ghost_name" not in text, (
+        "bytes behind a carriage return are no line of their own"
+    )
+
+
+def test_a_name_from_a_file_git_shows_as_binary_pushes_no_other_past_the_cap(
+    tmp_path: Path,
+) -> None:
+    """A regenerated file can hold thousands of names. They are searched after the names of the
+    files git shows as text, so the cap drops none that was searched before such a file was read."""
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / ".gitattributes", "*_gen.py -diff\n")
+    _write(
+        repo / "src" / "schema_gen.py",
+        "def aaa_build(\n    first,\n):\n    return first\n",
+    )
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "generated")
+    _write(
+        repo / "src" / "schema_gen.py",
+        "def aaa_build(\n    first,\n    second,\n):\n    return first\n\n\ndef aaa_made():\n    return 1\n",
+    )
+    _write(
+        repo / "src" / "app.py",
+        "def alpha(x, y):\n    return x\n\n\ndef beta():\n    return 1\n",
+    )
+    run = _run(repo, "--max-symbols", "1")
+    text = "\n".join(_section(run, 3))
+    assert re.search(r"^alpha \(signature changed\): ", text, re.MULTILINE), text
+    assert (
+        "NOT CHECKED: dependents: 2 symbol(s) not searched (over --max-symbols 1): "
+        "aaa_build, aaa_made" in run.result.stdout
+    ), run.result.stdout
+
+
 @pytest.mark.parametrize("setting", ["diff.interHunkContext", "GIT_DIFF_OPTS"])
 def test_context_lines_that_the_user_asks_for_hide_no_changed_name(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, setting: str
@@ -1475,12 +1573,15 @@ def test_the_summary_line_counts_sections_not_checked_and_skipped(tasked: _Run) 
 
 
 def test_the_skill_points_at_the_script_in_at_most_three_added_lines() -> None:
-    lines = (_SKILL / "SKILL.md").read_text(encoding="utf-8").splitlines()
+    full_review = _SKILL / "references" / "full-review.md"
     pointer = [
-        line for line in lines if "${CLAUDE_SKILL_DIR}/scripts/review_core.py" in line
+        line
+        for line in full_review.read_text(encoding="utf-8").splitlines()
+        if "${CLAUDE_SKILL_DIR}/scripts/review_core.py" in line
     ]
-    assert pointer, "SKILL.md must name the script by its skill-relative path"
+    assert pointer, "full-review.md must name the script by its skill-relative path"
     assert _SCRIPT.is_file()
+    lines = (_SKILL / "SKILL.md").read_text(encoding="utf-8").splitlines()
     assert len(lines) <= checks.MAX_SKILL_LINES, (
         f"{checks.MAX_SKILL_LINES} lines by `wc -l` is the most the skill audit allows"
     )

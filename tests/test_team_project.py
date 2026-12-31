@@ -424,13 +424,16 @@ def test_status_names_the_services_whose_lessons_stay_in_them(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The team-status-blind-spots task: `status` names a service exactly when `learnings-file`,
-    run there, picks a file inside it: an `.ai/` with one empty folder, and one git ignores. It
-    counts neither as left. The control has no `.ai/`."""
-    names = ("plain", "empty", "ignored")
+    run there, picks a file inside it: an `.ai/` with one empty folder of a name the kit does not
+    know, and one git ignores. It counts neither as left. The controls: `plain` has no `.ai/`, and
+    `working` one with only task notes, which is passed over (kit-project-local-only#TC-10), so
+    neither is named and the lessons of both go to the team project."""
+    names = ("plain", "empty", "ignored", "working")
     project = team(tmp_path, [(name, url(name)) for name in names])
     for name in names:
         repository(project / name, origin=url(name), commit=True)
-    (project / "empty" / ".ai" / "tasks").mkdir(parents=True)
+    (project / "empty" / ".ai" / "notes").mkdir(parents=True)
+    (project / "working" / ".ai" / "tasks").mkdir(parents=True)
     write(project / "ignored" / ".gitignore", ".ai/\n")
     write(project / "ignored" / ".ai" / "note.md", "a note\n")
     with_team_block(project, *names)
@@ -1007,11 +1010,6 @@ def unborn(orders: Path) -> None:
     git(orders, "switch", "-q", "--orphan", "new")
 
 
-def split_list(orders: Path) -> None:
-    git(orders, "update-index", "--split-index")
-    (orders / "a.txt").unlink()
-
-
 def cut_list(orders: Path) -> None:
     index = orders / ".git" / "index"
     index.write_bytes(index.read_bytes()[:90])
@@ -1052,7 +1050,6 @@ def submodule_not_fetched(orders: Path) -> None:
         sparse,
         in_conflict,
         unborn,
-        split_list,
         cut_list,
         empty_list,
         bare_with_worktrees,
@@ -1201,9 +1198,13 @@ def test_a_clone_killed_in_its_fetch_is_not_ready_where_its_packs_may_not_be_lis
     tmp_path: Path, capsys: pytest.CaptureFixture[str], folder: str, mode: int
 ) -> None:
     """The part of a pack is all that such a clone has. The answer is one on every version of Python:
-    `Path.glob` gives nothing for a folder it may not list, from 3.13 on below a closed one too."""
-    project = ready_team(tmp_path)
+    `Path.glob` gives nothing for a folder it may not list, from 3.13 on below a closed one too. The
+    folder is named on that service's line, and the run goes on to the other services."""
+    project = team(tmp_path, [("orders", url("orders")), ("billing", url("billing"))])
     orders = project / "orders"
+    repository(orders, origin=url("orders"))
+    repository(project / "billing", origin=url("billing"))
+    with_team_block(project, "orders", "billing")
     assert cli(capsys, "status", project).lines[-1] == "status: ready"
     killed_by_an_older_git(orders / ".git")
     line = service_line(cli(capsys, "status", project))
@@ -1215,8 +1216,12 @@ def test_a_clone_killed_in_its_fetch_is_not_ready_where_its_packs_may_not_be_lis
         run = cli(capsys, "status", project)
     finally:
         closed.chmod(before)
-    packs = (orders / ".git" / "objects" / "pack").resolve()
-    assert run.lines == [f"error: [Errno 13] Permission denied: '{packs}'"], run.out
+    assert service_line(run) == (
+        "orders: could not measure: orders/.git/objects/pack: it could not be listed "
+        "(PermissionError)"
+    ), run.out
+    assert service_line(run, "billing") == "billing: present", run.out
+    assert run.lines[-1] == "status: could not measure", run.out
     assert run.code == 2, run.out
 
 
@@ -1305,6 +1310,61 @@ def test_a_clone_without_a_checkout_is_named_wherever_its_commit_is_noted(
         line.startswith("orders: present, without its files: ") for line in run.lines
     ), run.out
     assert run.code == 1
+
+
+SPLIT = (
+    "orders: present: whether all its files are there was not checked, since git keeps a part of "
+    "its list of files in a second file (core.splitIndex); `git status` there lists as deleted "
+    "each one that is missing"
+)
+
+
+@pytest.mark.parametrize("half", [True, False])
+def test_a_split_list_of_files_is_not_taken_for_the_whole_list(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], half: bool
+) -> None:
+    """With `core.splitIndex` the names of the files lie partly in a second file, which the kit does
+    not read. It then says nothing about which files are there, for a clone whose checkout failed and
+    for a finished one alike, and says that it did not check."""
+    project = team(tmp_path, [("orders", url("orders"))])
+    orders = project / "orders"
+    broken = ["-c", "filter.broken.required=true", "-c", "filter.broken.smudge=false"]
+    done = subprocess.run(
+        [
+            "git",
+            *(broken if half else []),
+            "clone",
+            "-q",
+            str(shared(tmp_path)),
+            str(orders),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert ("Clone succeeded, but checkout failed" in done.stderr) is half, done.stderr
+    # git writes a clone's first list whole; a later write of the list, this one or any, splits it.
+    git(orders, "update-index", "--split-index")
+    assert list((orders / ".git").glob("sharedindex.*")), "no split list to test with"
+    git(orders, "remote", "set-url", "origin", url("orders"))
+    run = cli(capsys, "status", project)
+    assert service_line(run) == SPLIT, run.out
+
+
+def test_the_line_on_a_split_list_stays_beside_the_one_on_an_own_ai_folder(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = team(tmp_path, [("orders", url("orders"))])
+    orders = project / "orders"
+    git(tmp_path, "clone", "-q", str(shared(tmp_path)), str(orders))
+    git(orders, "remote", "set-url", "origin", url("orders"))
+    git(orders, "update-index", "--split-index")
+    (orders / ".ai" / "unknown").mkdir(parents=True)
+    run = cli(capsys, "status", project)
+    assert service_line(run) == (
+        f"{SPLIT}; sessions there use its own .ai/ folder for lessons and usage, not the team "
+        "project's (not counted as left)"
+    ), run.out
 
 
 def test_a_clone_of_a_repository_with_no_commit_lacks_no_file(
@@ -2836,6 +2896,17 @@ def test_the_local_only_folders_are_the_ones_the_scaffold_seeds() -> None:
     """team-project-collaboration#TC-96, the folder list: `preflight` refuses a file under the
     same local-only folders the scaffold seeds, two copies of one fact held equal."""
     assert team_project.LOCAL_ONLY_FOLDERS == scaffold._LOCAL_ONLY_FOLDERS  # pyright: ignore[reportPrivateUsage]
+
+
+def test_each_local_only_folder_is_a_working_folder_or_one_the_service_keeps() -> None:
+    """kit-project-local-only#TC-09: a `.ai/` that holds only working folders is passed over
+    (`workspace.WORKING_FOLDERS`). Every local-only folder is one of them, or one of the two named
+    here, which stay the service's own: a usage ledger and a record of an approved drain. `tasks`
+    is the one working folder from outside that list. A local-only folder added later fails here
+    until somebody decides about it."""
+    local = frozenset(team_project.LOCAL_ONLY_FOLDERS)
+    assert local - workspace.WORKING_FOLDERS == {"usage", "consolidation-gates"}
+    assert workspace.WORKING_FOLDERS - local == {"tasks"}
 
 
 # --- the command contacts no remote (Function) ----------------------------------------------
@@ -5337,6 +5408,22 @@ def test_a_file_that_must_stay_here_and_is_only_staged_says_so(
     assert refused(check(capsys, member)) == [in_local_only(path, folder)]
     (member / path).unlink()
     assert refused(check(capsys, member)) == [in_local_only(path, folder, STAGED)]
+
+
+def test_a_key_file_that_has_lost_its_first_line_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    member = pushed_member(tmp_path)
+    mac = "a7" * 20
+    write(member / "a.txt", "private part\nPrivate-" + f"MAC: {mac}\n")
+    write(member / "b.txt", "body\n---- END SSH2 " + "PRIVATE KEY ----\n")
+    run = check(capsys, member)
+    said = "holds a private key block; "
+    assert [line.split(said)[0] for line in refused(run)] == [
+        "refused: a.txt:2: ",
+        "refused: b.txt:2: ",
+    ], run.out
+    assert run.code == 1 and mac not in run.out, run.out
 
 
 @pytest.mark.parametrize("line_end", ["\n", "\\n"], ids=["key file", "JSON"])

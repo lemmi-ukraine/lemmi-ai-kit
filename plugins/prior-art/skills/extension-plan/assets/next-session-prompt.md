@@ -19,7 +19,7 @@ planning work in the main thread is what overflowed.
 ## 0. Prerequisites
 
 - Packs: {{the packs this plan needs, each with what uses it: Orchestration for initiative-planner, Core for
-  spec-driven-dev, plan-critic and test-planner, Skill Authoring when a suggestion becomes a skill}}.
+  plan-critic, Planning for spec-driven-dev, QA for test-planner, Skill Authoring when a suggestion becomes a skill}}.
 - {{for each pack not installed: "Install <pack> through the host's plugin manager before you start", else
   None}}
 
@@ -62,7 +62,7 @@ Everything here was true at {{UTC time the prompt was written}}. Before acting o
    shipped or in flight" fields. Every suggestion becomes a slice task, a measure-first slice, or a dated
    deferral with its reason (in an onboarding run, a `proposal`: section 4a). Run
    `/lemmi-ai-kit-core:plan-critic` on each plan file, twice, then stop for the owner's approval.
-2. **For each slice, `/lemmi-ai-kit-core:spec-driven-dev`**, written by a sub-agent from a brief that names
+2. **For each slice, `/lemmi-ai-kit-planning:spec-driven-dev`**, written by a sub-agent from a brief that names
    the slice's suggestion numbers, the plan path and the catalogue ids. A tier M slice starts with its
    measurement and closes with its record when the measurement finds nothing. A suggestion that becomes a skill
    runs through `/lemmi-ai-kit-skill-authoring:skill-creation-workflow`, with the analysis' evidence as its

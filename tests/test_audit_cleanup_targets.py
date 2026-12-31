@@ -2749,6 +2749,539 @@ def test_refs_does_not_take_the_file_of_another_initiative_for_the_target(
     assert result.returncode == 0, _both(result)
 
 
+_T4 = ".specs/billing/briefs/T4.md"
+_SPEC = "Spec: `.specs/billing/`\n\n"
+
+# A page elsewhere that names the initiative, and the file by its path from there: the page and its text.
+_TOLD = {
+    "a hand-off": (".ai/handoffs/2026-01-02-next.md", f"{_SPEC}Run `briefs/T4.md`"),
+    "a task page": ("tasks/BUG-late-refund.md", f"{_SPEC}Next: run briefs/T4.md first"),
+    "a page of another initiative": (
+        ".specs/mail/overview.md",
+        "after billing: briefs/T4.md",
+    ),
+    "a task page of its name": ("tasks/FEATURE-billing.md", "run `briefs/T4.md`"),
+    "a hand-off of its name": (
+        ".ai/handoffs/2026-01-02-billing--close.md",
+        "run `briefs/T4.md`",
+    ),
+    "a page of its name": ("docs/billing.md", "run `briefs/T4.md`"),
+    "in a folder of its name": ("docs/billing/a.md", "run `briefs/T4.md`"),
+    "as a link": ("docs/a.md", f"{_SPEC}see [the brief](briefs/T4.md)"),
+    "at the end of a sentence": ("docs/a.md", f"{_SPEC}Then run briefs/T4.md."),
+    "with a line number": ("docs/a.md", f"{_SPEC}see briefs/T4.md:12"),
+    "with a line number, quoted": ("docs/a.md", f"{_SPEC}see `briefs/T4.md:12`"),
+    "with an anchor": ("docs/a.md", f"{_SPEC}see [it](briefs/T4.md#scope)"),
+    "with ./": ("docs/a.md", f"{_SPEC}bash ./briefs/T4.md"),
+    "with a backslash": ("docs/a.md", f"{_SPEC}run briefs\\T4.md"),
+    "in bold": ("docs/a.md", f"{_SPEC}run **briefs/T4.md**"),
+    "in a table": ("docs/a.md", "| billing |briefs/T4.md|"),
+    "behind a letter": ("docs/a.md", "S = .specs/billing\n\nRun `S/briefs/T4.md`"),
+    "behind a word": ("docs/a.md", "PLAN: .specs/billing\n\n[T4](PLAN/briefs/T4.md)"),
+    "behind a letter, Windows": ("docs/a.md", f"{_SPEC}run S\\briefs\\T4.md"),
+    "behind a letter and a digit": ("docs/a.md", f"{_SPEC}Run `S1/briefs/T4.md`"),
+    "behind two words": ("docs/a.md", f"{_SPEC}Run `SPEC_DIR/briefs/T4.md`"),
+    "behind brackets": ("docs/a.md", f"{_SPEC}Run <spec folder>/briefs/T4.md"),
+    "behind a letter, at home": (".specs/billing/a.md", "Run `S/briefs/T4.md`"),
+    "in underscores": ("docs/a.md", f"{_SPEC}run __briefs/T4.md__ first"),
+    "behind a long dash": ("docs/a.md", f"{_SPEC}the brief\u2014briefs/T4.md"),
+    "behind an arrow": ("docs/a.md", f"{_SPEC}next \u2192briefs/T4.md"),
+    "behind a plus": ("docs/a.md", f"{_SPEC}T3 +briefs/T4.md"),
+    "behind a bullet": ("docs/a.md", f"{_SPEC}\u2022briefs/T4.md"),
+    "behind a hyphen": ("docs/a.md", f"{_SPEC}-briefs/T4.md"),
+    "a letter behind a long dash": ("docs/a.md", f"{_SPEC}read\u2014S/briefs/T4.md"),
+    "a letter in underscores": ("docs/a.md", f"{_SPEC}run _S/briefs/T4.md_"),
+    "behind two letters": ("docs/a.md", f"{_SPEC}run S/L/briefs/T4.md"),
+    "behind a letter and two slashes": ("docs/a.md", f"{_SPEC}run S//briefs/T4.md"),
+}
+
+
+@pytest.mark.parametrize("removed", [False, True])
+@pytest.mark.parametrize("case", _TOLD)
+def test_refs_sees_a_file_by_its_path_from_an_initiative_that_the_page_names(
+    consumer: Consumer, case: str, removed: bool
+) -> None:
+    """A hand-off sends the next session to it, and the answer was that nobody names it."""
+    reader, text = _TOLD[case]
+    repo = _lay(consumer, {_T4: "x", ".specs/mail/spec.md": "x", reader: text})
+    if removed:
+        _git(repo, "rm", "-q", "--", _T4)
+        _commit(repo, "the brief goes")
+
+    result = _audit(consumer, "refs", "--target", _T4)
+
+    assert result.returncode == 1, _both(result)
+    assert _listed(result.stdout) == {reader}, _both(result)
+
+
+_ACCENT = "bri\u00e9fs/T4.md"
+_INNER = "fix/.specs/billing/briefs/T4.md"
+
+
+@pytest.mark.parametrize(
+    ("target", "text"),
+    [
+        (f".specs/mail/{_INNER}", f"mail: run {_INNER}"),
+        (f".specs/billing/{_ACCENT}", _SPEC + unicodedata.normalize("NFD", _ACCENT)),
+    ],
+    ids=["from the outer of two spec folders", "in the other Unicode form"],
+)
+def test_refs_sees_such_a_path_in_each_form(
+    consumer: Consumer, target: str, text: str
+) -> None:
+    _lay(consumer, {target: "x", "docs/a.md": text})
+
+    result = _audit(consumer, "refs", "--target", target)
+
+    assert result.returncode == 1, _both(result)
+    assert _listed(result.stdout) == {"docs/a.md"}, _both(result)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs a right to link")
+def test_refs_sees_a_file_of_an_initiative_that_is_a_link(consumer: Consumer) -> None:
+    page = f"{_SPEC}Run `briefs/T4.md`"
+    repo = _lay(consumer, {"store/billing/briefs/T4.md": "x", "docs/a.md": page})
+    (repo / ".specs").mkdir(exist_ok=True)
+    (repo / ".specs/billing").symlink_to("../store/billing", target_is_directory=True)
+
+    result = _audit(consumer, "refs", "--target", _T4)
+
+    assert result.returncode == 1, _both(result)
+    assert _listed(result.stdout) == {"docs/a.md"}, _both(result)
+
+
+def test_refs_sees_a_file_two_folders_below_an_initiative_that_the_page_names(
+    consumer: Consumer,
+) -> None:
+    """Its whole path from the initiative names it, and no shorter one."""
+    held = {".specs/billing/eval/W4/a.md": "x"}
+    pages = {"docs/a.md": "eval/W4/a.md", "docs/b.md": "W4/a.md", "docs/c.md": "a.md"}
+    _lay(consumer, {**held, **{one: _SPEC + line for one, line in pages.items()}})
+
+    result = _audit(consumer, "refs", "--target", ".specs/billing/eval/W4/a.md")
+
+    assert _listed(result.stdout) == {"docs/a.md"}, _both(result)
+
+
+# A mark that belongs to the name, and no mark at all: the files of a case and the line of the page.
+_NOT_GLUED: dict[str, tuple[list[str], str]] = {
+    "a folder of just that name": (["_briefs/T4.md"], "run _briefs/T4.md"),
+    "a file nearer to the page": (["briefs/T4.md"], "run +briefs/T4.md"),
+    "a longer name with _": ([], "run my_briefs/T4.md"),
+    "a longer name with -": ([], "run old-briefs/T4.md"),
+    "a longer name with +": ([], "run old+briefs/T4.md"),
+    "a letter in a longer name": ([], "run my_S/briefs/T4.md"),
+}
+
+
+@pytest.mark.parametrize("case", _NOT_GLUED)
+def test_refs_keeps_a_mark_that_belongs_to_a_name(
+    consumer: Consumer, case: str
+) -> None:
+    held, line = _NOT_GLUED[case]
+    files = {one: "x" for one in (_T4, *held)}
+    _lay(consumer, {**files, "docs/a.md": f"{_SPEC}{line}"})
+
+    result = _audit(consumer, "refs", "--target", _T4)
+
+    assert _listed(result.stdout) == set(), _both(result)
+    assert result.returncode == 0, _both(result)
+
+
+# A folder of the initiative whose name holds a mark that may also be glued before a path.
+_MARKED = ["_drafts", "__eval__", "-old", "+new", "a\u2014b", "a\u2192b"]
+
+
+@pytest.mark.parametrize("behind", ["", "S/", "_"], ids=["bare", "a letter", "glued"])
+@pytest.mark.parametrize("folder", _MARKED)
+def test_refs_still_counts_a_folder_whose_name_holds_such_a_mark(
+    consumer: Consumer, folder: str, behind: str
+) -> None:
+    """Read without its mark alone, the line named nothing and the file got a pass."""
+    target = f".specs/billing/{folder}/x.md"
+    _lay(consumer, {target: "x", "docs/a.md": f"{_SPEC}run {behind}{folder}/x.md"})
+
+    result = _audit(consumer, "refs", "--target", target)
+
+    assert result.returncode == 1, _both(result)
+    assert _listed(result.stdout) == {"docs/a.md"}, _both(result)
+
+
+def test_refs_cuts_no_word_of_a_folder_whose_name_holds_a_dash(
+    consumer: Consumer,
+) -> None:
+    target = ".specs/billing/a\u2014b/x.md"
+    _lay(consumer, {target: "x", "docs/a.md": f"{_SPEC}run za\u2014b/x.md"})
+
+    result = _audit(consumer, "refs", "--target", target)
+
+    assert _listed(result.stdout) == set(), _both(result)
+    assert result.returncode == 0, _both(result)
+
+
+@pytest.mark.parametrize("behind", ["S/", "S/L/"], ids=["one letter", "two letters"])
+def test_refs_still_sees_a_folder_in_capitals_behind_a_stand_in(
+    consumer: Consumer, behind: str
+) -> None:
+    """`W4/` is a folder of the initiative and reads like a stand-in: taken for one, the line named nothing."""
+    target = ".specs/billing/W4/a.md"
+    _lay(consumer, {target: "x", "docs/a.md": f"{_SPEC}run {behind}W4/a.md"})
+
+    result = _audit(consumer, "refs", "--target", target)
+
+    assert result.returncode == 1, _both(result)
+    assert _listed(result.stdout) == {"docs/a.md"}, _both(result)
+
+
+# Runs the script and says how often it listed a folder: an audit hook sees each call and changes none.
+_LISTINGS = """
+import atexit, runpy, sys
+asked = []
+sys.addaudithook(lambda event, args: asked.append(1) if event == "os.listdir" else None)
+atexit.register(lambda: print("LISTINGS", len(asked), file=sys.stderr))
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+
+def test_the_disk_behind_a_name_is_looked_at_once_for_the_run(
+    consumer: Consumer,
+) -> None:
+    """Each line with `CI/` beside a folder `CI` listed every folder down to it again: a log of 10,000
+    such lines took 43 s."""
+    _lay(consumer, {_T4: "x", "CI/a.yaml": "x"})
+    listed: list[str] = []
+    for lines in (1, 20):
+        page = _SPEC + "\n".join(["CI/a step: read S/briefs/T4.md"] * lines)
+        _lay(consumer, {"docs/log.md": page})
+
+        result = _audit(consumer, "refs", "--target", _T4, start=("-c", _LISTINGS))
+
+        assert f"live inbound references : {lines} " in result.stdout, _both(result)
+        listed += re.findall(r"^LISTINGS (\d+)$", result.stderr, re.MULTILINE)
+
+    assert len(listed) == 2 and int(listed[0]) > 0, listed
+    assert listed[0] == listed[1], listed
+
+
+@_modes_hold
+def test_refs_asks_no_specs_folder_that_may_not_be_listed_for_another_file(
+    consumer: Consumer,
+) -> None:
+    """The note below a line looks into the `.specs` of each folder around the page."""
+    page = f"{_SPEC}run briefs/T4.md"
+    files = {_T4: "x", "sub/docs/a.md": page, "sub/.specs/mail/briefs/T4.md": "x"}
+    shut = _lay(consumer, files) / "sub" / ".specs"
+    shut.chmod(0)
+    try:
+        result = _audit(consumer, "refs", "--target", _T4)
+    finally:
+        shut.chmod(0o755)
+
+    assert result.returncode == 1, _both(result)
+    assert _listed(result.stdout) == {"sub/docs/a.md"}, _both(result)
+
+
+@_modes_hold
+@pytest.mark.parametrize("command", _SWEEPS)
+@pytest.mark.parametrize("leads_to", ["in/t.md", "in"], ids=["file", "folder"])
+def test_a_sweep_does_not_pass_a_link_into_a_folder_it_may_not_open(
+    consumer: Consumer, tmp_path: Path, leads_to: str, command: str
+) -> None:
+    """Nobody names the link here, so nothing looked at what it leads to, and the answer was a pass."""
+    shut = tmp_path / "outside"
+    _write(shut, "in/t.md", "x\n")
+    repo = _lay(consumer, {"keep.md": "nothing"})
+    (repo / "lnk").symlink_to(shut / leads_to)
+    shut.chmod(0)
+    try:
+        result = _audit(consumer, command, "--target", "lnk")
+    finally:
+        shut.chmod(0o755)
+
+    _assert_not_measured(result, "Permission denied")
+
+
+@pytest.mark.parametrize("gone", ["unlinked", "staged", "committed"])
+def test_refs_still_sees_a_removed_file_without_an_ending_from_its_initiative(
+    consumer: Consumer, gone: str
+) -> None:
+    """Without its ending a removed file was read as a folder, and the sweep after the delete passed."""
+    target = ".specs/billing/scripts/run"
+    repo = _lay(consumer, {target: "x", "docs/a.md": f"{_SPEC}bash scripts/run"})
+    if gone == "unlinked":
+        (repo / target).unlink()
+    else:
+        _git(repo, "rm", "-q", "--", target)
+    if gone == "committed":
+        _commit(repo, "the script goes")
+
+    result = _audit(consumer, "refs", "--target", target)
+
+    assert result.returncode == 1, _both(result)
+    assert _listed(result.stdout) == {"docs/a.md"}, _both(result)
+
+
+@pytest.mark.parametrize("command", ["refs", "fundep", "extraction"])
+def test_a_control_character_of_a_page_is_written_out(
+    consumer: Consumer, command: str
+) -> None:
+    """A terminal acts on one: a log with colour codes wrote over the answer around its line."""
+    rates = ".specs/billing/rates.json"
+    line = f"\x1b[31mred\x07 {rates} \x9b2J\x7f\tend"
+    files = {rates: "{}", "docs/a.md": line, "m.sh": f"cat {line}"}
+    files[".specs/mail/roadmap.md"] = f"D-1 decided: {line}"
+    _lay(consumer, files)
+    records = ["--records", "roadmap.md"] if command == "extraction" else []
+
+    result = _audit(consumer, command, "--target", rates, *records)
+
+    assert "\\x1b[31mred\\x07" in result.stdout, _both(result)
+    assert "\\x9b2J\\x7f\tend" in result.stdout, _both(result)
+    assert not [
+        one
+        for one in result.stdout
+        if unicodedata.category(one) == "Cc" and one not in "\n\t"
+    ], _both(result)
+
+
+def test_a_folder_in_capitals_of_the_initiative_is_no_sign(consumer: Consumer) -> None:
+    """Read as a sign for a folder, `CI/` would go, and with it the only way to the file."""
+    held = {".specs/billing/CI/run.md": "x"}
+    _lay(consumer, {**held, "docs/a.md": f"{_SPEC}see CI/run.md"})
+
+    result = _audit(consumer, "refs", "--target", ".specs/billing/CI/run.md")
+
+    assert _listed(result.stdout) == {"docs/a.md"}, _both(result)
+
+
+def test_refs_gives_a_path_to_the_initiative_that_the_page_names(
+    consumer: Consumer,
+) -> None:
+    """Two initiatives hold a file of that path."""
+    held = {_T4: "x", ".specs/mail/briefs/T4.md": "x"}
+    _lay(consumer, {**held, "docs/a.md": "Spec: `.specs/mail/`\n\nRun `briefs/T4.md`"})
+
+    meant = _audit(consumer, "refs", "--target", ".specs/mail/briefs/T4.md")
+    other = _audit(consumer, "refs", "--target", _T4)
+
+    assert meant.returncode == 1, _both(meant)
+    assert _listed(meant.stdout) == {"docs/a.md"}, _both(meant)
+    assert other.returncode == 0, _both(other)
+
+
+_OR = re.compile(r"^ {8}\[the page may mean (.+) too\]$", re.MULTILINE)
+_ONE = "instead: it names that initiative"
+_SOME = "instead: it names those initiatives"
+_MAIL = f".specs/mail/briefs/T4.md {_ONE}"
+
+
+@pytest.mark.parametrize(
+    ("text", "said"),
+    [
+        ("billing and mail: run briefs/T4.md", [_MAIL]),
+        (
+            "billing, mail: briefs/T4.md\nand S/briefs/T4.md again",
+            [_MAIL, _MAIL],
+        ),
+        (
+            "billing, mail and a1: run briefs/T4.md",
+            [f".specs/a1/briefs/T4.md, .specs/mail/briefs/T4.md {_SOME}"],
+        ),
+        ("billing: run briefs/T4.md", []),
+        ("billing and mail: run .specs/billing/briefs/T4.md", []),
+        ("billing and docs: run briefs/T4.md", []),
+        (
+            "billing, mail, a1, a2 and a3: run briefs/T4.md",
+            [
+                ".specs/a1/briefs/T4.md, .specs/a2/briefs/T4.md, .specs/a3/briefs/T4.md"
+                f" and 1 more {_SOME}"
+            ],
+        ),
+    ],
+)
+def test_refs_says_which_other_file_a_line_may_mean(
+    consumer: Consumer, text: str, said: list[str]
+) -> None:
+    """The page names two initiatives that hold a file of that path: each stops, and a person reads the line."""
+    twins = {f".specs/{one}/briefs/T4.md": "x" for one in ("mail", "a1", "a2", "a3")}
+    _lay(consumer, {_T4: "x", ".specs/docs/spec.md": "x", **twins, "notes.md": text})
+
+    result = _audit(consumer, "refs", "--target", _T4)
+
+    assert result.returncode == 1, _both(result)
+    assert _listed(result.stdout) == {"notes.md"}, _both(result)
+    assert _OR.findall(result.stdout) == said, _both(result)
+
+
+@pytest.mark.parametrize(
+    ("copy", "reader", "said"),
+    [
+        (_T4, "b/docs/a.md", [f"b/{_T4} {_ONE}"]),
+        # Controls: no copy of that path lies there, or it lies in no folder around the page.
+        (".specs/billing/T4.md", "b/docs/a.md", []),
+        (_T4, "docs/a.md", []),
+    ],
+)
+def test_refs_says_which_copy_in_a_spec_folder_around_the_page_a_line_may_mean(
+    consumer: Consumer, copy: str, reader: str, said: list[str]
+) -> None:
+    """Two services have an initiative of one name: without the note nobody saw that the page means its own."""
+    held = {f"a/{_T4}": "x", f"b/{copy}": "x"}
+    _lay(consumer, {**held, reader: f"{_SPEC}Run briefs/T4.md"})
+
+    result = _audit(consumer, "refs", "--target", f"a/{_T4}")
+
+    assert result.returncode == 1, _both(result)
+    assert _listed(result.stdout) == {reader}, _both(result)
+    assert _OR.findall(result.stdout) == said, _both(result)
+
+
+@pytest.mark.parametrize("behind", ["  ", "\n        "])
+def test_a_page_that_holds_such_a_note_is_not_taken_for_the_answer(
+    consumer: Consumer, behind: str
+) -> None:
+    """A saved answer of `refs`: a person would write the line off. Mail holds no such file."""
+    note = f"[the page may mean {_MAIL} too]"
+    saved = f"{_SPEC}    docs/a.md:3: Run briefs/T4.md{behind}{note}"
+    _lay(consumer, {_T4: "x", ".specs/mail/spec.md": "x", "saved.md": saved})
+
+    result = _audit(consumer, "refs", "--target", _T4)
+
+    assert result.returncode == 1, _both(result)
+    assert _listed(result.stdout) == {"saved.md"}, _both(result)
+    assert _OR.findall(result.stdout) == [], _both(result)
+
+
+@pytest.mark.parametrize("held", ["spec/a.rb", ".specs/spec/a.md"])
+def test_a_folder_in_other_letter_case_does_not_hide_a_sign(
+    consumer: Consumer, held: str
+) -> None:
+    """A Mac finds `spec` for `SPEC`, and the answer was that nobody names the file."""
+    _lay(consumer, {_T4: "x", held: "x", "a.md": f"{_SPEC}Run SPEC/briefs/T4.md"})
+
+    result = _audit(consumer, "refs", "--target", _T4)
+
+    assert result.returncode == 1, _both(result)
+    assert _listed(result.stdout) == {"a.md"}, _both(result)
+
+
+# A page beside a nearer file of that path, its line, and the note below the line where `refs` counts it.
+_NEARER: dict[str, tuple[str, str, list[str] | None]] = {
+    "a letter": (".specs/mail/a.md", "Run S/briefs/T4.md", [_MAIL]),
+    "brackets": (".specs/mail/a.md", "Run <spec folder>/briefs/T4.md", [_MAIL]),
+    "a page at the root": ("a.md", "Run S/briefs/T4.md", []),
+    "both forms": (".specs/mail/a.md", "briefs/T4.md and S/briefs/T4.md", [_MAIL]),
+    # Controls: 0 before too.
+    "the plain path": (".specs/mail/a.md", "Run briefs/T4.md", None),
+    "beside a sign": (".specs/mail/a.md", "briefs/T4.md and S/briefs/T5.md", None),
+    "a folder that is there": (".specs/mail/a.md", "Run CI/briefs/T4.md", None),
+}
+
+
+@pytest.mark.parametrize("case", _NEARER)
+def test_a_file_nearer_to_the_page_is_not_meant_behind_a_sign(
+    consumer: Consumer, case: str
+) -> None:
+    """`S/` stands for the folder of billing: that mail or the root has a `briefs/T4.md` too says nothing."""
+    reader, line, said = _NEARER[case]
+    held = {one: "x" for one in (_T4, ".specs/mail/briefs/T4.md", "briefs/T4.md")}
+    _lay(consumer, {**held, "CI/a.yaml": "x", reader: f"{_SPEC}{line}"})
+
+    result = _audit(consumer, "refs", "--target", _T4)
+
+    assert result.returncode == (0 if said is None else 1), _both(result)
+    assert _listed(result.stdout) == (set() if said is None else {reader}), _both(
+        result
+    )
+    assert _OR.findall(result.stdout) == (said or []), _both(result)
+
+
+def test_what_the_plan_says_of_such_a_line_decides_about_no_other_file(
+    consumer: Consumer,
+) -> None:
+    """The words that the page gives for the row, in a plan: with a name in them `coverage` took the other file, or
+    the page that names it, for decided, and nobody had decided. The last plan is the control."""
+    page = (_SKILL / "SKILL.md").read_text(encoding="utf-8")
+    given = re.findall(r"write `(expected[^`]*)`", page)
+    words = [one for one in given if "goes too" not in one]
+    other, reader = ".specs/mail/briefs/T4.md", ".specs/log/notes.md"
+    fill = {"<n>": "1", "<file>": other, "<page>": reader}
+    said = [re.sub("<[^>]+>", lambda it: fill[it[0]], one) for one in words]
+    assert said, given
+    _lay(consumer, {_T4: "x", other: "x", reader: "billing, mail: briefs/T4.md"})
+
+    def missed(row: str, *roots: str) -> set[str]:
+        _write(consumer.repo, "plan.md", f"- {_T4}: delete; {row}\n")
+        plan = ("--per-file", "--plan", "plan.md")
+        runs = [_audit(consumer, "coverage", "--root", one, *plan) for one in roots]
+        return {one for one in (other, reader) for run in runs if one in run.stdout}
+
+    for one in said:
+        assert missed(one, ".specs/mail", ".specs/log") == {other, reader}, one
+    assert missed(f"expected, means {other}", ".specs/mail", ".specs/log") == {reader}
+
+
+# A page that does not name the file `.specs/billing/briefs/T4.md`, and why.
+_NOT_TOLD = {
+    "it names no initiative": ("docs/a.md", "run `briefs/T4.md`"),
+    "it names a longer name": (
+        "docs/a.md",
+        "Spec: `.specs/billing-v2/`\n\nRun `briefs/T4.md`",
+    ),
+    "its path holds a longer name": ("tasks/FEATURE-billing-v2.md", "`briefs/T4.md`"),
+    "its path ends in the name": ("tasks/BUG-old-billing.md", "`briefs/T4.md`"),
+    "it names another file": ("docs/a.md", f"{_SPEC}Run `briefs/T5.md`"),
+    "it names a longer file": ("docs/a.md", f"{_SPEC}Run `briefs/T4.md.bak`"),
+    "the bare name": ("docs/a.md", f"{_SPEC}Run `T4.md`"),
+    "a longer path": ("docs/a.md", f"{_SPEC}Run `old-briefs/T4.md`"),
+    "a path below another folder": ("docs/a.md", f"{_SPEC}Run `old/briefs/T4.md`"),
+    "a path behind a variable": ("docs/a.md", f'{_SPEC}cat "$briefs/T4.md"'),
+    "a path from the folder above": ("docs/a.md", f"{_SPEC}Run `../briefs/T4.md`"),
+    "a file that is there": ("lib/a.md", f"{_SPEC}Run `briefs/T4.md`"),
+    "a file that is there, one up": ("lib/api/a.md", f"{_SPEC}Run `briefs/T4.md`"),
+    "a file of the page's own initiative": (
+        ".specs/mail/spec.md",
+        "after billing: `briefs/T4.md`",
+    ),
+    "the file itself": (_T4, f"{_SPEC}This is `briefs/T4.md`"),
+    "a letter, no initiative": ("docs/a.md", "Run `S/briefs/T4.md`"),
+    "a letter and a folder": ("docs/a.md", f"{_SPEC}Run `S/old/briefs/T4.md`"),
+    "a letter in the path": ("docs/a.md", f"{_SPEC}Run `briefs/S/T4.md`"),
+    "a letter behind a variable": ("docs/a.md", f"{_SPEC}cat $S/briefs/T4.md"),
+    "a letter from the folder above": ("docs/a.md", f"{_SPEC}Run ../S/briefs/T4.md"),
+    "a folder in capitals": ("docs/a.md", f"{_SPEC}Run `CI/briefs/T4.md`"),
+    "another initiative in brackets": ("docs/a.md", f"{_SPEC}<mail>/briefs/T4.md"),
+    "every initiative": ("docs/a.md", f"{_SPEC}Read each .specs/<name>/briefs/T4.md"),
+}
+
+
+@pytest.mark.parametrize("case", _NOT_TOLD)
+def test_refs_passes_over_a_page_that_does_not_name_the_file(
+    consumer: Consumer, case: str
+) -> None:
+    reader, text = _NOT_TOLD[case]
+    held = {_T4: "x", ".specs/mail/briefs/T4.md": "x", "lib/briefs/T4.md": "x"}
+    _lay(consumer, {**held, "CI/a.yaml": "x", reader: text})
+
+    result = _audit(consumer, "refs", "--target", _T4)
+
+    assert result.returncode == 0, _both(result)
+    assert not _listed(result.stdout), _both(result)
+
+
+def test_the_folders_above_a_project_name_no_initiative(consumer: Consumer) -> None:
+    """A project may lie in a folder that is called as one of its initiatives."""
+    inner = Consumer(consumer.script, consumer.repo.parent / "billing" / "app")
+    inner.repo.mkdir(parents=True)
+    _init(inner.repo)
+    _lay(inner, {_T4: "x", "docs/a.md": "run briefs/T4.md"})
+
+    result = _audit(inner, "refs", "--target", _T4)
+
+    assert result.returncode == 0, _both(result)
+
+
 @pytest.mark.skipif(os.name == "nt", reason="needs a right to link")
 def test_refs_follows_a_path_through_a_link_in_the_project(consumer: Consumer) -> None:
     repo = _lay(consumer, {".specs/billing/design.md": "x", "docs/a.md": "x"})
@@ -2783,7 +3316,8 @@ _ASKED = """
 import os, runpy, sys
 def noting(ask):
     def asks(place, *more, **named):
-        if isinstance(place, (str, os.PathLike)) and os.fspath(place).startswith("//"):
+        text = os.fspath(place) if isinstance(place, (str, os.PathLike)) else ""
+        if str(text).startswith("//") or chr(92) * 2 in str(text):
             print("ASKED", os.fspath(place), file=sys.stderr)
         return ask(place, *more, **named)
     return asks
@@ -3481,6 +4015,7 @@ def test_kinds_lists_the_files_only_when_asked(consumer: Consumer) -> None:
 # The file that names a brief, its line, and whether `refs` counts that line.
 _EXPECTED = {
     "the plan": (".specs/billing/cleanup-plan.md", "`briefs/run.md` goes", 0),
+    "the plan, with a note": (_PLAN, "mail has one too: S/briefs/run.md goes", 0),
     "the plan of another": (".specs/mail/cleanup-plan.md", f"{_BRIEF} goes", 1),
     "a record of what comes next": (
         ".specs/billing/forward-plan.md",
@@ -3509,7 +4044,8 @@ def test_refs_does_not_count_the_plan_and_counts_every_other_line(
     """The plan names each file that it removes. A record that names a brief may send the next session to
     it, and a script cannot tell that from a settled one: a person reads the line."""
     reader, line, counted = _EXPECTED[case]
-    files = {_BRIEF: "x", ".specs/billing/cleanup-plan.md": "x", reader: line}
+    held = {_BRIEF: "x", ".specs/mail/briefs/run.md": "x"}
+    files = {**held, ".specs/billing/cleanup-plan.md": "x", reader: line}
     _lay(consumer, files)
     plan = ("--plan", ".specs/billing/cleanup-plan.md")
 

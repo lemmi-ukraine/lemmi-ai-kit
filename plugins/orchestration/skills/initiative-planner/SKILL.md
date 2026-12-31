@@ -105,7 +105,7 @@ product requirements document forces it to argue in a vocabulary it does not hav
 | Rejection argues about | what users get, and whether it is worth building | how the system is built, and whether the trade is right |
 | Typical trigger | a user-visible gap, a metric, a complaint | coupling, a failure class, cost, an unshippable constraint |
 | Lands in | `tasks/FEATURE-{slug}.md` | `tasks/TECH-{slug}.md` |
-| Written by | **`/lemmi-ai-kit-core:product-brief`** — it owns this shape end to end | **this step**, from the template |
+| Written by | **`/lemmi-ai-kit-planning:product-brief`** — it owns this shape end to end | **this step**, from the template |
 
 Pick **one**. An initiative with both has not decided what it is, and its gates will contradict each
 other. If it genuinely has both faces, the product face is the initiative and the architecture
@@ -124,9 +124,9 @@ decision is a slice inside it — write the ADR at level 3, not level 1.
 - **No** → write it: [references/charter-template.md](references/charter-template.md) carries the
   shared fields plus the PDR-only and ADR-only blocks. The shared block ends with the operator rules in force: each rule, what measures it, what enforces it and who counts slips.
 
-**Both shapes carry the same four load-bearing fields**, and `/lemmi-ai-kit-core:product-brief`'s output does **not**
+**Both shapes carry the same four load-bearing fields**, and `/lemmi-ai-kit-planning:product-brief`'s output does **not**
 include three of them — its template runs Problem · Behavior · UX Content · Out of Scope ·
-Implementation Notes. So on the PDR path, run `/lemmi-ai-kit-core:product-brief` first, then **add the charter block**
+Implementation Notes. So on the PDR path, run `/lemmi-ai-kit-planning:product-brief` first, then **add the charter block**
 from the template:
 
 - **Goal** — what is true for a user when this is done. Not what gets built.
@@ -149,7 +149,7 @@ from the template:
 > will produce* rather than *people or events outside the work*, it is a volume target — rewrite it
 > or stop. "We can build it" is not an answer to "should we".
 
-The bar for either shape is `/lemmi-ai-kit-core:product-brief`'s **Dimension 1 (Problem Strength)**: *falsifiable,
+The bar for either shape is `/lemmi-ai-kit-planning:product-brief`'s **Dimension 1 (Problem Strength)**: *falsifiable,
 arguable, and carrying at least one concrete number*. Cite that test; do not restate it here.
 
 **An ADR carries two more fields, and they are not decoration.** *Alternatives considered, with why

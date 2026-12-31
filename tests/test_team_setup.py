@@ -10,12 +10,12 @@ one that sets them.
 from __future__ import annotations
 
 import io
+import json
 import os
 import re
 import shlex
 import sys
 from collections.abc import Callable, Sequence
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -962,6 +962,32 @@ OWN_CLAUDE = "# CLAUDE.md\n@AGENTS.md\n\nOur own line.\n"
 AN_ITEM = next(line for line in INDEX.splitlines() if line.startswith("- `/"))
 OTHER_VERSION = re.sub(r"\(version [^,]+,", "(version 1.0.0,", INDEX, count=1)
 OF_THE_KIT = scaffold.render_claude_md(load_manifest())
+# The packs whose skills an installed Core lists: itself, and those its manifest asks the host for.
+AS_INSTALLED = (
+    "core",
+    *(
+        name.removeprefix("lemmi-ai-kit-")
+        for name in json.loads(
+            (skills_root("core").parent / ".claude-plugin" / "plugin.json").read_text(
+                encoding="utf-8"
+            )
+        )["optionalDependencies"]
+    ),
+)
+
+
+def index_of(packs: Sequence[str]) -> str:
+    """The block of today without the lines of every other pack's skills. Cut from the text, so the
+    code that renders it does not choose the packs."""
+    others = [entry for entry in load_manifest().skills if entry.pack not in packs]
+    starts = tuple(
+        start
+        for entry in others
+        for start in (f"- `/{entry.plugin_name}:{entry.name}` ", f"- {entry.name} ")
+    )
+    kept = [line for line in INDEX.splitlines() if not line.startswith(starts)]
+    assert len(INDEX.splitlines()) - len(kept) == len(others)
+    return "\n".join(kept) + "\n"
 
 
 @pytest.mark.parametrize("layout", LAYOUTS)
@@ -1005,8 +1031,49 @@ def test_the_dry_run_names_a_claude_md_without_the_skills_index_of_today(
 
 
 @pytest.mark.parametrize(
+    ("to", "holds", "told"),
+    [
+        ("AGENTS.md", None, None),
+        ("docs/claude.md", OWN_CLAUDE + INDEX, None),
+        ("docs/claude.md", OWN_CLAUDE, "no skills-index block"),
+    ],
+    ids=["to the rules", "to a file with the index", "to a file without it"],
+)
+def test_the_dry_run_reads_through_a_claude_md_held_as_the_text_of_a_link(
+    root: Path,
+    capsys: pytest.CaptureFixture[str],
+    to: str,
+    holds: str | None,
+    told: str | None,
+) -> None:
+    """In a clone with `core.symlinks=false` the file holds the path alone, which is no index that
+    is missing: the answer is that of the clone with the link."""
+    team = made(root, LAYOUTS[0])
+    claude = team.project / "CLAUDE.md"
+    if holds is not None:
+        write(team.project / to, holds)
+    claude.unlink(missing_ok=True)
+    claude.write_bytes(to.encode())
+    git(team.project, "config", "core.symlinks", "false")
+    blob = git(team.project, "hash-object", "-w", "CLAUDE.md").strip()
+    git(
+        team.project, "update-index", "--add", "--cacheinfo", f"120000,{blob},CLAUDE.md"
+    )
+
+    run = dry_run(capsys, team)
+
+    assert run.code == 0, run.out
+    said = said_of(run, team, "CLAUDE.md", "skills")
+    assert [told in line for line in said if told] == ([True] if told else []), said
+    assert bool(said) == bool(told), said
+
+
+@pytest.mark.parametrize(
     ("packs", "listed", "told"),
     [
+        (None, AS_INSTALLED, []),
+        ('["core"]', AS_INSTALLED, []),
+        ('["core", "python"]', AS_INSTALLED, []),
         (None, ("core",), []),
         ('["core"]', ("core",), []),
         ('["core", "python"]', ("core",), []),
@@ -1016,7 +1083,7 @@ def test_the_dry_run_names_a_claude_md_without_the_skills_index_of_today(
         (None, ("core", "python"), ["another text"]),
     ],
 )
-def test_the_index_of_core_alone_or_of_the_teams_packs_is_the_kits_too(
+def test_the_index_of_an_installed_core_or_of_the_teams_packs_is_the_kits_too(
     root: Path,
     capsys: pytest.CaptureFixture[str],
     packs: str | None,
@@ -1024,10 +1091,9 @@ def test_the_index_of_core_alone_or_of_the_teams_packs_is_the_kits_too(
     told: list[str],
 ) -> None:
     """The copy that runs here lies in a whole checkout, so its own index names every pack's skills.
-    An installed Core lies alone and prints Core's, which is what most teams have in the block."""
-    manifest = load_manifest()
-    skills = tuple(entry for entry in manifest.skills if entry.pack in listed)
-    block = scaffold.render_skills_index(replace(manifest, skills=skills))
+    An installed Core lies alone and prints Core's and those of the packs that come with it, which
+    is what most teams have in the block; an older one printed Core's alone."""
+    block = index_of(listed)
     assert block != INDEX
     team = made(root, "parent")
     write(team.project / "CLAUDE.md", OWN_CLAUDE + block)

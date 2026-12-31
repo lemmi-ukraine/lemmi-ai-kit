@@ -1,0 +1,38 @@
+{
+  "name": "lemmi-ai-kit-team",
+  "version": "1.5.0+codex.20261228154723",
+  "description": "One page that shows where each task of a team stands, and shared docs that are checked against the code. Requires the core pack.",
+  "author": {
+    "name": "lemmi-ukraine",
+    "url": "https://github.com/lemmi-ukraine"
+  },
+  "homepage": "https://github.com/lemmi-ukraine/lemmi-ai-kit",
+  "repository": "https://github.com/lemmi-ukraine/lemmi-ai-kit",
+  "license": "MIT",
+  "keywords": [
+    "claude-code",
+    "codex",
+    "agent-skills",
+    "ai-coding-agent",
+    "team-status",
+    "progress-tracking",
+    "team-documentation",
+    "monorepo"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Lemmi AI Kit Team",
+    "shortDescription": "A team's task status and shared docs",
+    "longDescription": "One page that shows where each task of a team stands, and shared docs that are checked against the code. Requires the core pack.",
+    "developerName": "lemmi-ukraine",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Interactive"
+    ],
+    "websiteURL": "https://github.com/lemmi-ukraine/lemmi-ai-kit",
+    "defaultPrompt": [
+      "What is in progress in our team?",
+      "Document how a refund runs through our services."
+    ]
+  }
+}

@@ -5,7 +5,12 @@ there is no kit selection file, preset engine, or separate installer.
 
 | Plugin | Provides | Prerequisite |
 |---|---|---|
-| `lemmi-ai-kit-core` | Setup, development planning, verification and project learnings | None |
+| `lemmi-ai-kit-core` | Setup, review of plans and finished work, project learnings | None |
+| `lemmi-ai-kit-planning` | Turning an idea into a task, and a larger task into a reviewed spec before code | Core 1.5.0 or newer |
+| `lemmi-ai-kit-qa` | Test plans, reviews of requirements and test cases, and what a release has not verified | Core 1.5.0 or newer |
+| `lemmi-ai-kit-operations` | Finding a cause in logs, mapping how a flow runs, testing whether a metric means anything | Core 1.5.0 or newer |
+| `lemmi-ai-kit-team` | One page with the status of every task of a team, and shared docs checked against the code | Core 1.5.0 or newer |
+| `lemmi-ai-kit-learning` | Session retrospective, and saved lessons turned into rules | Core 1.5.0 or newer |
 | `lemmi-ai-kit-research` | Source planning, ownership and parallel research | None |
 | `lemmi-ai-kit-orchestration` | Delegation, initiatives, stacked-work coordination and reviews | Core 1.4.0 or newer |
 | `lemmi-ai-kit-skill-authoring` | Research, create and review reusable skills | Core 0.2.0 or newer |
@@ -20,11 +25,16 @@ an unavailable language pack.
 
 Register the marketplace once. In a local checkout of the kit use `./` for Claude
 and `.` for Codex. Git-based registration uses the kit repository URL. Then print
-only the installation lines for the chosen groups; all groups means all six lines.
+only the installation lines for the chosen groups; all groups means every line.
 
 ```sh
 claude plugin marketplace add ./
 claude plugin install lemmi-ai-kit-core@lemmi
+claude plugin install lemmi-ai-kit-planning@lemmi
+claude plugin install lemmi-ai-kit-qa@lemmi
+claude plugin install lemmi-ai-kit-operations@lemmi
+claude plugin install lemmi-ai-kit-team@lemmi
+claude plugin install lemmi-ai-kit-learning@lemmi
 claude plugin install lemmi-ai-kit-research@lemmi
 claude plugin install lemmi-ai-kit-orchestration@lemmi
 claude plugin install lemmi-ai-kit-skill-authoring@lemmi
@@ -35,6 +45,11 @@ claude plugin install lemmi-ai-kit-prior-art@lemmi
 ```sh
 codex plugin marketplace add .
 codex plugin add lemmi-ai-kit-core@lemmi
+codex plugin add lemmi-ai-kit-planning@lemmi
+codex plugin add lemmi-ai-kit-qa@lemmi
+codex plugin add lemmi-ai-kit-operations@lemmi
+codex plugin add lemmi-ai-kit-team@lemmi
+codex plugin add lemmi-ai-kit-learning@lemmi
 codex plugin add lemmi-ai-kit-research@lemmi
 codex plugin add lemmi-ai-kit-orchestration@lemmi
 codex plugin add lemmi-ai-kit-skill-authoring@lemmi
@@ -42,8 +57,7 @@ codex plugin add lemmi-ai-kit-python@lemmi
 codex plugin add lemmi-ai-kit-prior-art@lemmi
 ```
 
-Claude declares core as a native versioned dependency for authoring,
-orchestration and prior-art. On Codex install or update core first; no custom resolver does it.
+Claude declares core as a native versioned dependency of each pack that needs it. On Codex install or update core first; no custom resolver does it.
 Research and Python do not require core. Use the host's native project/user scope
 and enable/disable controls instead of copying skills into a project.
 
@@ -53,9 +67,9 @@ A team project records the release its members work on, and the packs, in `.ai/t
 (`release = "<release>"`, `packs = [...]`). Workspace mode's scaffold seeds it at team setup
 ([workspace-mode.md](workspace-mode.md), step 4); the lead edits `release` to move the team.
 
-**Never move the team to 1.4.0 or an earlier release.** The 1.4.0 tag has none of the team project's
-steps, so every machine of the team needs a kit release later than 1.4.0, and tags up to 1.3.0 also
-carry the interpreter issue that the kit's SECURITY.md describes.
+**Never move the team to 1.4.0 or an earlier release.** The team project's steps arrived in release
+1.5.0, so every machine of the team needs 1.5.0 or later; tags up to 1.3.0 also carry the
+interpreter issue that the kit's SECURITY.md describes.
 
 The `status` action of `team-project` compares a member's installed kit with it and, when they
 differ, prints the commands below with the team's release and packs filled in. Committed project settings cannot hold
@@ -90,6 +104,14 @@ pointer and the `Team kit:` line from `AGENTS.md`, never the team block's rules,
 configuration (both unverified: not run on Codex). No Codex hook is added for this: a new hook goes
 to Claude Code only until it has run on Codex. [team-project.md](team-project.md) gives the Codex
 route of each publish, share and join step.
+
+## A set for one role
+
+On Claude Code 2.1.331 or newer, installing or updating core brings its companions along: Planning, QA, Operations, Team and Learning,
+but not where core is off, in the project or for the person, when the update runs. There, and on Codex or an older Claude
+Code, print the lines of the packs the person needs: core, planning and qa for somebody who builds,
+with python in a Python project; core and qa for a tester; team also for each member of a team project. All of them cost no
+more context than core did before the split; a pack that nobody uses is switched off, not uninstalled.
 
 ## Upgrade from the previously bundled core
 

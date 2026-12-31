@@ -463,7 +463,7 @@ Five rules follow.
   rewrite, or bulk-edit: **commit it as it stands first, in its own commit** — that commit, the
   restore point, is the backup. In a repository that people outside the team can read, the lessons
   (`.ai/learnings.md`, `.ai/learnings/`) are committed on a local branch that is never pushed
-  (`/lemmi-ai-kit-core:learning-consolidator`, Phase 5). An uncommitted backup is not a backup, so work that exists only
+  (`/lemmi-ai-kit-learning:learning-consolidator`, Phase 5). An uncommitted backup is not a backup, so work that exists only
   uncommitted has none, whatever copies sit beside it. A local byte copy of the committed file
   (verify it with `cmp`) is a convenience. Then re-read the file immediately before each edit.
 - **Never `git checkout -b` raw in a contended tree.** A bare `checkout -b` inherits whatever HEAD

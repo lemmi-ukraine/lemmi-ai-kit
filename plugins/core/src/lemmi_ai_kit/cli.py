@@ -154,6 +154,10 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   finding and 2 when it could not measure. See `usage_commands.py`, `usage_ledger.py`,
   `usage_sweep.py`, `usage_share.py`, `usage_report.py`, `usage_tokens.py` and
   `usage_check.py`.
+- `settings` — every setting of the kit in one project: its value, whose it is (the kit's, the
+  team's in `.ai/team-kit.toml`, or the person's in `~/.lemmi-ai-kit.toml`), what it changes,
+  each line that does not count, and below them what other files decide, shown only. Writes
+  nothing. Exit 0 printed, 1 a line does not count; see `settings.py`.
 
 `lint` and `audit-skills` exist because a skill cannot address a *sibling* skill's
 script portably; see `checks.py` for why that made them subcommands instead. Both
@@ -195,6 +199,7 @@ from lemmi_ai_kit import (
     publish,
     scaffold,
     service_index,
+    settings,
     spec_check,
     spec_tables,
     task_files,
@@ -1428,6 +1433,27 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
 
+    settings_p = sub.add_parser(
+        "settings",
+        help="every setting of the kit in one project, its value and whose it is",
+        description=(
+            "Prints each setting of the kit in one project: its value, whose it is (the kit's, "
+            "the team's in .ai/team-kit.toml, or yours in ~/.lemmi-ai-kit.toml), what it "
+            "changes, and each line that does not count; below them what other files decide, "
+            "shown only. The team's file is that of the project's kit project, in a service of "
+            "a team its team project, named on the second line. Writes nothing. Exit 0 "
+            "printed, 1 a line does not count, 2 a usage error or a kit project that cannot be "
+            "resolved."
+        ),
+    )
+    settings_p.add_argument(
+        "--project",
+        metavar="DIR",
+        help=(
+            "the project, as an absolute path (default: discovered from the working directory)"
+        ),
+    )
+
     return parser
 
 
@@ -1899,7 +1925,7 @@ def _cmd_lint(args: argparse.Namespace) -> int:
     # reads `root` itself.
     store_root = root
     if "learnings" in targets:
-        store_root, note = _learnings_root(root)
+        store_root, note, _ = _learnings_root(root)
         if note:
             print(checks.ascii_safe(note), file=sys.stderr)
     total = 0
@@ -2413,11 +2439,13 @@ def _pick_learnings_file(root: Path, stem: str) -> tuple[str | None, str, int]:
     )
 
 
-def _learnings_root(given: Path) -> tuple[Path, str]:
+def _learnings_root(given: Path) -> tuple[Path, str, str]:
     """The folder whose learnings store a run at the project root `given` uses (`learnings-file`
-    picks a file there, `lint learnings` reads it), and the note to print on stderr when that is
-    not `given` ("" otherwise): its kit project (`workspace.resolve_kit_project`), a listed
-    service's team project among them, else `given` when no folder holds `.ai/` or `.git`. What
+    picks a file there, `lint learnings` reads it), the note to print on stderr when that is
+    not `given` ("" otherwise), and the line `learnings-file` adds when a `.ai/` of working files
+    only was passed over on the way (`_passed_over_line`, "" otherwise): its kit project
+    (`workspace.resolve_kit_project`), a listed service's team project among them, else `given`
+    when no folder holds `.ai/` or `.git`. What
     keeps the kit project unknown (an entry beside the repository, its `.ai/` or a map file that
     cannot be read, a map refused, two maps that list the service) stops the run with exit 2,
     naming it, before anything is read or written."""
@@ -2433,9 +2461,28 @@ def _learnings_root(given: Path) -> tuple[Path, str]:
         ) from None
     root = found.path or given
     if workspace.same_path(root, given):
-        return given, ""
+        return given, "", ""
     service = f" (team project of service {found.service})" if found.service else ""
-    return root, f"kit project: {root}{service}"
+    return root, f"kit project: {root}{service}", _passed_over_line(found)
+
+
+def _passed_over_line(found: workspace.KitProject) -> str:
+    """What `learnings-file` says on stderr when the kit project's rules passed over a `.ai/` that
+    holds only working files (`workspace.WORKING_FOLDERS`), before the lesson is written: that
+    folder and its names, where the lesson goes, the lessons folder that keeps lessons in place
+    from then on, and that a lesson already written moves to the file a second run names, since
+    the person may ask to keep it in place only after it was written. "" when nothing was passed
+    over."""
+    if found.passed_over is None or found.keep is None or found.path is None:
+        return ""
+    kit = found.passed_over / workspace.KIT_FOLDER
+    keep = found.keep.joinpath(*checks.LEARNINGS_STORE_DIR.split("/"))
+    return (
+        f"passed over: {kit} holds only {', '.join(found.working)}; this lesson goes to "
+        f"{found.path}: say so in your reply. To keep lessons here, make {keep}/ and ask again; "
+        "then move any lesson this session wrote in the file named below to the new file, and "
+        "delete the file named below if that leaves it empty"
+    )
 
 
 def _printable_root(root: Path) -> None:
@@ -2460,9 +2507,10 @@ def _cmd_learnings_file(args: argparse.Namespace) -> int:
     of its project root (`_learnings_root`). Stdout is one line: the path from the project root
     when the kit project is that root, else the absolute path, which a relative one would not
     name. The `kit project:` note goes to stderr first, so a pick that fails is read against the
-    folder it was made in."""
+    folder it was made in; a `passed over:` line follows it once a file was picked, so the session
+    can pass on where the lesson goes, or keep lessons in place and move one it already wrote."""
     stem = _learnings_stem(args.task, args.topic, date.today())
-    root, note = _learnings_root(_project_root(args.project))
+    root, note, passed = _learnings_root(_project_root(args.project))
     if note:
         print(checks.ascii_safe(note), file=sys.stderr)
         _printable_root(root)
@@ -2473,6 +2521,8 @@ def _cmd_learnings_file(args: argparse.Namespace) -> int:
         return code
     if note:
         picked = str(root.joinpath(*picked.split("/")))
+    if passed:
+        print(checks.ascii_safe(passed), file=sys.stderr)
     print(picked)
     return 0
 
@@ -2746,6 +2796,7 @@ DIAGNOSIS_TEXTS: dict[scaffold.SeedDiagnosis, str] = {
         "could not be read as UTF-8, so whether it imports AGENTS.md is not known"
     ),
     "link-held-as-text": link_text.AS_TEXT,
+    "may-be-a-link-held-as-text": link_text.MAY_BE_TEXT,
 }
 
 # The scaffold report's block for a file the run would have written through a link or
@@ -2759,6 +2810,7 @@ SKIPPED_LINKS_HEADING = (
 LINK_REASON_TEXTS: dict[scaffold.LinkReason, str] = {
     "symbolic link": "is a symbolic link",
     "link held as text": link_text.AS_TEXT,
+    "may be a link held as text": link_text.MAY_BE_TEXT,
     "hard link": "is a hard link",
     "outside the project": "resolves outside the project",
     "link loop": "is under a link that loops or a chain of links too deep",
@@ -3339,9 +3391,11 @@ def _registration_steps(
         (
             f"{assets}/manifest.toml",
             "one [[skills]] entry per skill in the pack, each with `name`, `profile` "
-            "(the pack's, from the step above), `invocation` and `summary`, and with `id` "
+            "(the pack's, from the step above), `phase` (one of the [[phases]] ids; a workflow "
+            "also gets `runs`), `invocation` and `summary`, and with `id` "
             "(the next free LAK-Snnn, never reused) and `aliases` (a list, empty for a "
-            "new skill)",
+            "new skill); then run `uv run python -B tests/process_map.py`, which puts "
+            "the skills on the process map, docs/process-map.md",
         ),
         (
             "docs/upstream-sync.toml",
@@ -3951,6 +4005,17 @@ def _cmd_usage(args: argparse.Namespace) -> int:
     return _cmd_usage_lessons(args)
 
 
+def _cmd_settings(args: argparse.Namespace) -> int:
+    """Print every setting of the kit in one project; read-only. The settings are those of its kit
+    project, as the close reads them (`_learnings_root`): in a listed service, its team project."""
+    given = _project_root(cast("str | None", args.project))
+    root, note, _ = _learnings_root(given)
+    lines, code = settings.report(root, given, note)
+    for line in lines:
+        _print_as_typed(line)
+    return code
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     # `parse_args` is exactly `parse_known_args` and then a refusal of anything left over;
@@ -3991,6 +4056,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_team_docs(args)
         if args.command == "usage":
             return _cmd_usage(args)
+        if args.command == "settings":
+            return _cmd_settings(args)
     except (ManifestError, OSError, _UsageError, publish.PublishCheckError) as exc:
         _print_as_typed(f"error: {exc}")
         return 2

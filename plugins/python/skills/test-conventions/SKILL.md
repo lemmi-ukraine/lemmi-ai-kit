@@ -81,6 +81,9 @@ per session. The contract underneath: [references/harness-contract.md](reference
 
 - **Judge a run by its exit code and summary line, captured to a file** — never through a
   `| tail` or `| grep`, which hands you the filter's exit code instead of the runner's.
+- **Before you call the work done, run the tests the change can reach,** through every file between,
+  and leave the rest to CI. What CI does not run, run once yourself; without CI that is everything.
+  With the Core pack installed its `post-task-review` skill holds the rule, in `references/tests-by-area.md`.
 - A red run that died on an import or provisioning error is not red. Fix it and run again until
   the failure is the assertion about the new behaviour.
 - **A test that leans on a parser's recursion limit** nests far deeper than any platform allows and

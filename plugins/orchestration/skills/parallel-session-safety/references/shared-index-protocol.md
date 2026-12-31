@@ -330,13 +330,21 @@ without touching the checkpoint. To judge whether a peer's task is live, list th
 folder with write times, not the checkpoint alone.
 
 Being live is no evidence that a peer made a dirty path. Attribute a path to a session only from
-that session's own dated start record, never from yours: a path already dirty in that record was
-not made dirty by it, and a path dirty now but absent from it is only a candidate, because the
-operator or any later session may have made it. Compare that record with the dirty set now as
-sorted path lists: a `git status --porcelain` line starts with a two-letter status that staging
-changes, so cut it first. This names who made a path; it is not §2's diff against the previous
-snapshot, which finds a violation at a wave boundary. Where no record settles who made a path,
-write "owner unknown" and leave the decision on those paths to the operator.
+its own dated start record, never yours, or from a call in its transcript that wrote the path. A
+path already dirty in that record was not made dirty by it, and a path dirty now but absent from it
+is only a candidate, because the operator or any later session may have made it. Compare the record
+with the dirty set now as sorted path lists: a `git status --porcelain` line starts with a
+two-letter status that staging changes, so cut it first. This names who made a path; it is not §2's
+diff against the previous snapshot, which finds a violation at a wave boundary.
+
+To find such a call, search the Bash commands of the sessions and their sub-agents as well as their
+Write and Edit calls for the file's name, not its whole path: a command run after a `cd` names the
+file by a shorter path, so take its folder from that `cd` or from the call's working folder. Print
+the time, the tool and the write form beside the path (a redirect, `sed -i`, `cp`), never the
+command, which can hold a credential. A call that only reads the file proves nothing, and a sweep
+over its parent folder (`grep -rl <old> . | xargs sed -i`) names no file, so its session is a
+candidate too. Where neither a record nor a call settles who made a path, write "owner unknown"
+and leave the decision on those paths to the operator.
 
 ### 12m. Writers side by side: one owner of the index, a confirmation that expires, proof on a copy
 

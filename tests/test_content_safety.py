@@ -86,7 +86,7 @@ _SCRIPT_SUFFIX = ".py"
 _FFF = "plugins/core/vendor/fff/"
 _NOT_READ = frozenset(
     {
-        "plugins/core/skills/flow-mapping/scripts/ts_symbols.py.lock",
+        "plugins/operations/skills/flow-mapping/scripts/ts_symbols.py.lock",
         "plugins/core/src/lemmi_ai_kit/py.typed",
         f"{_FFF}LICENSE",
         f"{_FFF}SHA256SUMS",

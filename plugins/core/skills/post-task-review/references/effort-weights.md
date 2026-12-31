@@ -1,11 +1,12 @@
 # How much effort a close takes
 
-The review runs at every completion event, and its steps are in SKILL.md. This file holds what decides
-how many agents a batch of work spends on being checked, the order of its close, the weight of a stop
-(section 3), and how a change to a review prompt is tested (section 4).
-The review runs at every completion event; a stop before the task's close that changed
-nothing outside `.ai/`, `.specs/` and `tasks/` since the task's recorded start closes light, and the task's
-own close always runs every step.
+The review runs at every completion event. A tiny change is none, and owes no review; a Small task
+closes by the first page of SKILL.md, with its six checks and a fresh reader where that page's list asks
+for one; every other task gets the steps of the full review. This file holds what decides how many
+agents a batch of work spends on being checked, the order of its close, the weight of a stop
+(section 3), and how a change to a review prompt is tested (section 4). A stop before the task's close
+that changed nothing outside `.ai/`, `.specs/` and `tasks/` since the task's recorded start closes
+light, and the close of a task that is not small always runs every step.
 
 It applies when builders deliver patches to a coordinator, the session that plans, delegates, reviews and
 closes the work (the Orchestration pack). One agent that built its own change runs Steps 1 to 6 itself
@@ -24,7 +25,8 @@ A batch is the patches one piece of work delivers together. Check and close it i
 3. Fix what the reviews found, and give each patch's fix round its readers (section 2). A Major the
    coordinator disputes goes to one skeptic agent: a fresh agent that tries to refute that finding and
    nothing else.
-4. Run the project's gates once, on the first integrated tree, as an early check. It is not the long
+4. Run the project's gates once, on the first integrated tree, as an early check: of the tests the
+   area of the joined diff, here and in step 7 ([tests-by-area.md](tests-by-area.md)). It is not the long
    validation of [fix-rounds.md](fix-rounds.md) section 3, which is step 7, and it departs from that
    section's order of checks on purpose: it finds how the patches combine before the cold read is spent.
    Before you run them, search every other patch for lines that call a script one patch changed or that
@@ -141,10 +143,13 @@ session picks for itself becomes the default.
    Add `--repo <dir>` for each other repository the task touches (this one is always recorded) and
    `--workspace <dir>` for a folder with no commit of its own. It writes one record per task, in the main
    worktree of the repository (`.ai/tmp/review-starts/<slug>.json`); a session that resumes the task
-   finds it by the slug. In a service that a team map lists and that has no `.ai/` folder, add
+   finds it by the slug. In a service that a team map lists and that has no `.ai/` folder of its own (none,
+   or one that holds only `tmp`, `handoffs`, `retrospectives` or `tasks`), add
    `--record "<team project>/.ai/tmp/review-starts/<task slug>.json"` to `start` and to every `check`: the
-   default place creates `.ai/` in the service, and from then on its lessons and usage stay there instead of
-   in the team project. To see whether this repository is such a service, run
+   team block keeps every `.ai/` path of such a service in the team project, which the compaction card reads
+   after the service, and the default place is the service's own `.ai/tmp/`. A service whose `.ai/` holds
+   anything else is a kit project of its own: the team project's settings, a lock among them, do not count
+   there. To see whether this repository is such a service, run
    `uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint learnings --list-entries --project "<absolute main worktree root>"`:
    there it prints `kit project: <team project> (team project of service <service>)` on stderr, whatever its
    exit code. In a linked worktree, wherever it sits, ask for the main worktree too, because the default
@@ -172,9 +177,10 @@ session picks for itself becomes the default.
    left, in the file the hand-off or brief names, else a notes file you create) and the `close_state.py`
    line, and says in the report that Steps 0 to 8 and `task-learnings` run at the task's close.
 4. When no later session will close the task, this stop is its close: run every step, `task-learnings`
-   included. Work done after a review that ran every step gets a review of its own, with that work as
-   its diff (`review_core.py --base <the commit that holds what that review read>`): `check` counts from
-   the task's start, so it can print `full` for the work already reviewed.
+   included; for a Small task, the first page of SKILL.md. Work done after a review that ran every step
+   gets a review of its own, with that work as its diff (`review_core.py --base <the commit that holds what
+   that review read>`): `check` counts from the task's start, so it can print `full` for the work already
+   reviewed.
 5. The script sees the repositories and workspace folders recorded at the start. It also looks at each
    repository the record does not hold in a git-ignored folder of a recorded worktree, directly inside such
    a folder or directly inside a recorded workspace folder: a
@@ -186,8 +192,66 @@ session picks for itself becomes the default.
    a commit made on the detached HEAD of a worktree that was then removed, and a commit that no branch,
    tag, stash entry or worktree HEAD holds when no HEAD reflog lists it since the start (reflogs expire, and
    a commit dated before the start is dated so in its reflog). Commits a fetch brings in do not count.
+6. At the task's own close, add `--finished` to the `close_state.py` line. It measures the lines added and
+   removed in the task paths outside tests since the branch left the default branch (work committed before
+   `start` counts), and from 300 lines on prints `Size: … more than a small task` above the last line: the
+   same number as in section 2, but text files count here, and the line ends `Owed: the full closing
+   review`. `Size: could not measure: …` names what is missing and what to give, most often `--base <commit
+   before the work>`, and owes the same. Work of the task that is already on the default branch counts only
+   when a start record holds this worktree: with no record anywhere, no `Size:` line says that it was not
+   measured, so give `--base <commit before the work>` then. When every task path names a file that never
+   counts and nothing in them differs from the default branch, as after a push, the reader is asked for by
+   the names given; a folder's name shows none of its files, and once one of the paths differs again only
+   what differs is tried: give `--base` then. Below it a line `Reader: …`
+   says whether the fresh reader is owed: by the list of the first page of SKILL.md as far as a name shows
+   it (a file in a folder that a line `Prompt folders: …` of `AGENTS.md` names is text that agents follow), from
+   more than 100 lines outside tests, when only tests changed, or when the size could not be measured; and
+   whether the report `.ai/tmp/readers/<slug>.md` in the main checkout passes, newer than every changed
+   file and every file that `--paths` names. A task file or hand-off that git ignores and that is written
+   after the pass makes the pass old when `--paths` names it: leave it out of `--paths`, or set its status
+   before the reader. Any `Reader:` line but a pass or a waiver makes the last line
+   `no`, and a task with a `spec.md` gets neither line. Name a file the task deleted or moved away even
+   once its removal is committed: with `--finished` a name that the commit the size is measured from
+   holds is taken. Inside a named folder only the files that differ are aged: name a file there that
+   went back to its base after the report itself; a new file added and deleted again after the report is
+   not seen. Without `--finished` the line `Not checked: size and reader`
+   stands above the last line instead. The table below says what the line prints for each repository it
+   measures.
 
-The task's own close always runs every step, whatever `check` prints. This weight is not the Light gate
+**What the `Size:` line prints, repository by repository.** A place is one repository the line measures:
+the one the command runs in, each `--repo` group, and each repository below a task path that the line
+measures. A repository whose task paths all lie in repositories below is no place of its own. A place's
+base is where its branch left the default branch, or the commit of a start record that holds this worktree
+when that commit is older (other folders the record names may be gone); `--base` gives it by hand. A place
+stands in the first row that fits it, but a repository or a folder that cannot be listed inside a task
+folder comes before every row. A `spec.md` or `requirements.md` in `.specs/<slug>/` of a measured
+repository or of the kit project means no `Size:` line at all.
+
+| The place | One place | One place, `--base` | Several places | Several places, its own `--base` |
+|---|---|---|---|---|
+| Its task paths name only files that never count, by their names: `.ai/` (hand-offs, lessons), `.specs/`, `tasks/`, a changelog, a lock file, a test file or a folder of test data (not a folder named `tests`), but with a folder among them only where its base is known, else the last row; or only lessons | nothing | `Size: 0 lines outside tests, measured from <commit>, given by hand`; when nothing differs from that commit, as in the row "No change" | 0 lines | 0 lines; when nothing differs from its base, said or quiet, as in the row "No change" |
+| Counted lines differ, committed or not | from 300 lines `Size: <n> lines outside tests since <commit>, <m> of them in <file>: more than a small task`; else nothing | the same with `given by hand` after the commit; below 300 `Size: <n> lines outside tests, measured from <commit>, given by hand` | its lines | its lines |
+| Only tests or uncounted files differ, and one of them is committed since the base | nothing | as the first row | 0 lines | 0 lines |
+| Only tests or uncounted files differ, and none is committed | `Size: could not measure: only tests or uncounted files changed against origin/main; give --base <commit before the work>` | as the first row | said or quiet (below) | 0 lines |
+| No change | `Size: could not measure: no change against origin/main; give --base <commit before the work>` | `Size: could not measure: nothing differs from <commit>: give an earlier commit, or leave out what the task did not change` | said or quiet | said or quiet, as with one place |
+| It cannot be measured: git cannot read it, its default branch is not known, the base is no commit, a file in it cannot be read, it holds a repository the line does not measure, a folder in a task folder cannot be listed, or its start record cannot be read, or it does not hold this worktree, and the branch left the default branch at a commit that none of the recorded ones holds, so earlier work may be missing (not seen: earlier work merged after the commit this worktree started from, as when nobody fetched, is left out without a word until the default branch is merged in and `--base` is given) | `Size: could not measure: <why>` | the same, unless the base cures it | `Size: could not measure: <name>: <why>` | the same, unless the base cures it |
+
+With several places, the first that cannot be measured decides the line; else the first one said; else the
+sum: from 300 lines `Size: <n> lines outside tests in <k> repositories, <m> of them in <name>/<file>: more
+than a small task` (`given by hand` after `repositories` when a place got a `--base`), below 300 nothing, or
+with a `--base` `Size: <n> lines outside tests, measured in <k> repositories, given by hand`. `<k>` counts
+every place but one that cannot be measured. Said, as `Size: could not measure: <name>: …` with what to give:
+the repository the command runs in, each group, and each repository that a task path lies in. Quiet: a
+repository merely found directly in a task folder, and the repository or group whose task folder holds a
+repository, found there or given its own `--repo`, that has counted lines or a commit since its base. So a
+team project's group with only task documents, hand-offs, a changelog and lessons never hides a service's
+lines when its files are named, or, where its default branch is known, its folders (`tasks`, `.ai`); given as `.` with nothing committed since its
+base, it is said, with a `--base` too, because nothing differs from it: name them. `origin/main` stands for the default branch the place compares with; a repository below a task path
+is told `give it its own --repo <its folder> --paths … --base <commit before the work>`, and a folder that
+cannot be listed `give --paths that leave it out`.
+
+The task's own close always runs every step, whatever `check` prints; a Small task's close is the
+first page of SKILL.md. This weight is not the Light gate
 level of `spec-driven-dev`'s phased execution.
 
 ## 4. What these numbers rest on

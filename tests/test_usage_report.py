@@ -1723,7 +1723,7 @@ def test_tc_84_coverage_lists_the_seven_join_diagnostics_by_their_headings(
     and window sensitivity read not applicable; the spot-read is left to the reader."""
     reference = (
         repository_root()
-        / "plugins/core/skills/metric-validity-check/references/join-diagnostics.md"
+        / "plugins/operations/skills/metric-validity-check/references/join-diagnostics.md"
     )
     headings = re.findall(
         r"^### ([0-9]) — (.+)$", reference.read_text(encoding="utf-8"), re.M
@@ -2058,7 +2058,7 @@ _MODULES = (
     _SOURCE / "src" / "lemmi_ai_kit" / "usage_report.py",
     _SOURCE / "src" / "lemmi_ai_kit" / "usage_sweep.py",
     _SOURCE / "src" / "lemmi_ai_kit" / "usage_tokens.py",
-    _SOURCE / "skills" / "session-retrospective" / "scripts" / "extract_sessions.py",
+    _SOURCE / "skills" / "task-learnings" / "scripts" / "extract_sessions.py",
 )
 
 

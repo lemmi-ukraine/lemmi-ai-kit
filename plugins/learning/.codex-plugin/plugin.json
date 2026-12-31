@@ -1,0 +1,38 @@
+{
+  "name": "lemmi-ai-kit-learning",
+  "version": "1.5.0+codex.20261228154841",
+  "description": "The learning loop: read past sessions for repeated mistakes, turn saved lessons into AGENTS.md rules and skills with your approval, and check whether earlier changes helped. Requires the core pack, which saves the lessons.",
+  "author": {
+    "name": "lemmi-ukraine",
+    "url": "https://github.com/lemmi-ukraine"
+  },
+  "homepage": "https://github.com/lemmi-ukraine/lemmi-ai-kit",
+  "repository": "https://github.com/lemmi-ukraine/lemmi-ai-kit",
+  "license": "MIT",
+  "keywords": [
+    "claude-code",
+    "codex",
+    "agent-skills",
+    "ai-coding-agent",
+    "learnings",
+    "retrospective",
+    "agents-md",
+    "continuous-improvement"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Lemmi AI Kit Learning",
+    "shortDescription": "Session retrospective and lessons turned into rules",
+    "longDescription": "The learning loop: read past sessions for repeated mistakes, turn saved lessons into AGENTS.md rules and skills with your approval, and check whether earlier changes helped. Requires the core pack, which saves the lessons.",
+    "developerName": "lemmi-ukraine",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Interactive"
+    ],
+    "websiteURL": "https://github.com/lemmi-ukraine/lemmi-ai-kit",
+    "defaultPrompt": [
+      "Run the session retrospective for the last two weeks.",
+      "Consolidate the saved lessons."
+    ]
+  }
+}

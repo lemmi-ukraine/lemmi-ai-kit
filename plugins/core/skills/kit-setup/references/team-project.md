@@ -516,7 +516,8 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
   `present, other remote`, `present, no remote`, `present, without its files: <repair>`,
   `present, not a repository`, `missing`, `refused: <reason>` or `no clone URL`. After `present`, a
   service whose sessions use its own `.ai/` folder for lessons and usage, not the team project's, is named
-  so, not counted as left: tell the member, and leave the folder.
+  so, not counted as left: tell the member, and leave the folder. A `present` service can say that
+  whether all its files are there was not checked (`core.splitIndex`): run `git status` in it.
 - **`team project: present, without its files: <repair>`**, above the services and counted as left: the clone
   of the team project itself is not finished (E8). Finish it first, since the other lines are read from it.
 - **`team maps: ...`**, which counts as left: sessions in the services stop there, most often at the team
@@ -618,7 +619,9 @@ never you), run `git pull --ff-only` there on their yes, then go on from step 3 
   (`present, other remote`, `present, no remote`, `present, not a repository`). It is never
   touched: report it, and the member decides. Until the member moves or renames a repository like that,
   the kit takes it for the service by its name, and a session there writes its lessons and usage to the
-  team project unless it holds an `.ai/` of its own: say so. A fork of the service is meant to.
+  team project unless it holds an `.ai/` of its own: say so, and that an `.ai/` of working files alone
+  (`tmp`, `handoffs`, `retrospectives`, `tasks`) does not count, while `.ai/learnings/` does. A fork
+  of the service is meant to.
 - **A folder of another name holds the service** (`present, other folder: <folder>: ...`). It has no
   clone command, since that would make a second copy. The member renames the folder, or leaves it: until
   then the lookup, `spec-check` and the map's scan take the service as not cloned here. Never rename it

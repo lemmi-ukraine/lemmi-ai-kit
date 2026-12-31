@@ -35,7 +35,7 @@ import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import ModuleType
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
@@ -45,7 +45,7 @@ _EXTRACTOR = (
     / "plugins"
     / "core"
     / "skills"
-    / "session-retrospective"
+    / "task-learnings"
     / "scripts"
     / "extract_sessions.py"
 )
@@ -1224,26 +1224,10 @@ def test_no_file_of_a_run_holds_a_value_in_quotes_behind_its_name(
     assert all("[REDACTED]" in text for text in held.values())
 
 
-@pytest.mark.parametrize(
-    "command",
-    (
-        f'args=(\n  --password="{_VALUE}"\n)\nrun "${{args[@]}}"',
-        f'args=(\n  --password={_VALUE}\n)\nrun "${{args[@]}}"',
-        f'args=(\n  --api-key="ab1/{_VALUE}"\n)',
-        f"args=(\n  --api-key=ab1/{_VALUE}\n)",
-        f'args=(\n  --api-key-prod="{_VALUE}"\n)',
-        f'args=(\n  --api-key-prod="ab1/{_VALUE}"\n)',
-        f'\'"password": "ab1/{_VALUE}\' run',
-        f'"x\n--password=ab/{_VALUE}" run',
-        f'my-secret="a,{_VALUE}" run',
-        f'db.password="{_VALUE}"',
-        f"db.password:{_VALUE}",
-    ),
-)
-def test_a_password_that_begins_a_command_is_no_name_of_a_program(
+def _usage_and_files(
     command: str, tmp_path: Path
-) -> None:
-    """The first word of a command names a program in the aggregate, with no quotes around it."""
+) -> tuple[dict[str, Any], dict[str, str]]:
+    """The `kitUsage` of a session whose one Bash call is `command`, and every file of the run."""
     record = {
         "type": "assistant",
         "timestamp": "2026-06-20T10:00:00Z",
@@ -1284,7 +1268,47 @@ def test_a_password_that_begins_a_command_is_no_name_of_a_program(
     files = [path for path in (tmp_path / "out").rglob("*") if path.is_file()]
     held = {path.name: path.read_text(encoding="utf-8") for path in files}
     usage = json.loads(held["aggregate.json"])["sessions"][0]["kitUsage"]
+    return usage, held
+
+
+@pytest.mark.parametrize(
+    "command",
+    (
+        f'\'"password": "ab1/{_VALUE}\' run',
+        f'"x\n--password=ab/{_VALUE}" run',
+        f'my-secret="a,{_VALUE}" run',
+        f'db.password="{_VALUE}"',
+        f"db.password:{_VALUE}",
+    ),
+)
+def test_a_password_that_begins_a_command_is_no_name_of_a_program(
+    command: str, tmp_path: Path
+) -> None:
+    """The first word of a command names a program in the aggregate, with no quotes around it."""
+    usage, held = _usage_and_files(command, tmp_path)
     assert usage["programs"]["_other"]["main"] == 1, usage["programs"]
+    assert [name for name, text in held.items() if _VALUE in text] == []
+
+
+@pytest.mark.parametrize(
+    "command",
+    (
+        f'args=(\n  --password="{_VALUE}"\n)\nrun "${{args[@]}}"',
+        f'args=(\n  --password={_VALUE}\n)\nrun "${{args[@]}}"',
+        f'args=(\n  --api-key="ab1/{_VALUE}"\n)',
+        f"args=(\n  --api-key=ab1/{_VALUE}\n)",
+        f'args=(\n  --api-key-prod="{_VALUE}"\n)',
+        f'args=(\n  --api-key-prod="ab1/{_VALUE}"\n)',
+    ),
+)
+def test_a_password_in_a_list_of_a_shell_is_no_program_at_all(
+    command: str, tmp_path: Path
+) -> None:
+    """A value in an array is no command, so a password there is counted under no name, not even
+    `_other`; the command after the array still counts."""
+    usage, held = _usage_and_files(command, tmp_path)
+    expected: set[str] = {"run"} if "run " in command else set()
+    assert set(usage["programs"]) == expected, usage["programs"]
     assert [name for name, text in held.items() if _VALUE in text] == []
 
 
