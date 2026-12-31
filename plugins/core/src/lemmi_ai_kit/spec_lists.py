@@ -16,7 +16,11 @@ of fixes. This module reads them from the kit's own forms and compares them:
   retires, nor lists under Non-Coverage or Unowned cases, nor gives to a named owner.
 - **case-not-defined**: a case that a task or the matrix cites and no case table defines.
 
-That a matrix is written by condition (rule 3) is only a **note**, which sets no exit code.
+Four more things are only a **note**, which sets no exit code, because each is often right as it
+stands: a row of the matrix that lists a case whose Source does not name its id, a task that a
+change row names and whose text carries no such id (its Status aside), a matrix written by
+condition (rule 3), and, in one line for the whole spec, the files that a task's criteria or tests
+name and no task's Files lines cover.
 
 Three rules hold:
 
@@ -41,7 +45,8 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from fnmatch import fnmatchcase
 from itertools import pairwise
 from pathlib import Path
 from typing import TypeVar
@@ -60,7 +65,12 @@ MATRIX_HEADING = "Traceability Matrix"
 MATRIX_COLUMNS = ("Requirement", "Cases")
 # A column of some teams' matrix, which lists each case once, under its condition.
 CONDITION = "condition"
-TESTS_FIELD = "Test requirements"
+TESTS_FIELD, CRITERIA_FIELD = "Test requirements", "Acceptance criteria"
+STATUS_FIELD = "Status"
+FILES_FIELDS = (
+    "Files ",
+    "Write scope",
+)  # each line that lists a task's files starts so
 SOURCE = "source"
 # The first column of a case table: the form's own, then two that a table without a Source has.
 CASE_COLUMN = "id"
@@ -136,6 +146,13 @@ UNTOUCHED_RE = re.compile(
 )
 NONE_EDITED_RE = re.compile(r"\bno (?:\w+ )?(?:document|text) edited\b", re.IGNORECASE)
 STATUS_RE = re.compile(r"\b(?:status(?:es)?|tick(?:s|ed)?)\b", re.IGNORECASE)
+# A file in code marks with a folder before it. A name with no slash is as often a symbol, a branch
+# has no ending, and a folder is most often a place that the work only uses.
+PATH_RE = re.compile(r"`((?:[\w.@-]+/)+[\w.@-]*\.[A-Za-z][A-Za-z0-9]*)`")
+CODE_RE = re.compile(r"`([^`\s]+)`")
+NAME_ENDS_RE = re.compile(
+    r"^\s*\([^()]*\):"
+)  # what stands between a field's name and its colon
 DOCUMENT_RE = re.compile(
     r"(?<![\w/.-])(?<!'s )(?:"
     + "|".join(re.escape(name) for name in DOCUMENTS if name != OVERVIEW)
@@ -180,6 +197,7 @@ class Plan:
     tasks: tuple[Task, ...]
     # Change -> the line and the text of its entry outside the tasks.
     entries: Mapping[_Id, tuple[int, str]]
+    head: str  # the text outside the tasks, where a list for every task may stand
 
 
 @dataclass(frozen=True)
@@ -188,6 +206,7 @@ class Case:
     source: frozenset[_Id] | None  # None: its table or its block names no Source
     owned: bool = False  # its table has an Owner column, and the cell is filled
     dropped: bool = False  # its own first cell says so
+    condition: frozenset[_Id] = frozenset()  # what the heading above it names
 
 
 @dataclass(frozen=True)
@@ -417,7 +436,8 @@ def _plan(path: Path, lines: Sequence[SourceLine]) -> Plan:
         change = ("CH", int(match["id"]), "")
         first, before = entries.get(change, (line.number, ""))
         entries[change] = (first, "\n".join([before, *text]))
-    return Plan(tasks, entries)
+    head = "\n".join(line.text for line in outside)
+    return Plan(tasks, entries, head)
 
 
 def _case_tables(path: Path, lines: Sequence[SourceLine]) -> list[Table]:
@@ -508,7 +528,18 @@ def _case_list(path: Path, lines: Sequence[SourceLine]) -> CaseList:
     if not cases:
         what = "no case: neither a table with the column ID nor a block that opens with `TC-<n>`"
         raise CouldNotMeasure(path, None, what)
-    return CaseList(path, cases)
+    above: dict[int, frozenset[_Id]] = {}
+    condition: frozenset[_Id] = frozenset()
+    for line in lines:
+        heading = None if line.fenced else spec_tables.HEADING_RE.fullmatch(line.text)
+        if heading is not None and CASE_BLOCK_RE.match(line.text) is None:
+            condition = frozenset(_ids(REQUIREMENT_RE, line.text))
+        above[line.number] = condition
+    placed = {
+        number: replace(case, condition=above[case.line])
+        for number, case in cases.items()
+    }
+    return CaseList(path, placed)
 
 
 def _matrix(path: Path, lines: Sequence[SourceLine]) -> tuple[TraceRow, ...]:
@@ -667,6 +698,30 @@ def _trace(
             yield Remark(cases.path, first, "trace-row", subject)
 
 
+def _not_named(
+    path: Path, rows: Sequence[TraceRow], cases: CaseList, names: Names
+) -> Iterable[Remark]:
+    """A case that lost an id from its Source is still listed in that id's row. A case under a
+    condition of the id belongs to it, and a quality target is often met by the cases of the
+    criteria it speaks of."""
+    for row in rows:
+        if any(kind == "NFR" for kind, _, _ in row.ids):
+            continue
+        extra = {
+            number
+            for number in row.cases
+            if (case := cases.cases.get(number)) is not None
+            and case.source is not None
+            and not row.ids & (case.source | case.condition)
+        }
+        if extra:
+            subject = (
+                f"the row of {names.all(row.ids)} lists {names.all(extra)}, "
+                "whose Source does not name it"
+            )
+            yield Remark(path, row.line, "not-named", subject)
+
+
 def _untraced(
     path: Path,
     found: Mapping[_Id, int],
@@ -732,6 +787,67 @@ def _undefined_rows(
                 f"the matrix lists {names.all(unknown)}, which no case table defines"
             )
             yield Remark(path, row.line, "case-not-defined", subject)
+
+
+def _untagged(
+    path: Path, changes: Sequence[Change], plan: Plan, names: Names
+) -> Iterable[Remark]:
+    tags = {
+        task.id: {
+            one
+            for name, text in task.fields.items()
+            if name != STATUS_FIELD
+            for one in _ids(CHANGE_RE, text)
+        }
+        for task in plan.tasks
+    }
+    for change in changes:
+        named = _tasks_named(_edited(change.updated))
+        left = [task for task in tags if task in named and change.id not in tags[task]]
+        if left:
+            one = names.one(change.id)
+            subject = f"{one} names task {', '.join(left)}, whose text carries no {one}"
+            yield Remark(path, change.line, "no-tag", subject)
+
+
+def _covers(listed: str, path: str) -> bool:
+    """Whether a Files line that names `listed` covers the file `path`, either perhaps cut short at
+    its front: the file itself, a folder above it or a pattern."""
+    if "*" in listed:
+        return fnmatchcase(f"/{path}", f"*/{listed}") or fnmatchcase(path, listed)
+    one, other = f"/{listed.strip('/')}", f"/{path}"
+    if listed.endswith("/"):
+        return f"{one}/" in other
+    return one.endswith(other) or other.endswith(one)
+
+
+def _unlisted(path: Path, plan: Plan) -> Iterable[Remark]:
+    """The paths that the tasks' criteria or tests name and that no task's Files lines cover, in one
+    line: most of them are read or run and not changed, and another task may own the file. A
+    document of the spec's own folder is read too, and so is a page that the field's name points
+    to, `**Test requirements** (red first: <page>):`."""
+    listed = set(CODE_RE.findall(plan.head))
+    for task in plan.tasks:
+        for name, text in task.fields.items():
+            if name.startswith(FILES_FIELDS):
+                listed.update(CODE_RE.findall(text))
+    said: list[str] = []
+    for task in plan.tasks:
+        used = " ".join(
+            NAME_ENDS_RE.sub("", task.fields.get(name, ""), count=1)
+            for name in (CRITERIA_FIELD, TESTS_FIELD)
+        )
+        left = [
+            one
+            for one in dict.fromkeys(PATH_RE.findall(used))
+            if not any(_covers(other, one) for other in listed)
+            and not (path.parent / one).exists()
+        ]
+        if left:
+            said.append(f"task {task.id} uses {', '.join(left)}")
+    if said:
+        subject = f"no Files line names these files: {'; '.join(said)}"
+        yield Remark(path, plan.tasks[0].line, "file-not-listed", subject)
 
 
 def _unread_case(
@@ -866,6 +982,11 @@ def check(spec: Path) -> Report:
             "not in the row of each id that its Source names"
         )
         notes.append(Remark(spec / PLAN, matrix[0].line, "by-condition", subject))
+    if matrix is not None and cases is not None:
+        notes += _not_named(spec / PLAN, matrix, cases, names)
+    if plan is not None:
+        notes += _untagged(spec / OVERVIEW, changes or (), plan, names)
+        notes += _unlisted(spec / TASKS, plan)
     for remarks in (findings, notes):
         remarks.sort(
             key=lambda one: (DOCUMENTS.index(one.path.name), one.line, one.kind)

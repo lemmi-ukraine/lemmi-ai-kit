@@ -584,6 +584,136 @@ def test_a_case_with_a_named_owner_needs_no_task(tmp_path: Path) -> None:
     assert run(spec) == Run(0, CLEAN_LINES)
 
 
+# --- what is only a note ------------------------------------------------------------------------------
+
+
+def notes_of(got: Run) -> list[str]:
+    return [line for line in got.lines if ": note: " in line]
+
+
+def test_a_row_that_lists_a_case_whose_source_names_others_is_a_note(
+    tmp_path: Path,
+) -> None:
+    """The case once named the id and its Source lost it: no other list still says so."""
+    row = ROW_AC_02.replace("TC-02", "TC-02, TC-07")
+    spec = planted(tmp_path, ("test-plan.md", ROW_AC_02, row))
+    got = run(spec)
+    line = line_of(spec, "test-plan.md", row)
+    said = "note: the row of AC-02 lists TC-07, whose Source does not name it"
+    assert (got.code, notes_of(got)) == (0, [f"test-plan.md:{line}: {said}"])
+
+
+def test_a_case_belongs_to_the_condition_it_stands_under(tmp_path: Path) -> None:
+    spec = planted(
+        tmp_path, ("test-cases.md", "`AC-01`; D-01", "D-01, design, The page")
+    )
+    assert run(spec) == Run(0, CLEAN_LINES)
+
+
+def test_a_task_without_the_tag_of_its_change_is_a_note(tmp_path: Path) -> None:
+    spec = planted(tmp_path, ("tasks.md", "the button (CH-01)", "the button"))
+    got = run(spec)
+    line = line_of(spec, "overview.md", CH_01)
+    said = "note: CH-01 names task 2, whose text carries no CH-01"
+    assert (got.code, notes_of(got)) == (0, [f"overview.md:{line}: {said}"])
+    assert got.lines[-1].startswith("--- spec-lists: 0 finding(s), 1 note(s); read ")
+
+
+def test_a_tag_in_a_status_is_no_tag_of_the_task(tmp_path: Path) -> None:
+    """A closing line may speak of many changes at once, none of which altered the task."""
+    row = CH_02.replace("Task 3 (not edited; the code holds it)", "Task 2")
+    spec = planted(
+        tmp_path, ("overview.md", CH_02, row.replace("| detail |", "| design |"))
+    )
+    said = "note: CH-02 names task 2, whose text carries no CH-02"
+    assert [line.split(": ", 1)[1] for line in notes_of(run(spec))] == [said]
+
+
+CRITERION = "- [ ] The guide names the button"
+
+
+@pytest.mark.parametrize("place", ["criterion", "test"])
+def test_a_file_that_no_files_line_names_is_a_note(tmp_path: Path, place: str) -> None:
+    old = CRITERION if place == "criterion" else "None: a page of text"
+    spec = planted(tmp_path, ("tasks.md", old, f"{old}, as `docs/fines.md` does"))
+    got = run(spec)
+    line = line_of(spec, "tasks.md", "### Task 1")
+    said = "note: no Files line names these files: task 3 uses docs/fines.md"
+    assert (got.code, notes_of(got)) == (0, [f"tasks.md:{line}: {said}"])
+
+
+def test_the_files_of_every_task_stand_in_one_note(tmp_path: Path) -> None:
+    shows = "- [ ] The loan page shows the button"
+    spec = planted(
+        tmp_path,
+        ("tasks.md", shows, f"{shows} of `docs/a.md`"),
+        ("tasks.md", CRITERION, f"{CRITERION} of `docs/b.md`, `docs/c.md`"),
+    )
+    said = "task 2 uses docs/a.md; task 3 uses docs/b.md, docs/c.md"
+    assert [line.rsplit(": ", 1)[1] for line in notes_of(run(spec))] == [said]
+
+
+@pytest.mark.parametrize(
+    ("used", "listed"),
+    [
+        ("docs/loans.md", ""),
+        ("src/loans/page.py", ""),
+        ("docs/fines/fees.md", ", `docs/fines/`"),
+        ("docs/fines/fees.md", ", `docs/fines/*.md`"),
+        ("docs/fines/fees.md", ", `fees.md`"),
+        ("fines/fees.md", ", `docs/fines/fees.md`"),
+        ("feat/loan-renewal", ""),
+        ("docs/fines/", ""),
+        ("renew.due_date", ""),
+    ],
+    ids=[
+        "its-own",
+        "another-tasks",
+        "a-folder",
+        "a-pattern",
+        "a-bare-name",
+        "a-path-cut-short",
+        "a-branch",
+        "a-folder-used",
+        "a-symbol",
+    ],
+)
+def test_a_path_that_is_covered_or_is_no_file_draws_no_note(
+    tmp_path: Path, used: str, listed: str
+) -> None:
+    spec = planted(
+        tmp_path,
+        ("tasks.md", "`docs/loans.md`", f"`docs/loans.md`{listed}"),
+        ("tasks.md", CRITERION, f"{CRITERION}, `{used}`"),
+    )
+    assert run(spec) == Run(0, CLEAN_LINES)
+
+
+def test_a_document_of_the_specs_own_folder_is_no_file_of_a_task(
+    tmp_path: Path,
+) -> None:
+    spec = planted(
+        tmp_path, ("tasks.md", CRITERION, f"{CRITERION}, `research/fees.md`")
+    )
+    assert len(notes_of(run(spec))) == 1
+    (spec / "research").mkdir()
+    (spec / "research" / "fees.md").write_text("fees\n", encoding="utf-8")
+    assert run(spec) == Run(0, CLEAN_LINES)
+
+
+def test_a_list_for_every_task_covers_each_of_them(tmp_path: Path) -> None:
+    spec = planted(
+        tmp_path,
+        ("tasks.md", CRITERION, f"{CRITERION}, `docs/fines.md`"),
+        (
+            "tasks.md",
+            "## Before you start\n",
+            "## Before you start\n\nN1: `docs/fines.md`\n",
+        ),
+    )
+    assert run(spec) == Run(0, CLEAN_LINES)
+
+
 # --- a form that is not the kit's, and a document that is not there ----------------------------------
 
 
@@ -779,16 +909,18 @@ def test_a_relative_folder_is_refused(
 def test_a_pipe_that_lacks_a_letter_still_gets_every_line(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Windows gives a pipe cp1252, which lacks the arrow of the form's column."""
+    """Windows gives a pipe cp1252, which has neither the arrow of the form's column nor Greek."""
     spec = planted(
         tmp_path,
         ("overview.md", "Was → now", "Before"),
+        ("tasks.md", CRITERION, f"{CRITERION}, `docs/\u03b4.md`"),
     )
     pipe = io.BytesIO()
     monkeypatch.setattr("sys.stdout", io.TextIOWrapper(pipe, encoding="cp1252"))
     assert main(["spec-lists", "--spec", str(spec)]) == 2
     printed = pipe.getvalue().decode()
     assert "has no Was → now column" in printed
+    assert "docs/\u03b4.md" in printed
 
 
 def test_the_run_writes_nothing(tmp_path: Path) -> None:
