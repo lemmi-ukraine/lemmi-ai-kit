@@ -563,32 +563,406 @@ def test_what_is_no_fault_draws_nothing(
     assert (got.code, len(got.lines)) == (0, 1), got.lines
 
 
-def test_a_case_with_a_named_owner_needs_no_task(tmp_path: Path) -> None:
-    owned = "\n".join(
-        line
-        + (
-            " Owner |"
-            if line == CASE_HEADER
-            else "----|"
-            if line.startswith("|--")
-            else " archive team |"
-        )
-        if line.startswith(("| ID", "|----|----", "| TC-0")) and "branch" not in line
-        else line
-        for line in CASES.splitlines()
+# --- what takes an id off its list, and what only looks so ------------------------------------------
+
+
+def notes_of(got: Run) -> list[str]:
+    return [line for line in got.lines if ": note: " in line]
+
+
+def with_owners(owners: Mapping[str, str]) -> str:
+    """The clean cases with a column Owner, filled in for the ids of `owners` alone."""
+
+    def widened(line: str) -> str:
+        if line == CASE_HEADER:
+            return f"{line} Owner |"
+        if line.startswith("|----|"):
+            return f"{line}-------|"
+        if line.startswith("| TC-0") and "branch" not in line:
+            return f"{line} {owners.get(line[2:7], '')} |"
+        return line
+
+    return "\n".join(widened(line) for line in CASES.splitlines())
+
+
+OURS = ("TC-01", "TC-02")
+OTHERS = ("TC-03", "TC-04", "TC-05", "TC-06")
+
+
+def owned(tmp_path: Path, others: str) -> Path:
+    """TC-01 and TC-02 belong to the loans team, whose tasks cite them. No task cites TC-03 to
+    TC-06, whose owner is `others`."""
+    cases = with_owners(
+        {one: "loans team" if one in OURS else others for one in (*OURS, *OTHERS)}
     )
     tasks = TASKS.replace(TASK_1_TESTS, "- **Test requirements**: TC-01")
-    spec = write(
-        tmp_path / "owned", {**CLEAN, "test-cases.md": owned, "tasks.md": tasks}
+    documents = {**CLEAN, "test-cases.md": cases, "tasks.md": tasks}
+    return write(tmp_path / "owned", documents)
+
+
+@pytest.mark.parametrize(
+    "others",
+    ["loans team", "**Loans team**", "loans team (at night)", "", "-", "\u2014"],
+    ids=["ours", "in-bold", "with-a-remark", "empty", "hyphen", "dash"],
+)
+def test_an_owner_whose_cases_a_task_cites_is_no_way_out(
+    tmp_path: Path, others: str
+) -> None:
+    """Such a team works on this spec, so each of its cases needs a task, like a case of nobody."""
+    rest = "case-without-task: no task's Test requirements cite TC-03 to TC-06"
+    assert_only(owned(tmp_path, others), "test-cases.md", "| TC-03 |", rest)
+
+
+OWNERS_NOTE = (
+    "note: no task cites any case of the owners of {}: right only when they are outside "
+    "this spec"
+)
+
+
+def test_cases_of_an_owner_whom_no_task_serves_are_a_note(tmp_path: Path) -> None:
+    """No list says who is outside the spec, so the cases that rest on it are named."""
+    spec = owned(tmp_path, "archive team")
+    got = run(spec)
+    line = line_of(spec, "test-cases.md", "| TC-03 |")
+    said = OWNERS_NOTE.format("TC-03 to TC-06")
+    assert (got.code, notes_of(got)) == (0, [f"test-cases.md:{line}: {said}"])
+    assert got.lines[-1].startswith("--- spec-lists: 0 finding(s), 1 note(s); read ")
+
+
+def test_tasks_that_cite_no_case_at_all_are_not_clean(tmp_path: Path) -> None:
+    """With one owner for every row, nothing tells that owner from one outside the spec."""
+    none = "- **Test requirements**: none yet"
+    tasks = TASKS.replace(TASK_1_TESTS, none).replace(TASK_2_TESTS, none)
+    left = "case-without-task: no task's Test requirements cite {}"
+    spec = write(tmp_path / "no-owner", {**CLEAN, "tasks.md": tasks})
+    rest = left.format("TC-01 to TC-07")
+    assert_only(spec, "test-cases.md", "| TC-01 |", rest)
+    cases = with_owners(dict.fromkeys((*OURS, *OTHERS), "loans team"))
+    (spec / "test-cases.md").write_text(cases, encoding="utf-8")
+    got = run(spec)
+    assert (got.code, [line.split(": ", 1)[1] for line in got.lines[:-1]]) == (
+        1,
+        [left.format("TC-07"), OWNERS_NOTE.format("TC-01 to TC-06")],
+    )
+
+
+NO_TASK_FOR_TC_07 = ("tasks.md", ", TC-07", "")
+TC_07_LEFT = "case-without-task: no task's Test requirements cite TC-07"
+MATRIX = "## Traceability Matrix"
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        (
+            "test-cases.md",
+            "| TC-09, a loan",
+            "| the job at night | Low | covered elsewhere by TC-07 | the librarian |\n"
+            "| TC-09, a loan",
+        ),
+        (
+            "test-cases.md",
+            "| TC-09, a loan",
+            "| the job at night | Low | covered elsewhere by\nTC-07 | the librarian |\n"
+            "| TC-09, a loan",
+        ),
+        (
+            "test-cases.md",
+            "## Non-Coverage\n",
+            "## Non-Coverage\n\n- the job at night: covered elsewhere by\n  TC-07 and its log\n",
+        ),
+        (
+            "test-cases.md",
+            "## Non-Coverage\n",
+            "## Non-Coverage\n\n- the job at night\n  - TC-07 shows the same\n",
+        ),
+        (
+            "test-cases.md",
+            "## Non-Coverage\n",
+            "## Non-Coverage\n\n| Condition | Covered by | Why |\n|---|---|---|\n"
+            "| the job at night | TC-07 | it is the same job |\n",
+        ),
+        (
+            "test-cases.md",
+            "## Non-Coverage\n",
+            "## Non-Coverage\n\nTC-07 shows the job at night as well.\n",
+        ),
+        (
+            "test-plan.md",
+            MATRIX,
+            f"**Unowned cases**: None. TC-07 went to Task 2.\n\n{MATRIX}",
+        ),
+        (
+            "test-plan.md",
+            MATRIX,
+            f"**Unowned cases:** none, and TC-07 is the last one.\n\n{MATRIX}",
+        ),
+        (
+            "test-plan.md",
+            MATRIX,
+            "**Unowned cases**: TC-06, run by the archive team\n\n"
+            f"TC-07 waits for its hour.\n\n{MATRIX}",
+        ),
+    ],
+    ids=[
+        "the-cover-in-a-row",
+        "the-cover-in-a-row-that-wraps",
+        "the-cover-in-an-item",
+        "the-cover-in-an-item-below-another",
+        "the-cover-in-a-column",
+        "the-cover-in-a-sentence",
+        "beside-none",
+        "behind-none-and-a-comma",
+        "below-the-unowned-cases",
+    ],
+)
+def test_a_case_that_is_only_spoken_of_still_needs_a_task(
+    tmp_path: Path, edit: tuple[str, str, str]
+) -> None:
+    """The form itself asks for `covered elsewhere by <id>`: the case named there is the cover."""
+    spec = planted(tmp_path, NO_TASK_FOR_TC_07, edit)
+    assert_only(spec, "test-cases.md", "#### TC-07", TC_07_LEFT)
+
+
+def test_a_requirement_that_a_reason_names_still_needs_a_row(tmp_path: Path) -> None:
+    row = "| the page at night | Low | covered elsewhere by `NFR-01` | the librarian |"
+    spec = planted(
+        tmp_path,
+        ("test-plan.md", NFR_ROW, ""),
+        ("test-cases.md", "| TC-09, a loan", f"{row}\n| TC-09, a loan"),
+    )
+    rest = "trace-row: NFR-01 has no row in the matrix and stands under no Non-Coverage"
+    assert_only(spec, "requirements.md", "`NFR-01`", rest)
+
+
+@pytest.mark.parametrize(
+    "section",
+    [
+        "| # | Condition | Risk band | **Why not covered** |\n|---|---|---|---|\n"
+        "| 1 | TC-07, the job at night | Low | TC-02 shows the same |",
+        "| Id | Condition | Reason |\n|---|---|---|\n"
+        "| N1 | TC-07, the job at night | TC-02 shows the same |",
+        "| What | Accepted by |\n|---|---|\n| TC-07 | the librarian |",
+        "- TC-07, the job at night: TC-02 shows the same",
+        "1. **`TC-06`** and `TC-07`: TC-02 shows the same",
+    ],
+    ids=[
+        "a-number-in-front",
+        "an-id-in-front",
+        "no-reason",
+        "an-item",
+        "a-list-of-ids",
+    ],
+)
+def test_what_non_coverage_is_about_needs_no_task(tmp_path: Path, section: str) -> None:
+    cases = f"{CASES.partition('## Non-Coverage')[0]}## Non-Coverage\n\n{section}\n"
+    last = "TC-05" if "TC-06" in section else "TC-06"
+    tasks = TASKS.replace(", TC-07", "").replace("TC-03 to TC-06", f"TC-03 to {last}")
+    documents = {**CLEAN, "test-cases.md": cases, "tasks.md": tasks}
+    assert run(write(tmp_path / "left-out", documents)) == Run(0, CLEAN_LINES)
+
+
+UC_01 = "### UC-01: The nightly job closes overdue loans"
+NFR_02 = "- **`NFR-02` Scalability**: N/A"
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "missing"),
+    [
+        (UC_01, f"{UC_01}\n\n### UC-02: Renew a loan after a dropped call", "UC-02"),
+        (UC_01, f"{UC_01}\n\n### UC-02: Retired members keep their loans", "UC-02"),
+        (UC_01, f"{UC_01}\n\n### UC-02: Dropped, late and lost books", "UC-02"),
+        (UC_01, f"{UC_01}\n\n### UC-02: Dropped-off books are returned", "UC-02"),
+        (NFR_02, "- **`NFR-02` Calls**: a dropped one is back within 3 s", "NFR-02"),
+        (NFR_02, "- **`NFR-02` Calls**: dropped ones are back within 3 s", "NFR-02"),
+        (NFR_02, "- **`NFR-02` Calls**: dropped: at most 1 in 1,000", "NFR-02"),
+        (NFR_02, "- **`NFR-02` Dates**: a loan without one shows N/A", "NFR-02"),
+        (NFR_02, "| NFR-02 | Dates | none is empty | metric | N/A |", "NFR-02"),
+    ],
+    ids=[
+        "inside-a-title",
+        "opening-a-title",
+        "opening-a-list",
+        "opening-a-word",
+        "inside-a-target",
+        "opening-a-target",
+        "the-name-of-a-number",
+        "n-a-inside-a-target",
+        "n-a-in-another-column",
+    ],
+)
+def test_a_status_word_in_its_text_takes_no_requirement_off_the_list(
+    tmp_path: Path, old: str, new: str, missing: str
+) -> None:
+    spec = planted(tmp_path, ("requirements.md", old, new))
+    rest = f"trace-row: {missing} has no row in the matrix and stands under no Non-Coverage"
+    assert_only(spec, "requirements.md", new.rpartition("\n")[2], rest)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (UC_01, f"{UC_01}\n\n### UC-02: retired 2026-01-13, the job does it"),
+        (UC_01, f"{UC_01}\n\n### UC-02 (dropped, CH-02): The letter"),
+        (UC_01, f"{UC_01}\n\n### UC-02 \u2014 withdrawn with CH-02"),
+        (UC_01, f"{UC_01}\n\n### UC-02: The letter \u2014 dropped (CH-02)"),
+        (NFR_02, "- **`NFR-02` retired.** One loan is renewed at a time."),
+        (NFR_02, "- **`NFR-02` Scalability**: dropped on 2026-01-13"),
+        (NFR_02, "- **`NFR-02` Scalability:** N/A: one loan at a time"),
+        (NFR_02, "- `NFR-02` \u2014 Scalability: N/A (one loan at a time)"),
+        (NFR_02, "- **NFR-02**: N/A beyond NFR-01"),
+        (NFR_02, "| NFR-02 | Scalability | N/A |"),
+        (
+            NFR_02,
+            f"{NFR_02}\n\nAC-03 was dropped with CH-02, and its scenario with it.",
+        ),
+    ],
+    ids=[
+        "a-date",
+        "a-change-in-brackets",
+        "a-change",
+        "behind-the-title",
+        "the-word-alone",
+        "in-place-of-a-target",
+        "n-a-with-a-reason",
+        "n-a-behind-a-dash-and-a-name",
+        "n-a-without-a-name",
+        "n-a-in-a-row",
+        "in-a-sentence",
+    ],
+)
+def test_a_status_beside_its_id_takes_a_requirement_off_the_list(
+    tmp_path: Path, old: str, new: str
+) -> None:
+    spec = planted(tmp_path, ("requirements.md", old, new))
+    assert run(spec) == Run(0, CLEAN_LINES)
+
+
+TC_07_TITLE = "#### TC-07 \u2014 The nightly job closes a loan a day overdue"
+
+
+@pytest.mark.parametrize(
+    ("title", "gone"),
+    [
+        ("Dropped calls: the nightly job goes on", False),
+        ("Dropped by the network, the job goes on", False),
+        ("retired 2026-01-13: the nightly job", True),
+        ("dropped (CH-02): the nightly job", True),
+        ("withdrawn", True),
+    ],
+)
+def test_a_title_that_opens_with_a_status_word_is_told_from_a_status(
+    tmp_path: Path, title: str, gone: bool
+) -> None:
+    new = f"#### TC-07 \u2014 {title}"
+    spec = planted(tmp_path, NO_TASK_FOR_TC_07, ("test-cases.md", TC_07_TITLE, new))
+    if gone:
+        assert run(spec) == Run(0, CLEAN_LINES)
+    else:
+        assert_only(spec, "test-cases.md", new, TC_07_LEFT)
+
+
+@pytest.mark.parametrize(
+    ("cell", "gone"),
+    [
+        ("(dropped, CH-02) TC-06", True),
+        ("TC-06 (retired)", True),
+        ("~~TC-06~~ dropped 2026-01-13", True),
+        ("TC-06, after a dropped call", False),
+    ],
+)
+def test_a_row_is_gone_where_its_first_cell_puts_the_status_beside_the_id(
+    tmp_path: Path, cell: str, gone: bool
+) -> None:
+    spec = planted(
+        tmp_path,
+        ("tasks.md", "TC-03 to TC-06", "TC-03 to TC-05"),
+        ("test-cases.md", "| TC-06 |", f"| {cell} |"),
+    )
+    if gone:
+        assert run(spec) == Run(0, CLEAN_LINES)
+    else:
+        rest = "case-without-task: no task's Test requirements cite TC-06"
+        assert_only(spec, "test-cases.md", f"| {cell} |", rest)
+
+
+@pytest.mark.parametrize(
+    "form",
+    [
+        "- **TC-10**: the letter says no (`AC-02`)",
+        "| Case | Expected | Source |\n|---|---|---|\n| TC-10 | the letter says no | `AC-02` |",
+        "| ID | Expected | Source |\n|---|---|---|\n| TC-10, TC-11 | two letters say no | `AC-02` |",
+        "#### The letter says no (TC-10)",
+        "#### Dropped calls (TC-10)",
+        "#### Dropped: a call at night (TC-10)",
+    ],
+    ids=[
+        "an-item",
+        "a-table-headed-otherwise",
+        "a-row-for-two",
+        "a-heading-that-ends-with-it",
+        "a-heading-that-opens-with-a-status-word",
+        "a-status-word-that-is-not-beside-the-id",
+    ],
+)
+def test_a_case_in_a_form_that_is_not_read_is_never_clean(
+    tmp_path: Path, form: str
+) -> None:
+    """No task and no row of the matrix cites it, which is the very gap this command looks for."""
+    spec = planted(
+        tmp_path, ("test-cases.md", "## Non-Coverage\n", f"{form}\n\n## Non-Coverage\n")
+    )
+    got = run(spec)
+    line = line_of(spec, "test-cases.md", "TC-10")
+    what = "TC-10 stands in a line that is neither a case's row nor its block"
+    assert (got.code, got.lines[:-1]) == (
+        2,
+        [
+            f"test-cases.md:{line}: could not measure: {what}",
+            "not run: the matrix against the cases, the cases against the tasks",
+        ],
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "- TC-07 and TC-02 share a loan",
+        "| Cases | Level |\n|---|---|\n| TC-01 to TC-06 | unit |",
+        "- TC-02b is the second half of TC-02",
+        "- TC-08 stood here",
+        "- TC-09 waits for a closed branch",
+        "- TC-10: dropped with CH-02",
+        "#### (dropped, CH-02) TC-10",
+        "TC-10 was dropped on 2026-01-13.",
+        "```\nTC-10 is an example\n```",
+        "- fines#TC-10 looks at the fee",
+        "#### The fee, as in fines#TC-10",
+    ],
+    ids=[
+        "defined",
+        "a-range",
+        "a-part-of-a-case",
+        "retired",
+        "not-covered",
+        "marked-behind",
+        "marked-in-front",
+        "ended-in-a-sentence",
+        "code",
+        "another-specs",
+        "another-specs-in-a-heading",
+    ],
+)
+def test_a_line_that_opens_with_a_case_accounted_for_is_no_unread_form(
+    tmp_path: Path, text: str
+) -> None:
+    spec = planted(
+        tmp_path, ("test-cases.md", "## Non-Coverage\n", f"{text}\n\n## Non-Coverage\n")
     )
     assert run(spec) == Run(0, CLEAN_LINES)
 
 
 # --- what is only a note ------------------------------------------------------------------------------
-
-
-def notes_of(got: Run) -> list[str]:
-    return [line for line in got.lines if ": note: " in line]
 
 
 def test_a_row_that_lists_a_case_whose_source_names_others_is_a_note(
@@ -993,8 +1367,9 @@ def test_no_text_of_the_spec_and_no_control_character_is_printed(
         "tasks.md " * 40_000,
         "(" * 40_000 + ";" * 40_000,
         "Source: a\n" + " " * 40_000 + "x",
+        "dropped" + " " * 40_000 + "x",
     ],
-    ids=["ranges", "tasks", "documents", "parentheses", "spaces"],
+    ids=["ranges", "tasks", "documents", "parentheses", "spaces", "status"],
 )
 def test_a_long_cell_is_read_in_one_pass(tmp_path: Path, text: str) -> None:
     """Each took under a second when this was written; a second pass for each character takes
@@ -1009,6 +1384,9 @@ def test_a_long_cell_is_read_in_one_pass(tmp_path: Path, text: str) -> None:
             "- **Expected**: the loan",
             f"{text}\n- **Expected**: the loan",
         ),
+        ("test-cases.md", "| TC-06 |", f"| TC-06 {updated} |"),
+        ("test-cases.md", "| TC-09, a", f"| TC-09 {updated}, a"),
+        ("requirements.md", "Scalability**: N/A", f"Scalability**: {updated}"),
     )
     started = time.monotonic()
     run(spec)
