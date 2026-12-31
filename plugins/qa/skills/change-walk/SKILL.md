@@ -56,6 +56,10 @@ real person's account.
    on the named test server. Such a server can send real mails and take real money: unless the project page says
    where both end, nothing that sends or pays is pressed on it.
 
+**Read [Servers and data](references/stand-in.md) before the app is started for a walk:** how production is locked
+out and how that is shown, the one file of invented answers, the switches, and what a camera, a live connection or a
+payment needs.
+
 ## When this skill activates
 
 - Before each merge of a change that alters what users see or can do on a screen, a changed text included.
