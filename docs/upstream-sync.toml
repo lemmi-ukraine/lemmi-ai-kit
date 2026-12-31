@@ -394,6 +394,7 @@ note = [
     "Local override, 2026-12-27: references/register-and-validator-pitfalls.md gains three pitfalls: a dead name swapped for a live one can invent a call edge (git log -S on both ends, again with --all -m for an end it does not find), a verdict change leaves false sentences that no table holds, and two branches' edits to one long paragraph or table row are merged word by word with git merge-file on that line alone. Re-apply on the next sync.",
     "Local override, 2026-12-30: references/register-and-validator-pitfalls.md states the sentences of the 2026-12-27 override in other words; rules, conditions, figures and commands are the same. Re-apply on the next sync.",
     "Local override, 2026-12-30 (document and row): SKILL.md wants document and row in every pointer, and a document or a captured event for what an outside service does; assets/flow-map-template.md says that the tables hold the facts, and points to the filled example; references/evidence-and-close.md says why our own code does not show what an outside service does; references/register-and-validator-pitfalls.md prices a pile of old findings by reading. Re-apply on the next sync.",
+    "Local override, 2026-12-31: references/register-and-validator-pitfalls.md sends a reader whose copy of .ai/git-stacked-pr-workflow.md lacks the section on trying a merge to Core's packaged copy. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -795,6 +796,7 @@ note = [
     "Local override, 2026-12-31 (specs, briefs and charters): references/fix-rounds.md has the reader begin with the claims without which the request falls; point 8 in references/human-docs.md asks for one look at the rendered page, with a drawing held against the code. Re-apply on the next sync.",
     "Local override, 2026-12-31 (branches, pull requests and hand-offs): scripts/review_core.py takes --tip, a commit or a tree, and reviews it in a copy of its own without the person's hooks, filter programs and file watcher; references/full-review.md says when to use it, and references/fresh-context-review.md has the brief name the work by an id; references/claim-boundaries.md reads the count of notes that the newest form judged. Re-apply on the next sync.",
     "Local override, 2026-12-31 (closing a session): the new page references/closing-a-session.md, with a pointer to it in references/full-review.md and in references/effort-weights.md section 3. Re-apply on the next sync.",
+    "Local override, 2026-12-31: Step 9 of references/review-checklist.md has the close_state.py line printed above the Step Inventory, where section 0 of the 2026-12-27 override puts it, no longer beside it as the 2026-12-15 override said. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -822,6 +824,7 @@ note = [
     "Local override, 2026-12-30 (the question names the rewrite): the stop before the cascade asks by name for the rewrite and the force-push of the branches, and whether another session works on them, because a yes to the fixes is no yes to that. It keeps link and unstack of 2026-12-27. The file has as many lines as before. Re-apply on the next sync.",
     "Local override, 2026-12-31 (open faults and readers): the three endings of a fault stand in the verdict rules, and a thread marked OUT-OF-SCOPE is resolved for older code's fault only. The file has as many lines as before. Re-apply on the next sync.",
     "Local override, 2026-12-31 (branches, pull requests and hand-offs): the two lists of branches come from git for-each-ref, because git branch lists the checkout of a detached HEAD as well, and are compared in Git Bash on Windows. The file has as many lines as before. Re-apply on the next sync.",
+    "Local override, 2026-12-31: Step 6 drops the clause of the 2026-12-27 override that had a fix reply name the pull request that brings the fix into the layer, because the step's own rule is never to write that the fix is in another pull request; the auth note opens with the rule to use only a token that the operator put into the environment or a credential store themselves, never a pasted one. The file has as many lines as before. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -849,6 +852,7 @@ note = [
     "Local override, 2026-12-30 (comments counted without jq): references/posting-protocol.md, section 6, adds how to count the posted comments where jq is missing. Re-apply on the next sync.",
     "Local override, 2026-12-31 (waves and questions): Step 8: only a yes that names a class of posts with its condition covers the next one. Re-apply on the next sync.",
     "Local override, 2026-12-31 (open faults and readers): a costly change that one pass found clean is read by scout-review too, or the report says one pass, nothing found; open comments that hold a merge are the list of open faults; an old fault goes to the operator report by name (references/reading-the-change.md), and an unsettled finding of scout-review is a question there and in references/reviewing-test-code.md. Re-apply on the next sync.",
+    "Local override, 2026-12-31: references/reading-the-change.md reads the jobs of a run with --paginate --slurp, into an array of pages, and the check runs of a head with --paginate, because a page holds 30. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -1029,6 +1033,7 @@ note = [
     "Local override, 2026-12-30 (lessons store and look back): references/extractor-output-schema.md is at version 17 (the end of an error, a dialog's questions, short notes, the host's own stops, one count for each reset, flowDocs, a private key with one end missing); references/kit-report.md gives each item an outcome line and sends none twice; references/report-template.md names the clients that no longer send one stale-edit error; SKILL.md writes a cut digest again with a larger cap; references/run-design.md no longer calls a note a bare length; scripts/check_report.py names the checks that ran and calls no report complete. Re-apply on the next sync.",
     "Local override, 2026-12-30 (the rules file written once more): the question whether the run may commit its three files falls away where a line under Project rules lets a closing session commit its records. Re-apply on the next sync.",
     "Local override, 2026-12-31 (waves and questions): references/run-design.md takes the drift of other live sessions off a pilot's share of the usage window. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (the shell guard refuses a Python call that nothing feeds): references/extractor-output-schema.md names unfed-denial in the paragraph on v16 and in the row environment. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -1249,6 +1254,7 @@ note = [
     "Local override, 2026-12-31: Step 0 counts its item 9 among the items to run, so a session that follows the numbers deletes its extract also when the gate held. Re-apply on the next sync.",
     "Local override, 2026-12-31 (waves and questions): Step 1: the drafts of helpers are also looked for in the file that a report only points to. Re-apply on the next sync.",
     "Local override, 2026-12-31 (open faults and readers): references/learnings-format.md says that a role which one person holds is a name; scripts/extract_sessions.py knows the option --names-from of lint body. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (the shell guard refuses a Python call that nothing feeds): scripts/extract_sessions.py knows unfed-denial by the opening of its text (GATE_DENIAL_ANCHORS), without a new schema version. Re-apply on the next sync.",
 ]
 
 [[skills]]

@@ -1172,6 +1172,7 @@ GATE_DENIAL_ANCHORS = {
     "pipestatus-denial": "zsh has no PIPESTATUS",
     "login-denial": "Do not read a stored sign-in",
     "inline-denial": "Write the script to a file with your file tool",
+    "unfed-denial": "Nothing feeds this Python",
     "piped-denial": "Do not pipe this check into a filter",
 }
 # What else the host itself refused or stopped, each by the opening of the text it writes, read from
