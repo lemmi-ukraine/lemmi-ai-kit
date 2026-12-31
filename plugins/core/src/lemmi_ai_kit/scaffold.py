@@ -286,9 +286,12 @@ _UNSEARCHED_FOLDERS: tuple[str, ...] = (".git/", "node_modules/", ".venv/")
 # Read by ripgrep, on which many agents' search tools are built, and by the kit's own file search, both
 # before any `.gitignore`, and never by git. A line that opens a folder therefore outranks the rules of
 # every repository inside it, for ruff as well: the scratch folder, where clones and worktrees lie, is not
-# opened, and below the two that are, `_UNSEARCHED_FOLDERS` stay shut. A seed, because a project adds its
-# own folders with people's data to it, and a refresh that wrote over those lines would open them. Generated
-# here, as the file above is: shipped under `assets/ai/` it would hold for searches in the kit's own tree.
+# opened, and below the two that are, `_UNSEARCHED_FOLDERS` stay shut. A line that shuts a name holds in such
+# a repository too, because ripgrep reads this file past the repository's own `.git`: so each key name stands
+# behind an opened folder, and a clone in the scratch folder keeps its tracked `appsettings.json`. A seed,
+# because a project adds its own folders with people's data to it, and a refresh that wrote over those lines
+# would open them. Generated here, as the file above is: shipped under `assets/ai/` it would hold for searches
+# in the kit's own tree.
 SEARCH_RULES_FILE = ".ai/.ignore"
 _SEARCH_RULES = "\n".join(
     (
@@ -307,10 +310,15 @@ _SEARCH_RULES = "\n".join(
         "# stand below every line that opens a folder.",
         *_UNSEARCHED_FOLDERS,
         "",
-        "# Files that often hold keys: not found. The names count in this letter case, and a search with a file",
-        "# pattern outranks this file: *.json or .ai/** still finds one, so keep keys out of both folders.",
-        *secret_forms.REFUSED_NAMES,
-        *_MORE_KEY_FILES,
+        "# Files in the two folders that often hold keys: not found. Each name stands behind its folder, because",
+        "# a search in a clone in the scratch folder reads this file too, and a bare name would hide files of the",
+        "# clone. The names count in this letter case, and a search with a file pattern outranks this file: *.json",
+        "# or .ai/** still finds one, so keep keys out of both folders.",
+        *(
+            f"/{folder}/**/{name}"
+            for folder in _SEARCHED_FOLDERS
+            for name in (*secret_forms.REFUSED_NAMES, *_MORE_KEY_FILES)
+        ),
         "",
         "# Two lines more shut a folder with people's data to a search that names no file pattern, wherever in",
         "# this folder it lies:",

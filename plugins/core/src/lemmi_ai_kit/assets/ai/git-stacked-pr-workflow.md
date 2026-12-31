@@ -561,8 +561,10 @@ command's own exit code and denominator:
    never its value (exit 1: something found; exit 2: not looked at, which is no pass), and says how many
    commits it read:
    `uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit leak-check --commits "<remote base>..<tip>" --project "<absolute project root>"`.
-   Read the list of `git log --format=%h --name-status "<remote base>..<tip>"` for files that the project
-   keeps out of git. A small task's commits get no other look.
+   Read the list of
+   `git -c core.quotePath=false log -c --format=%h --name-status "<remote base>..<tip>"` for files that the
+   project keeps out of git; without `log -c` it would leave out those that a merge commit adds itself.
+   A small task's commits get no other look.
 3. Checker probe: run that check on a planted positive and a placeholder negative, so that a zero is
    proven.
 4. Build: `<build command>` in the export.

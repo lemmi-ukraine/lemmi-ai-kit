@@ -774,9 +774,10 @@ writer's. So a write never takes one member's clone state for the team's:
   its data volume hangs on the old folder name, and under the new one the service starts with an empty
   database. The steps: [moving a repository](moving-a-repository.md). The first write takes every child, a worktree
   of a listed service and a member's personal clone too: get those out of the folder before it, or delete
-  their rows after it. A clone without unsaved files, stash, unpushed branch or an ignored file that somebody
-  needs (`git status --short --ignored` lists them) is not moved but deleted, on the member's yes, and cloned
-  again where it belongs; only one that has any of these is moved, by those steps. A row deleted from the map file stays out until a write names it with `--add`; in
+  their rows after it. A clone without unsaved files, stash, unpushed branch, an ignored file that somebody
+  needs (`git status --short --ignored` lists them) or a `moved-aside` folder under `.git/pre-switch-backups/`
+  (`branch-switch` puts files there, and git lists none of them) is not moved but deleted, on the member's
+  yes, and cloned again where it belongs; only one that has any of these is moved, by those steps. A row deleted from the map file stays out until a write names it with `--add`; in
   the old layout it comes back with the next write.
 - **A merge conflict** in the map file stops the lookup, the write and `spec-check` with exit 2,
   naming its lines and the recovery: keep the version the team pushed,

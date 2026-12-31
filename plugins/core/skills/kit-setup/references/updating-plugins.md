@@ -31,17 +31,8 @@ ask the user.
 ## 2. Refresh, then list every install
 
 First copy `CHANGELOG.md` out of the marketplace's folder, `~/.claude/plugins/marketplaces/lemmi`,
-for step 6. The refresh replaces that folder with a shallow clone, so git cannot say afterwards what
-changed: `git log <old commit>..HEAD` ends in `unknown revision`. The copy alone cannot say it either:
-the folder can already be newer than the installs, and then the copy holds the new entries already.
-
-```sh
-claude plugin marketplace update lemmi
-```
-
-Then save this script in a temporary folder and run it. It compares every install in Claude Code's
-registry, `~/.claude/plugins/installed_plugins.json`, with the refreshed marketplace. Keep its output,
-which has the old versions.
+for step 6. Then save this script in a temporary folder. It compares every install in Claude Code's
+registry, `~/.claude/plugins/installed_plugins.json`, with the marketplace.
 
 ```python
 import json
@@ -68,9 +59,18 @@ for pack in read(market / ".claude-plugin" / "marketplace.json")["plugins"]:
         print(state, pack["name"], row["scope"], row["version"], "->", fetched, row.get("projectPath", ""))
 ```
 
+Run it, refresh, and run it again:
+
 ```sh
 uv tool run --python "~=3.11" python -B -E "<folder>/kit_installs.py"
+claude plugin marketplace update lemmi
+uv tool run --python "~=3.11" python -B -E "<folder>/kit_installs.py"
 ```
+
+Keep the second run's output, which has the old versions. An `UPDATE` in the first run means that the
+marketplace's folder was already newer than that install, so your copy holds new entries too: step 6
+then reads by date. The refresh replaces the folder with a shallow clone, so git cannot say afterwards
+what changed: `git log <old commit>..HEAD` ends in `unknown revision`.
 
 ## 3. Update every row marked `UPDATE`, Core first
 
@@ -129,9 +129,10 @@ Then ask the user to restart the sessions that are open.
 
 ## 6. Report what came and what it asks
 
-Read the new `CHANGELOG.md` from a few days before the oldest old build in step 2's output on: the UTC
-time after `+codex.` in a version is the build's time, and an entry can land later than its date. Your
-copy only helps to spot such a late entry: one that the copy lacks came too, however old its date.
+When step 2's first run read `current` on every installed row, a project whose folder is gone apart,
+the entries that your copy lacks are what came. Else read the new `CHANGELOG.md` from a few days before
+the oldest old build in step 2's output on: the UTC time after `+codex.` in a version is the build's
+time, and an entry can land later than its date, so one that your copy lacks came too, however old.
 `main` can hold work that no entry names (one update found none for any commit after the newest tag),
 so when a pack moved and no entry says why, compare its old and new build folders the same way as in
 step 5. They stand side by side in `~/.claude/plugins/cache/lemmi/<pack>/`, each named like its

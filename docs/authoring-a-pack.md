@@ -275,7 +275,8 @@ A script a skill ships is printed in the form `tests/script_form.py` holds,
 ### The `SKILL.md` frontmatter contract
 
 `audit-skills` checks these, and §3's `--fail-on major` is what turns them into a
-gate. The template's skeleton already satisfies every one; this is the list so a
+gate, except that a pack of two or more skills that all lack a type passes with one
+NOTE. The template's skeleton already satisfies every one; this is the list so a
 failure is readable rather than a surprise.
 
 | Rule | Failure if broken |
