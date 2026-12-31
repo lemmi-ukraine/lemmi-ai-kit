@@ -4,14 +4,15 @@ the passwords that look like one.
 An `@` behind the path of an address, as in a bundler's `/@vite/client`, is where a password with a
 `/` in it would end. So each harmless form stands here beside the password closest to it, which stays
 refused. Both are tried on `leak_check.reasons`, without git and without the command;
-`tests/test_team_project.py` holds the other forms, through `preflight`.
+`tests/test_team_project.py` holds the other forms, through `preflight`. The last tests are on a line
+that is printed: it shows no user of such an address.
 """
 
 from __future__ import annotations
 
 import pytest
 
-from lemmi_ai_kit.leak_check import HOLDS_A_URL, reasons
+from lemmi_ai_kit.leak_check import HOLDS_A_URL, masked, places, reasons
 
 
 @pytest.mark.parametrize(
@@ -40,7 +41,9 @@ from lemmi_ai_kit.leak_check import HOLDS_A_URL, reasons
     ],
 )
 def test_a_development_address_is_no_url_with_a_password(text: str) -> None:
-    assert reasons(f"first line\n{text}\n".encode()) == {}
+    content = f"first line\n{text}\n".encode()
+    assert (reasons(content), places(content)) == ({}, [])
+    assert masked(text) == text
 
 
 @pytest.mark.parametrize(
@@ -72,4 +75,49 @@ def test_a_development_address_is_no_url_with_a_password(text: str) -> None:
     ],
 )
 def test_a_password_that_looks_like_one_stays_refused(text: str) -> None:
-    assert reasons(f"first line\n{text}\n".encode()) == {HOLDS_A_URL: 2}
+    content = f"first line\n{text}\n".encode()
+    assert reasons(content) == {HOLDS_A_URL: 2}
+    assert [place[:2] for place in places(content)] == [(2, HOLDS_A_URL)]
+    before, mark, behind = masked(text).partition("[user]@")
+    assert mark and before.endswith("://")
+    assert text.startswith(before) and text.endswith(f"@{behind}")
+    assert masked(text.replace("//", "/")) == masked(text).replace("//", "/")
+
+
+# Joined, so that no line below is a path on a drive.
+_DRIVE = "D" + ":"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # `<user>` stands for a user, with a password or without, and for the `@` behind them.
+        "https://<user>example.test/a",
+        "the range 'https://<user>example.test/a..b' is none",
+        "mirror/https:/<user>example.test/b.md",
+        _DRIVE + "\\mirror\\https:\\<user>example.test",
+        '"https:\\/\\/<user>example.test"',
+        "postgres://<user>db.example.test and redis://:<user>db.example.test",
+    ],
+)
+def test_the_user_of_an_address_is_masked_in_a_printed_line(text: str) -> None:
+    """Also with one slash or a backslash, as the name of a file has it; a content is refused only for two
+    slashes, and for those that JSON writes."""
+    shown = text.replace(":<user>", "<user>").replace("<user>", "[user]@")
+    for user in ("desk:ab12", "desk") if "http" in text else ("desk:ab12",):
+        line = text.replace("<user>", f"{user}@")
+        assert masked(line) == shown
+        assert bool(places(line.encode())) == ("mirror" not in text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # The user of an ssh address is refused nowhere.
+        "ssh://git@example.test/a.git and git@example.test:a.git",
+        "https://host/path, ssh://[user@]host/path or user@host:path",
+        _DRIVE + "\\docs\\a.md:12:desk@example.test",
+    ],
+)
+def test_a_printed_line_with_no_such_user_stays_as_it_is(text: str) -> None:
+    assert masked(text) == text

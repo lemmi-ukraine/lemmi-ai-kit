@@ -267,10 +267,10 @@ done
 (Flat, hyphenated names match the tags already in this repo — a `backup/<layer>/<date>` form with a
 slashed branch name produces a four-segment ref.)
 
-**Then stop.** A cascade rewrites branches other sessions may be sitting on. Per
-`parallel-session-safety` §10, `sync` / `rebase` / `modify` / `merge` / `submit` / `link` / `unstack`
-and **any push** are **user-authorized boundary operations** — a boundary exists only when the
-operator confirms no session is mid-layer, because only the operator can see all active sessions.
+**Then stop and ask for the rewrite by its name:** "May I rewrite `<branches>` and force-push them, and is no other session
+working on them?" A yes to the fixes is no yes to that. Per `parallel-session-safety` §10, `sync` / `rebase` / `modify` /
+`merge` / `submit` / `link` / `unstack` and **any push** are **user-authorized boundary operations**: other sessions may sit
+on these branches, and only the operator, who sees all of them, can confirm that none is in the middle of a layer.
 
 Preflight and hand back:
 

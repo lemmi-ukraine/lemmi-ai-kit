@@ -461,7 +461,7 @@ worktree; a worktree has its own index, so "the index is shared" concerns sessio
   session found another's work staged seconds after its own commit.
 - **`git commit --amend` rewrites whatever `HEAD` points at now, not the commit you
   meant.** A peer committed in the gap between one session's commit and its amend, and the
-  amend landed on the peer's commit; an amend with no pathspec also commits the whole shared
+  amend landed on the peer's commit; without a pathspec or `--only` an amend also commits the whole shared
   index (a six-path commit amended only to fix its message became 30 files). Note also that
   `check && action` sequences but does not gate — the output is read after the action has run.
 - **Never `git clean -fd` or `-fdx`, and never `git restore` a path you do not own.**

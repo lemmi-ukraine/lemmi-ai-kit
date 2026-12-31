@@ -126,8 +126,11 @@ these steps yourself, all but the reading of step 3:
 1. Extract for each branch the commit messages (authors by name only), the changed files and the diff
    without context. For a branch that deletes a secret, keep just the additions, masked, since what it
    deletes is that secret.
-2. Search the extracts for key shapes, e-mail addresses, local paths, names that only your workspace
-   uses, spec ids and an attribution line the project bars, with a search fired at planted cases first.
+2. Look for keys once in each branch: `uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit leak-check --commits "<remote base>..<branch>" --project "${KIT_PROJECT_ROOT}"`
+   (both variables as the pack README says) reads every commit with its message and names file, line and
+   kind of a key whose form it knows, never the value. It must say that it read as many commits as the
+   branch carries; exit 2 is no pass. Then search the extracts for what it does not know: e-mail addresses, local paths, names that only
+   your workspace uses, spec ids and an attribution line the project bars, with a search fired at planted cases first.
    A value without the shape of a key slips past that search. So a script reads the removed values from
    git into its memory, where no command line and no file of yours holds them, hunts for each, and for
    every ten-character piece of it, in all messages and added lines, and prints only counts.

@@ -25,9 +25,9 @@ from __future__ import annotations
 
 import codecs
 import re
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
 
 
@@ -263,6 +263,21 @@ KEY_TAIL = SecretForm(
 )
 # What a content is searched for.
 _SEARCHED: tuple[SecretForm, ...] = (*FORMS, KEY_TAIL)
+# What stands on the last line of a key block. The first line is the same in every key of a kind, so
+# whoever asks whether two blocks are one key compares them down to here (`Finding.lines`).
+_BLOCK_END = re.compile(
+    r"-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|---- END SSH2 [A-Z0-9 ]*PRIVATE KEY ----"
+    r"|Private-(?:MAC|Hash):"
+)
+# How many lines belong to half a block: below a first line that no last one follows, and above a last
+# line that no first one precedes. Two keys differ within them, whatever heads their text. Not the whole
+# rest of the file: a test or a page about keys names a first line alone, and then no later change to it
+# could be told from a new key.
+_NEAR = 10
+_NEXT_LINES = re.compile(rf"[^\n]*(?:\n[^\n]*){{0,{_NEAR}}}")
+# What a program can add to lines, or take away, when it saves a file: the mark of an encoding before the
+# first one, three characters where UTF-8 is read byte by byte, and a `\r` behind each.
+_SAVED_WITH = re.compile(r"\A(?:\ufeff|\xef\xbb\xbf)|\r+(?=\n|\Z)")
 
 # Every backslash before a `_`. A match begins only at the first of them: tried from each, a long run
 # would take minutes. The pattern looks behind that one only after it, which is several times as fast.
@@ -311,10 +326,45 @@ REFUSED_NAMES: tuple[str, ...] = tuple(name for name, _ in _NAMES)
 
 @dataclass(frozen=True)
 class Finding:
-    """A key or token that a content holds: the name of its form, and its line, counted from 1."""
+    """A key or token that a content holds: the name of its form, and its line, counted from 1.
+
+    `lines` is a number for the lines that it takes, those of a key block down to its last one. The same
+    lines give the same number, so a caller can tell a key that an older version of a file held from a
+    new one, and is given neither. Python salts the number anew in each run, and it is no part of what
+    makes two findings equal."""
 
     form: str
     line: int
+    lines: int = field(default=0, compare=False, repr=False)
+
+
+class Lines:
+    """The lines of `text`, for places in it that are asked for in their order."""
+
+    def __init__(self, text: str) -> None:
+        self._text = text
+        self._line, self._at = 1, 0
+        # The start, the end and the number of the last line asked for: one line can hold many values.
+        self._known = (0, -1, 0)
+
+    def number(self, at: int) -> int:
+        """The number of the line that holds the place `at`, counted from 1."""
+        self._line += self._text.count("\n", self._at, at)
+        self._at = at
+        return self._line
+
+    def same(self, start: int, end: int) -> int:
+        """What `Finding.lines` holds for the lines from the place `start` to the place `end`. How their file
+        was saved makes them no other lines (`_SAVED_WITH`)."""
+        first, last, same = self._known
+        if not first <= start <= end <= last:
+            first = self._text.rfind("\n", 0, start) + 1
+            last = self._text.find("\n", end)
+            lines = self._text[first : last if last >= 0 else None]
+            same = hash(_SAVED_WITH.sub("", lines))
+            if "\n" not in lines:
+                self._known = (first, first + len(lines), same)
+        return same
 
 
 def refused_name(path: str) -> str | None:
@@ -334,37 +384,48 @@ def secrets_in_name(name: str) -> tuple[str, ...]:
 def secrets_in(content: bytes) -> tuple[Finding, ...]:
     """The keys that `content` holds, each with its form and line, in the order of the lines. Two values
     of one form on one line are one finding. A line ends at a line feed, so a file with only carriage
-    returns has one line.
+    returns has one line."""
+    return tuple(dict.fromkeys(each_secret_in(content)))
+
+
+def each_secret_in(content: bytes) -> list[Finding]:
+    """`secrets_in`, with each of the values that are one finding there: of two that begin on one line, one
+    can go on below it (`Finding.lines`).
 
     A form is made of ASCII characters only, and UTF-8 and the older encodings write each of those as
     its one byte. So the bytes are searched as they are, also in a file that is no text, such as a
     program or a database; what is missed there stands in `LIMITS`. UTF-16 puts a zero byte beside each
     such character. So a content with a zero byte is read as UTF-16 too, whether or not a byte order
     mark says that it is, in both byte orders and from an even and an odd position, because such a text
-    can lie anywhere in a file. Of these readings only the first with a finding counts: a key that only
-    a later one shows is found when the others are gone. UTF-32 is read only after its byte order mark.
+    can lie anywhere in a file. Of these readings the first with a finding counts, and with it the one of
+    the same byte order from the other position: a line that another program added in single bytes can
+    leave what follows at an odd one. A key that only the other byte order shows is found when the
+    others are gone. UTF-32 is read only after its byte order mark.
 
     Markdown can write a `_` as `\\_`, and its page shows the key all the same. So each reading that
     holds a `\\_` is searched again, see `further_readings`.
     """
     found = _findings(content.decode("latin-1"))
     if b"\0" in content:
-        for text in _wide_readings(content):
-            if wide := _findings(text):
-                # A further reading can find the same value again, with another count of the lines
-                # above it.
+        shown_by = ""
+        for encoding, text in _wide_readings(content):
+            # The other byte order can show the same value again, with another count of the lines above it.
+            if shown_by in ("", encoding) and (wide := _findings(text)):
                 found += wide
-                break
-    return tuple(sorted(dict.fromkeys(found), key=lambda finding: finding.line))
+                shown_by = encoding
+    return sorted(found, key=lambda finding: finding.line)
 
 
-def _wide_readings(content: bytes) -> Iterator[str]:
-    """`content` read in the encodings that write an ASCII character with more than one byte."""
+def _wide_readings(content: bytes) -> Iterator[tuple[str, str]]:
+    """The name of each encoding that writes an ASCII character with more than one byte, and `content` read
+    in it. A line end that stands at the other position, or in the other byte order, reads as U+0A00, which
+    is no character, so it ends a line all the same."""
     if content.startswith((codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE)):
-        yield content.decode("utf-32", errors="replace")
+        yield "utf-32", content.decode("utf-32", errors="replace")
     for start in (0, 1):
         for encoding in ("utf-16-le", "utf-16-be"):
-            yield content[start:].decode(encoding, errors="replace")
+            text = content[start:].decode(encoding, errors="replace")
+            yield encoding, text.replace("\u0a00", "\n")
 
 
 def further_readings(text: str) -> Iterator[tuple[str, re.Pattern[str]]]:
@@ -406,16 +467,40 @@ def _values(text: str) -> list[Finding]:
         spans = [match.span() for match in _matches(form, text)]
         taken.append([span for span in spans if not _overlaps(span, taken)])
     values = sorted(
-        (start, form.name)
+        (start, end, form.name)
         for form, spans in zip(_SEARCHED, taken, strict=True)
-        for start, _ in spans
+        for start, end in spans
     )
-    found: list[Finding] = []
-    line, at = 1, 0
-    for start, name in values:
-        line += text.count("\n", at, start)
-        at = start
-        found.append(Finding(name, line))
+    lines = Lines(text)
+    blocks = _blocks(text, [each[:2] for each in values if each[2] == KEY_TAIL.name])
+    return [
+        Finding(name, lines.number(start), lines.same(*blocks.get(start, (start, end))))
+        for start, end, name in values
+    ]
+
+
+def _blocks(text: str, marks: list[tuple[int, int]]) -> dict[int, tuple[int, int]]:
+    """Where the key block starts and ends that each of `marks` belongs to, by the start of the mark: the
+    places in `text` that the finder knows a block by, in their order. A block goes down to its last
+    line, but not over the first line of the next one. For half a block see `_NEAR`."""
+    firsts = [start for start, _ in marks if not _BLOCK_END.match(text, start)]
+    found: dict[int, tuple[int, int]] = {}
+    above = 0
+    for start, end in marks:
+        if _BLOCK_END.match(text, start):
+            first = start
+            for _ in range(_NEAR):
+                first = min(start, max(above, text.rfind("\n", above, first)))
+            above = max(above, end)
+            found[start] = first, end
+        else:
+            after = bisect_right(firsts, start)
+            below = firsts[after] if after < len(firsts) else len(text)
+            closing = _BLOCK_END.search(text, end, below) or _NEXT_LINES.match(
+                text, end, below
+            )
+            above = closing.end() if closing else end
+            found[start] = start, above
     return found
 
 

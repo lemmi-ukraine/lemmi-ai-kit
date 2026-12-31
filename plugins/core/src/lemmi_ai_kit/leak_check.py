@@ -1,12 +1,14 @@
-"""What a content or a name that a push would send is refused for.
+"""What a content or a name that a push would send, or a commit would keep, is refused for.
 
 `reasons` judges the bytes of a file, a message or a text: a key or a token of a known form
 (`secret_forms.py`), an http or https URL with user information, any URL with a password, a
-password, a token or a secret in the query of an address, and an absolute home path. `name_reasons`
+password, a token or a secret in the query of an address, and an absolute home path. `places` gives
+each of these values but the paths, where `reasons` gives the first of a kind. `name_reasons`
 judges a name, such as a branch's, and `masked` takes each value out of a line before it is printed,
 `masked_name` out of the name of a file before it is put into a line.
 `looked_for` says what all of this finds, and that it finds nothing else. Which contents a push sends
-is read in `team_project.py`; this module opens nothing and runs nothing.
+is read in `team_project.py`, and which a commit holds in `commit_keys.py`; this module opens nothing
+and runs nothing.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ import codecs
 import re
 from bisect import bisect_left
 from collections.abc import Callable, Iterator, Sequence
+from typing import NamedTuple
 
 from lemmi_ai_kit import checks
 from lemmi_ai_kit.secret_forms import (
@@ -22,8 +25,10 @@ from lemmi_ai_kit.secret_forms import (
     FORMS,
     LIMITS,
     REFUSED_NAMES,
+    Lines,
     SecretForm,
     _matches,  # pyright: ignore[reportPrivateUsage]
+    each_secret_in,
     further_readings,
     one_backslash_less,
     secrets_in,
@@ -65,6 +70,18 @@ _RAW_PASSWORD_RE = re.compile(
     re.IGNORECASE,
 )
 _URL_PATTERNS = (_USERINFO_RE, _PASSWORD_RE, _RAW_PASSWORD_RE)
+# The same in a line that is printed, where the user stands behind the empty group. The name of a file has
+# one slash for the two of an address, on Windows a backslash, and the four signs that JSON can write are
+# read as four slashes, so that no place moves. A scheme has two letters: one before a slash is a drive.
+_SHOWN_URL_PATTERNS = tuple(
+    re.compile(
+        each.pattern.replace("://", r":[\\/]{1,4}(?P<user>)").replace(
+            "{0,40}", "{1,40}"
+        ),
+        each.flags,
+    )
+    for each in _URL_PATTERNS
+)
 
 # What stands in a query, or in a regular expression that reads one, in the place of a value: a text
 # in `<...>`, `{...}`, `${...}`, `$(...)`, `\(...)` or `[...]`, a `$NAME`, a `%s`, `%q`, `%[1]s`, `%1`
@@ -213,6 +230,18 @@ def _first(text: str, patterns: Sequence[re.Pattern[str]]) -> int | None:
     return min((match.start() for match in found if match is not None), default=None)
 
 
+def _in_urls(text: str) -> Iterator[re.Match[str]]:
+    """Each match of `_URL_PATTERNS` in `text`. They try every word, which takes most of the time of a
+    look, so only a line that holds a `://` is read; no match goes on over its end."""
+    at = 0
+    while (at := text.find("://", at)) >= 0:
+        start = text.rfind("\n", 0, at) + 1
+        end = text.find("\n", at)
+        at = len(text) if end < 0 else end
+        for pattern in _URL_PATTERNS:
+            yield from pattern.finditer(text, start, at)
+
+
 def _in_queries(text: str) -> Iterator[re.Match[str]]:
     """Each name in a query of `text` whose value is no placeholder and no regular expression: a
     letter or a digit stays of it, its `%xx` and Markdown's `\\_` read, when what stands for a value is
@@ -275,6 +304,35 @@ def reasons(data: bytes) -> dict[str, int]:
     return {reason: line for reason, line in found.items() if line}
 
 
+class Place(NamedTuple):
+    """A value that a content is refused for: its line, the reason, and the number of the lines it takes
+    (`secret_forms.Finding.lines`), which is the same for the same lines of another content."""
+
+    line: int
+    reason: str
+    lines: int
+
+
+def places(data: bytes) -> list[Place]:
+    """Each value that `reasons` refuses the content `data` for, and not only the first of a kind, in the
+    order of the lines. A home path is left out."""
+    found = [
+        Place(each.line, _holds(each.form), each.lines) for each in each_secret_in(data)
+    ]
+    for line, text in _texts(data):
+        # JSON may escape each slash of a URL.
+        plain = text.replace("\\/", "/")
+        for reason, read, matches in (
+            (HOLDS_A_URL, plain, _in_urls(plain)),
+            (HOLDS_A_QUERY, text, _in_queries(text)),
+        ):
+            lines = Lines(read)
+            for start, end in sorted(match.span() for match in matches):
+                at = line - 1 + lines.number(start)
+                found.append(Place(at, reason, lines.same(start, end)))
+    return sorted({*found})
+
+
 def _holds(form: str) -> str:
     """The reason that a value of `form` gives: an npm token, an AWS access key, a GitHub token."""
     return f"holds {'an' if form[0] in 'An' else 'a'} {form}"
@@ -313,26 +371,28 @@ def masked_name(name: str) -> str:
 
 def masked(line: str, behind: re.Pattern[str] = _BEHIND_A_VALUE_RE) -> str:
     """`line` with the name of the form in brackets in the place of each value it holds, for a value
-    in a query the name before it. All values are taken out together: one that goes before the next is
-    looked for can take the head of that one along, and its tail is no value any more. Of values that
-    share a character, the first and longest gives the name. A value that only shows once its neighbour
-    is taken out is taken out too."""
+    in a query the name before it, and `user` for what stands before the `@` of an address. All values
+    are taken out together: one that goes before the next is looked for can take the head of that one
+    along, and its tail is no value any more. Of values that share a character, the first and longest
+    gives the name. A value that only shows once its neighbour is taken out is taken out too."""
     before = ""
     while line != before:
         before = line
-        places: list[tuple[int, int, str]] = []
+        taken: list[tuple[int, int, str]] = []
         for match in _in_queries(line):
             rest = behind.split(line[match.end() :], maxsplit=1)[0]
-            places.append(
-                (match.start("value"), match.end() + len(rest), match["name"])
-            )
+            taken.append((match.start("value"), match.end() + len(rest), match["name"]))
         for form in FORMS:
             found = _places(form, line, further_readings)
-            places += ((*place, form.name) for place in found)
+            taken += ((*place, form.name) for place in found)
         for readings in (one_backslash_less, further_readings):
-            places += _one_by_one(line, readings)
+            taken += _one_by_one(line, readings)
+        plain = line.replace("\\/", "//")
+        for pattern in _SHOWN_URL_PATTERNS:
+            for match in pattern.finditer(plain):
+                taken.append((match.start("user"), match.end() - 1, "user"))
         shown, at = "", 0
-        for start, end, name in sorted(places, key=lambda place: (place[0], -place[1])):
+        for start, end, name in sorted(taken, key=lambda place: (place[0], -place[1])):
             if start >= at:
                 shown += f"{line[at:start]}[{name}]"
             at = max(at, end)

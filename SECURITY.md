@@ -128,7 +128,10 @@ Worth knowing, none of it a vulnerability report:
    shipped beside it, an integrity check rather than a signature
    ([FFF file search](plugins/core/README.md#fff-file-search)). Orchestration's
    delegation skills start other agent command-line tools, such as a headless
-   `claude -p` session, when you ask them to delegate. Some skills also use the
+   `claude -p` session, when you ask them to delegate. They tell your agent to
+   give a program of another company, such as `codex`, nothing of your repository
+   before a line under Project rules in your `AGENTS.md` allows that company by
+   name: an instruction, not a barrier. Some skills also use the
    network by design. The research and documentation look-up skills use your
    agent's own web search and fetch. The skills that work with branches, pull
    requests, releases or a team's repositories run the GitHub CLI, `gh`, and git
@@ -193,7 +196,9 @@ Worth knowing, none of it a vulnerability report:
      name, and with git's own fetching of missing objects turned off.
      `team-project preflight`, and `board --page` when it reads the files on disk,
      can start one kind of them, a content filter such as git-lfs's: git asks it
-     about a file that may have changed, as `git status` does.
+     about a file that may have changed, as `git status` does. `leak-check` runs
+     git in the repository you stand in or name, with the same few settings, and
+     starts none.
 
      Before you open such a project in a shell, an editor or an agent, clone it
      and work in the clone. Look at `git --version` first: a git older than

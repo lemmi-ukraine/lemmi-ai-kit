@@ -339,10 +339,10 @@ Two corrections this encodes, both against the obvious mapping:
   decision.** Where a spec records constraints as *"hard constraints, not design options"*, it is
   saying an implementer would otherwise get them wrong — that is `judgment`, approved spec or not.
 
-**Then decide where it runs.** Probe availability once per session (`command -v codex cursor-agent
-grok`) and route only to what exists. The roster, the brief contract, and dispatch mechanics belong
-to `orchestrate` and `agent-delegate` — cite them, do not restate. Record per row only: **tier**,
-**effort**, **execution mode**, **worker class**, and the **declared file set**.
+**Then decide where it runs.** When a row wants another company's AI program (codex, cursor-agent, grok), probe for it first
+(`command -v`). It gets the row only when a line under Project rules in `AGENTS.md` allows its company by name; if none does, and none says
+no, ask the person once and offer to note the answer there, or, with nobody to ask, plan a native worker and say so. Roster, brief and dispatch belong to
+`orchestrate` and `agent-delegate`. Record per row only: **tier**, **effort**, **execution mode**, **worker class**, and the **declared file set**.
 
 ### 5.1 Four dispatch decisions — detail in [references/dispatch-economics.md](references/dispatch-economics.md)
 

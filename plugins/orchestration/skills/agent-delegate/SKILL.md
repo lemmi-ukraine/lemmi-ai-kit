@@ -36,6 +36,11 @@ you chose.
 1. **Probe.** External worker: check the CLI exists (`command -v <cli>`); if missing or
    unauthenticated, say so and offer the nearest native fallback (codex/grok → deep-reasoner,
    cursor → fast-worker). Don't fail silently into doing the work yourself.
+   codex, cursor and grok are other companies' AI programs. Before one that is here gets anything of the
+   repository, be it code, a diff or your own account of the change, a line under Project rules in the
+   project's `AGENTS.md` allows its company by name. None does, and none says no: ask the person once, also when
+   they said "ask codex", and offer to write the answer down there, so that nobody has to ask again. Nobody to
+   ask: send nothing, take the native fallback, and say in the report that nothing went out and why.
 2. **Brief.** Write the brief per the contract — one concern, inlined context, self-checkable
    definition of done, short report format. The contract itself is
    `../orchestrate/SKILL.md` § "The brief contract" (**every** item applies here); the preamble

@@ -164,7 +164,10 @@ Per class, not per row. What belongs here:
   upstream as false. The CLI does offer non-interactive and background invocation; the flags move,
   so **probe `claude --help` this session** rather than assuming capability in either direction. It
   **inherits the operator's session model**, so the tier column is a recommendation.
-- **External CLI worker** — only if `command -v` found it this session. Probe, do not assume.
+- **External CLI worker** — another company's AI program, so only when `command -v` found it this session and
+  a line under Project rules in the project's `AGENTS.md` allows that company by name. When a row wants one that
+  is here and no line says yes or no, put one question to the person at the gate that approves this plan and offer to
+  note the answer in that file; until then no row counts on it, and with nobody to ask the plan says that it uses none.
 
 State once here what every brief carries (the delegation contract lives in `roadmap.md` §5), and
 that a session needing a branch it does not have checked out uses `/lemmi-ai-kit-core:branch-switch` with its

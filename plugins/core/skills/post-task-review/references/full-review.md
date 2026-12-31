@@ -214,7 +214,7 @@ After code review is complete, check whether any project documentation needs upd
 
 #### 7a. Identify Modified Files
 
-List all files that were created, modified, or deleted during this task. When the work implements a spec, first tick each row of the spec's Documentation Impact table against the diff, then run 7b's matrix sweep; an unticked row is a finding, never skipped. When a team map lists a service the task changed, check its row too ([Step 7 checklist](review-checklist.md#step-7-documentation-impact)).
+List all files that were created, modified, or deleted during this task. When the work implements a spec, first tick each row of the spec's Documentation Impact table against the diff, then run 7b's matrix sweep; an unticked row is a finding, never skipped. Look through the commits the task made for keys, private files and pointers to them ([the commands](../../commit-message/SKILL.md#commits-that-are-made-already)). When a team map lists a service the task changed, check its row too ([Step 7 checklist](review-checklist.md#step-7-documentation-impact)).
 
 #### 7b. Consult the Documentation Impact Matrix
 

@@ -183,6 +183,8 @@ ran on a synthetic service and is untried on a real one.
 For everyday Git work, Core provides [branch-switch](../plugins/core/skills/branch-switch/SKILL.md)
 for preserving local changes while switching and [commit-message](../plugins/core/skills/commit-message/SKILL.md)
 for a conventional message from the staged diff; with nothing staged it stages the task's files by name.
+Before it commits it looks through what is staged for keys, for files your project keeps out of git and
+for lines that point to them, and a hit is your decision.
 Claude Code loads `commit-message` only when you type it. Publishing and destructive actions
 remain subject to your authorization.
 
