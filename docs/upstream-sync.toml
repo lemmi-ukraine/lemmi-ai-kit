@@ -322,6 +322,7 @@ direction = "upstream-origin"
 note = [
     "Local override, 2026-12-30: Step 1 stages the task's files by name when nothing is staged and a commit was asked for, never the whole tree, and says which changed files stay out. Re-apply on the next sync.",
     "Local override, 2026-12-30 (a look before the commit): Step 1 puts a look at what is staged before the diff and waits for its answer: three questions (a file that the project keeps out of git, a key by the kit's command leak-check, a new line that points to such a file), what follows a hit, and a part on commits that are made already. Commit Execution takes the message from a file in place of a heredoc, reads the subject back by the commit's id and repairs it with git commit --amend --only. The staging by name of the note above stays. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (a merge in the look): what comes from the other branch of a merge that is not committed yet is no hit and is never taken out; after a hit in a file that the other branch has too, with nobody to ask, nothing is committed; and the two lists of commits that are made already run git log with -c, so that they name what a merge commit adds itself. Re-apply on the next sync.",
 ]
 
 [[skills]]

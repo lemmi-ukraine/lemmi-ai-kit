@@ -3,12 +3,15 @@
 The finder it calls has tests of its own (tests/test_secret_forms.py and its neighbours); here every form
 goes through git once more, and the rest is what only the command can get wrong: which version of a file is
 read, which lines are new, what it says of a content it cannot look at, and that no output ever shows a value.
+The lists of git that two pages print beside it are run too, as they are printed.
 
 Every made-up key is joined from parts at run time, those of tests/test_secret_forms.py included. A failing
 assertion names a form or a file, never a value: `_look` checks each output for the values planted so far.
 """
 
 import os
+import re
+import shlex
 import subprocess
 import time
 from collections.abc import Callable, Iterator, Mapping
@@ -1039,6 +1042,101 @@ def test_a_range_without_a_commit_to_read_is_no_clean_look(
     assert looked.code == 2
     assert said in looked.out
     assert "nothing found" not in looked.out
+
+
+# --- the lists of git that two pages print for the commits of a range -----------------------------
+
+_ROOT = Path(__file__).resolve().parents[1]
+_PAGES = (
+    "plugins/core/skills/commit-message/SKILL.md",
+    "plugins/core/src/lemmi_ai_kit/assets/ai/git-stacked-pr-workflow.md",
+)
+# As it stands in a block of code or between backticks.
+_PRINTED_LIST = re.compile(r'git (?:-c \S+ )?log [^`\n]*"<[a-z ]+>\^?\.\.<[a-z]+>"')
+
+
+def _listed(huts: Repository, first: str, commit: str) -> list[tuple[str, list[str]]]:
+    """Each such list, run as its page prints it over the commits from `first` on: the command, and the files
+    that it shows below `commit`."""
+    blanks = {
+        "<first>": first,
+        "<remote base>": f"{first}^",
+        "<last>": "HEAD",
+        "<tip>": "HEAD",
+        "<pattern>": r"\.specs/",
+    }
+    lists: list[tuple[str, list[str]]] = []
+    for page in _PAGES:
+        text = (_ROOT / page).read_text(encoding="utf-8")
+        for command in _PRINTED_LIST.findall(text):
+            line = command
+            for blank, value in blanks.items():
+                line = line.replace(blank, value)
+            below, files = "", list[str]()
+            for row in huts.git(*shlex.split(line)[1:]).splitlines():
+                if re.fullmatch(r"[0-9a-f]{7,40}", row):
+                    below = row
+                elif row and commit.startswith(below):
+                    files.append(row.rpartition("\t")[2])
+            lists.append((command, files))
+    assert len(lists) == 3
+    return lists
+
+
+def _a_solved_conflict(huts: Repository) -> None:
+    for branch in ("side", "main"):
+        huts.git("switch", "-q", branch)
+        huts.write("page.md", f"one\nof {branch}\nthree\n")
+        huts.commit(branch)
+    huts.git("merge", "-q", "side", code=1)
+
+
+def _a_merge_of_three(huts: Repository) -> None:
+    for branch in ("side", "other", "main"):
+        huts.git("switch", "-q", branch)
+        huts.write(f"{branch}.md", f"{branch}\n")
+        huts.commit(branch)
+    huts.git("merge", "-q", "--no-commit", "side", "other")
+
+
+@pytest.mark.parametrize("merge", [_a_solved_conflict, _a_merge_of_three])
+def test_the_lists_show_what_a_merge_takes_in_before_its_commit(
+    huts: Repository, merge: Callable[[Repository], None]
+) -> None:
+    """A private plan and a line that points to it, as `git add -A` at the end of a merge takes them in. git
+    shows no file of a merge commit unless it is told to."""
+    huts.write("page.md", "one\ntwo\nthree\n")
+    first = huts.commit("a page")
+    huts.git("branch", "side")
+    huts.git("branch", "other")
+    merge(huts)
+    huts.write(".specs/план.md", "a private plan\n")
+    huts.write("page.md", "one\nsee .specs/план.md\nthree\n")
+    commit = huts.commit("the merge")
+    for command, files in _listed(huts, first, commit):
+        assert ("page.md" if "-G" in command else ".specs/план.md") in files, command
+
+
+def test_the_lists_show_each_file_below_the_commit_that_adds_it(
+    huts: Repository,
+) -> None:
+    """The other branch brings the plan and the line: they stand below its own commit, and nothing below the
+    merge that adds nothing."""
+    huts.write("page.md", "one\ntwo\nthree\n")
+    first = huts.commit("a page")
+    huts.git("switch", "-q", "-c", "side")
+    huts.write(".specs/plan.md", "a private plan\n")
+    huts.write("page.md", "one\nsee .specs/plan.md\nthree\n")
+    side = huts.commit("side")
+    huts.git("switch", "-q", "main")
+    huts.write("main.md", "main\n")
+    huts.commit("main")
+    huts.git("merge", "-q", "--no-ff", "-m", "a merge", "side")
+    for command, files in _listed(huts, first, side):
+        own = ["page.md"] if "-G" in command else [".specs/plan.md", "page.md"]
+        assert files == own, command
+    for command, files in _listed(huts, first, huts.git("rev-parse", "HEAD")):
+        assert files == [], command
 
 
 # --- whose change it reads, and that it changes nothing -------------------------------------------
