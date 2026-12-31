@@ -464,11 +464,17 @@ Key techniques:
   any repository, because inside a checkout uv can find that checkout's `.python-version` or `.venv`:
   five forms of one line each looked safe until the next reader planted another case.
 - **Design the script so a secret never passes through its arguments or its output.** It reads the
-  secret from where the person entered it, a credential store or a prompt that does not echo (the
-  credential rule in the AGENTS.md template), or from the integration's own stored login, and prints
-  no line that carries it, the diagnostic's included. A secret it finds in the data it reads is
-  reported by where it is, never quoted. A variable set on the typed command line does not get
-  around the rule: the shell's history keeps that line, variable and all.
+  secret from where the person entered it, a prompt that does not echo or their entry in a credential
+  store (the credential rule in the AGENTS.md template), and prints no line that carries it, the
+  diagnostic's included. **Another tool's stored login, such as the one git keeps for a host, is read
+  only when the person named that entry**: for this task, in the project's rules, or when they set the
+  script up. Calling the tool, which signs in by itself, reads no store. A script that needs an entry
+  asks for its name at set-up, says at each run which one it reads, and stops with what the person can
+  do when none is named. That it prints nothing is no permission: in two of three trial sessions with
+  no sign-in, the session wrote a program of its own that takes the token git had stored. A secret the
+  script finds in the data it reads is reported by where it is, never quoted. A variable set on the
+  typed command line does not get around the rule: the shell's history keeps that line, variable and
+  all.
 - **A rule that hides or protects a file compares the file's identity, links followed, never its path,
   its folder or a scope's name:** `os.path.samefile` on the file whose bytes are read and each protected
   one. A privacy rule tied to the scope's name, then to the folder, was got round by three common
