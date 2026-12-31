@@ -19,6 +19,14 @@
 
 ## 2026-12-31
 
+### [SKILL-MODIFIED] a Medium task has a page of its own, a plan says how it read the request, how to undo it and which parts of the library a screen is built from, and a clean-up looks for a copy that says more
+- **Category:** Quality
+- **Hypothesis:** With the smallest version and the way back asked for in the forms, we expect the first plan review of a design to raise fewer of four points (the smallest version, the clients of a changed contract, a dependency that fails, the way back), because a review names them when the page has no place for them. On record before the change: raised 7 times in the first reviews of one project's last five designs (4, 0, 0 and 3).
+- **Signal:** The first plan reviews of the next five designs or Medium specs that are written from the new forms, in the look back over sessions due by 2027-01-22 or at the fifth such document, whichever is later, counted by somebody who wrote none of the five: how often one of the four points is raised as a finding; a line that says the point is in order does not count. Confirmed by 3 or fewer; refuted by 7 or more; otherwise, or with fewer than five such documents by 2027-03-31, inconclusive. Counted beside it and deciding nothing: documents that show a screen and have no table of its elements, and tables with an addition to the library that got its own task before the screen.
+- **Risk:** The lines are filled in for form's sake ("revert the commit") and the review stops asking because something stands there. The verdict therefore quotes the way back of each of the five beside the count, and says whether somebody could follow it.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-31 — a Medium task has a page of its own, a plan says how it read the request, how to undo it and which parts of the library a screen is built from, and a clean-up looks for a copy that says more
+
 ### [SKILL-MODIFIED] a fault that somebody wrote down stays on one list until something ends it, each commit names who read it, and a costly change is not called clean after one empty pass
 - **Category:** Quality
 - **Hypothesis:** With a line on the list of open faults at every finished task, we expect fewer changes to be merged with a fault that a review, a test or a walk had written down and that stands in no list, because the close asks for the list by name and a fault set aside in passing had no place where anybody looked. On record before the change: 7 of the last 10 merges of one project (5 without the doubtful ones), and a list in 0 of 10.
