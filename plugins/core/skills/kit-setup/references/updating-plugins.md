@@ -32,7 +32,8 @@ ask the user.
 
 First copy `CHANGELOG.md` out of the marketplace's folder, `~/.claude/plugins/marketplaces/lemmi`,
 for step 6. The refresh replaces that folder with a shallow clone, so git cannot say afterwards what
-changed: `git log <old commit>..HEAD` ends in `unknown revision`.
+changed: `git log <old commit>..HEAD` ends in `unknown revision`. The copy alone cannot say it either:
+the folder can already be newer than the installs, and then the copy holds the new entries already.
 
 ```sh
 claude plugin marketplace update lemmi
@@ -105,7 +106,8 @@ repository's settings file.
 
 ## 5. Check the installs, then a fresh session
 
-Run the script again: every row reads `current`. The updates' own answers do not show a row that was
+Run the script again: every row reads `current`, but one whose project folder is gone stays `UPDATE`:
+name it to the user. The updates' own answers do not show a row that was
 missed, and a row's `gitCommitSha` misleads: a pack whose version did not change keeps the commit of
 its last move (15 of 25 rows in one run, all of them current). The kit's commit is the `HEAD` of the
 marketplace's folder, and its release, if it is one, the tag that step 1 shows on that commit.
@@ -127,8 +129,9 @@ Then ask the user to restart the sessions that are open.
 
 ## 6. Report what came and what it asks
 
-Compare your copy of `CHANGELOG.md` with the new one: the added entries are what came. With no copy,
-read from a few days before the old build's time on, because an entry can land later than its date.
+Read the new `CHANGELOG.md` from a few days before the oldest old build in step 2's output on: the UTC
+time after `+codex.` in a version is the build's time, and an entry can land later than its date. Your
+copy only helps to spot such a late entry: one that the copy lacks came too, however old its date.
 `main` can hold work that no entry names (one update found none for any commit after the newest tag),
 so when a pack moved and no entry says why, compare its old and new build folders the same way as in
 step 5. They stand side by side in `~/.claude/plugins/cache/lemmi/<pack>/`, each named like its

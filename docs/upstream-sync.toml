@@ -393,6 +393,7 @@ note = [
     "Local override, 2026-12-27: references/register-and-validator-pitfalls.md gains three pitfalls: a dead name swapped for a live one can invent a call edge (git log -S on both ends, again with --all -m for an end it does not find), a verdict change leaves false sentences that no table holds, and two branches' edits to one long paragraph or table row are merged word by word with git merge-file on that line alone. Re-apply on the next sync.",
     "Local override, 2026-12-30: references/register-and-validator-pitfalls.md states the sentences of the 2026-12-27 override in other words; rules, conditions, figures and commands are the same. Re-apply on the next sync.",
     "Local override, 2026-12-30 (document and row): SKILL.md wants document and row in every pointer, and a document or a captured event for what an outside service does; assets/flow-map-template.md says that the tables hold the facts, and points to the filled example; references/evidence-and-close.md says why our own code does not show what an outside service does; references/register-and-validator-pitfalls.md prices a pile of old findings by reading. Re-apply on the next sync.",
+    "Local override, 2026-12-31: references/register-and-validator-pitfalls.md sends a reader whose copy of .ai/git-stacked-pr-workflow.md lacks the section on trying a merge to Core's packaged copy. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -777,6 +778,7 @@ note = [
     "Local override, 2026-12-30 (a sub-agent drafts its lessons): item 6 of SKILL.md and Step 8 of references/full-review.md say that a sub-agent runs no task-learnings and hands its drafts back, whatever its brief says, which replaces the override of 2026-12-29 (a helper's lesson drafts); references/fresh-context-review.md, section 2, has the brief name the project's page of host rules. Re-apply on the next sync.",
     "Local override, 2026-12-30 (the rules file written once more): references/full-review.md puts the reply's status lines, `Needed from you:` first, above the close line, and references/reading-gate-output.md states the two rules on a gate's verdict and on the snapshot of changed files itself, because the seeded AGENTS.md does not hold them. Re-apply on the next sync.",
     "Local override, 2026-12-30 (what a claim and a check prove): references/reading-gate-output.md gains ten rows in section 7 and section 9 on a build that compiled nothing; the lessons on figures move from references/claim-boundaries.md to the new references/figures-in-a-record.md; references/fixture-design.md gains fifteen additions on what a checker says of its own reach and on scripted edits, whose section 11a now reads bytes as well as writing them; references/full-review.md and references/review-checklist.md point at these pages; scripts/review_core.py counts the letter pairs of a wrong encoding in section 4. Re-apply on the next sync.",
+    "Local override, 2026-12-31: Step 9 of references/review-checklist.md has the close_state.py line printed above the Step Inventory, where section 0 of the 2026-12-27 override puts it, no longer beside it as the 2026-12-15 override said. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -802,6 +804,7 @@ note = [
     "Local override, 2026-12-27: Step 1 names the ref each fact was read at (for a configuration fact, its owning layer and the one that deploys it first) and asks the operator to run gh auth login only when no token they gave for the task works with gh api; the auth note makes gh auth login the operator's own step, never run with a given token, and lists what a token held in GH_TOKEN still serves without read:org, gh pr edit excepted; a ready claim reads, per check name, the check run with the highest id; Step 3 runs the suite once on all layers' fixes merged onto the top of the stack before fixes in several layers are called ready; Step 4's hand-back and Step 7's report list every push and pull request to open with a covered-by cell; Step 6 has a hold reply for a review posted from the operator's own account; some rationale is shortened. Re-apply on the next sync.",
     "Local override, 2026-12-30: Step 3 runs the tests that the joined diff reaches on all layers' fixes merged onto the top of the stack, once, in place of the whole suite that the 2026-12-27 override asked for. The file has as many lines as before. Re-apply on the next sync.",
     "Local override, 2026-12-30 (the question names the rewrite): the stop before the cascade asks by name for the rewrite and the force-push of the branches, and whether another session works on them, because a yes to the fixes is no yes to that. It keeps link and unstack of 2026-12-27. The file has as many lines as before. Re-apply on the next sync.",
+    "Local override, 2026-12-31: Step 6 drops the clause of the 2026-12-27 override that had a fix reply name the pull request that brings the fix into the layer, because the step's own rule is never to write that the fix is in another pull request; the auth note opens with the rule to use only a token that the operator put into the environment or a credential store themselves, never a pasted one. The file has as many lines as before. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -827,6 +830,7 @@ note = [
     "Local override, 2026-12-30 (what a test may replace): row 5 of Step 7 measures a fake by the project's testing rules, with the Python pack's as the example, and by the neighbouring tests where no rule is written. The file has as many lines as before. Re-apply on the next sync.",
     "Local override, 2026-12-30 (tests that can fail): six rows of Areas in references/reviewing-test-code.md moved to references/tests-that-can-fail.md in post-task-review, which the page names. Re-apply on the next sync.",
     "Local override, 2026-12-30 (comments counted without jq): references/posting-protocol.md, section 6, adds how to count the posted comments where jq is missing. Re-apply on the next sync.",
+    "Local override, 2026-12-31: references/reading-the-change.md reads the jobs of a run with --paginate --slurp, into an array of pages, and the check runs of a head with --paginate, because a page holds 30. Re-apply on the next sync.",
 ]
 
 [[skills]]
