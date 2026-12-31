@@ -15,6 +15,10 @@ from typing import Literal, cast
 Invocation = Literal["user", "auto", "internal"]
 Pack = Literal[
     "core",
+    "planning",
+    "qa",
+    "operations",
+    "team",
     "learning",
     "skill-authoring",
     "research",
@@ -27,6 +31,10 @@ Kind = Literal["skill", "command"]
 
 PROFILES: tuple[str, ...] = (
     "core",
+    "planning",
+    "qa",
+    "operations",
+    "team",
     "learning",
     "skill-authoring",
     "research",
@@ -39,6 +47,10 @@ PROFILES: tuple[str, ...] = (
 # plugin manager; this module only identifies the owner of each packaged skill.
 DEFAULT_PROFILES: tuple[str, ...] = (
     "core",
+    "planning",
+    "qa",
+    "operations",
+    "team",
     "learning",
     "skill-authoring",
     "research",
@@ -48,6 +60,10 @@ DEFAULT_PROFILES: tuple[str, ...] = (
 _INVOCATIONS: tuple[Invocation, ...] = ("user", "auto", "internal")
 PACKS: tuple[Pack, ...] = (
     "core",
+    "planning",
+    "qa",
+    "operations",
+    "team",
     "learning",
     "skill-authoring",
     "research",
@@ -58,9 +74,13 @@ PACKS: tuple[Pack, ...] = (
 # The packs that come with Core: `optionalDependencies` in Core's Claude Code manifest, which a
 # test holds equal to this. An installed Core has none of them beside it, so
 # `available_packs` does not name them there; only the skill index lists their skills all the same.
-PACKS_WITH_CORE: tuple[Pack, ...] = ("learning",)
+PACKS_WITH_CORE: tuple[Pack, ...] = ("learning", "planning", "qa", "operations", "team")
 PACK_PLUGIN_NAMES: dict[Pack, str] = {
     "core": "lemmi-ai-kit-core",
+    "planning": "lemmi-ai-kit-planning",
+    "qa": "lemmi-ai-kit-qa",
+    "operations": "lemmi-ai-kit-operations",
+    "team": "lemmi-ai-kit-team",
     "learning": "lemmi-ai-kit-learning",
     "skill-authoring": "lemmi-ai-kit-skill-authoring",
     "research": "lemmi-ai-kit-research",

@@ -87,7 +87,7 @@ def _token(*fragments: str) -> _Banned:
     return _Banned(re.compile(re.escape(token), re.IGNORECASE), token)
 
 
-_PLANNER = "plugins/core/skills/test-planner"
+_PLANNER = "plugins/qa/skills/test-planner"
 _R1_FILES = (
     f"{_PLANNER}/SKILL.md",
     f"{_PLANNER}/references/level-assignment.md",
@@ -117,7 +117,7 @@ _RULINGS: tuple[_Ruling, ...] = (
         "the skills that load without being asked say Python where they say when to load",
         (
             _UseWhen("plugins/python/skills/test-conventions/SKILL.md", ("Python",)),
-            _UseWhen("plugins/core/skills/vertical-slice/SKILL.md", ("Python",)),
+            _UseWhen("plugins/python/skills/vertical-slice/SKILL.md", ("Python",)),
         ),
     ),
     _Ruling(

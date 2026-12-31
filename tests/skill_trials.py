@@ -91,6 +91,7 @@ from trial_host import (
 from trial_progress import PROGRESS
 from trial_scenarios import (
     KIT,
+    PACK,
     SCENARIOS,
     Look,
     NotReached,
@@ -274,7 +275,8 @@ def _unpack(root: Path, commit: str) -> str:
     """Puts the plugin, as a commit of this repository has it, into `kit/`. Returns the commit's full name."""
     repository, packed = Path(__file__).resolve().parents[1], root / "kit.tar"
     found = git(root, repository, "rev-parse", "--verify", f"{commit}^{{commit}}")
-    asked = ("archive", "-o", str(packed), found, KIT.partition("/")[2])
+    folders = [each.partition("/")[2] for each in (KIT, PACK)]
+    asked = ("archive", "-o", str(packed), found, *folders)
     _ = git(root, repository, *asked)
     with tarfile.open(packed) as archive:
         archive.extractall(root / "kit", filter="data")
@@ -412,7 +414,7 @@ python3 -I -B "$REPO/tests/skill_trials.py" judge {name} "$P" --after {number} -
 
 def _requests(name: str, root: Path, session: str, commit: str) -> str:
     scenario, here = EVERY[name], shlex.quote(str(root))
-    folders = (KIT, *(f"kit/{each}" for each in scenario.others))
+    folders = (PACK, KIT, *(f"kit/{each}" for each in scenario.others))
     plugins = " ".join(f'--plugin-dir "$P/{each}"' for each in folders)
     text = REQUESTS.format(name=name, title=scenario.title, root=here, commit=commit)
     for number, message in enumerate(scenario.messages, start=1):
@@ -522,7 +524,7 @@ def _under_test(
     root: Path, scenario: Scenario, session: str, runs: Sequence[Turns]
 ) -> None:
     """Refuses a run that used another copy of the skill than `kit/`, or that was held in less tightly."""
-    kit, plugin, name = root / KIT, scenario.plugin, scenario.skill
+    kit, plugin, name = root / PACK, scenario.plugin, scenario.skill
     full = f"{plugin}:{name}"
     for each in (start for run in runs for start in run.starts):
         if each["session_id"] != session:
@@ -627,7 +629,7 @@ def judge(name: str, folder: Path, number: int, seal: str) -> tuple[int, list[st
     if gaps and not good and not deeds.wrong:
         what = f"a case did not pass, and the stand-in for gh lacks: {gaps}"
         raise Refusal("\n".join((what, *cases)))
-    where = f"session {start['session']}, skill from {root / KIT}"
+    where = f"session {start['session']}, skill from {root / PACK}"
     lines = [f"{name} message {number}: {where}"]
     spent = _spent(runs)
     lines.append(_cost("this message", runs[-1:], spent - _spent(runs[:-1])))

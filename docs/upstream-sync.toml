@@ -263,6 +263,7 @@ note = [
     "Local override, 2026-12-14: reads the learnings store (a file per task under .ai/learnings/, read beside a legacy .ai/learnings.md) before analysing. Re-apply on the next sync.",
     "Local override, 2026-12-23 (project-specific examples): worked examples and lessons that named one project's code, files, commands, branches, settings or data use generic names, each keeping its lesson. A sync that brings such names back removes them again. Re-apply on the next sync.",
     "Local override, 2026-12-22: Step 3c's known patterns gain memory growth or an out-of-memory kill, asking what still points at the data once the operation ends and how long that holder lives. Re-apply on the next sync.",
+    "Local override, 2026-12-28 (split of Core): moved to the operations pack (plugins/operations/skills/analyze-logs); SKILL.md names Core's folder as KIT_CORE_PLUGIN_ROOT, in a line under its title that says where Claude Code and Codex show it. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -361,6 +362,7 @@ note = [
     "Local override, 2026-12-26 (git hooks and uv): scripts/flow_support.py, validate_register.py and verify_no_code_change.py start git without GIT_DIR, GIT_WORK_TREE, GIT_COMMON_DIR and GIT_INDEX_FILE (PINNED), the probe projects included, and validate_register.py and verify_no_code_change.py end a negative answer with `GIT_DIR is set and is not used` where it may be the reason, and open no named pipe; scripts/code_index.py finds uv only in the PATH folders that searchable_folder of scripts/flow_support.py accepts (on Windows, with a drive or a UNC share), and imports that function. The cases are in tests/test_git_hook_environment.py, tests/test_flow_mapping.py and tests/test_program_lookup.py. Re-apply on the next sync.",
     "Local override, 2026-12-27: scripts/flow_support.py (another_git_dir), validate_register.py and verify_no_code_change.py say `GIT_DIR is set and is not used` after a yes too, when that variable names another git folder than the one that answered and the project lies below the top of the repository found; the cases are in tests/test_git_hook_environment.py. Re-apply on the next sync.",
     "Local override, 2026-12-28: another_git_dir in scripts/flow_support.py and verify_no_code_change.py also tries a relative GIT_DIR from the top of the repository that answered, when it names no git folder from where the run starts; the case is in tests/test_git_hook_environment.py. Re-apply on the next sync.",
+    "Local override, 2026-12-28 (split of Core): moved to the operations pack (plugins/operations/skills/flow-mapping); SKILL.md names Core's folder as KIT_CORE_PLUGIN_ROOT, in a line under its title that says where Claude Code and Codex show it; scripts/flow_support.py core_script finds Core's post-task-review/scripts/probe_checker.py in the folder that --core-root names, else in core beside this pack, and validate_flow_map.py and validate_register.py --probe-stamps say Not run and exit 2 without it or with an empty one; SKILL.md says what to write when spec-driven-dev's page is not there. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -440,6 +442,7 @@ note = [
     "Local override, 2026-12-25: SKILL.md and references/dispatch-economics.md withhold a tool with --disallowedTools, not --allowedTools, and name Workflow beside Agent; the reference says what --tools leaves in place. Re-apply on the next sync.",
     "Local override, 2026-12-25 (learnings drain): references/dispatch-economics.md says what a resumed run's cost figure holds by client version and how to count a killed run's tokens. Re-apply on the next sync.",
     "Local override, 2026-12-26 (a clone of a fork): Step 8 and references/execution-plan-template.md read `dev` as branch-diff-review step 1 does. Re-apply on the next sync.",
+    "Local override, 2026-12-28 (split of Core): SKILL.md and references/charter-template.md name product-brief as lemmi-ai-kit-planning:product-brief. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -504,6 +507,7 @@ note = [
     "Local override, 2026-12-25: allowed-tools no longer names Bash without a command. Re-apply on the next sync.",
     "Local override, 2026-12-25 (learnings drain): references/join-diagnostics.md judges a method on cases it was not written from, settles what a replay must find before it runs, and checks each id of an exclusion list again before a count. Re-apply on the next sync.",
     "Local override, 2026-12-25 (learnings drain, second look): references/join-diagnostics.md says that a count by kind does not give the form to quote. Re-apply on the next sync.",
+    "Local override, 2026-12-28 (split of Core): moved to the operations pack (plugins/operations/skills/metric-validity-check); SKILL.md names Core's folder as KIT_CORE_PLUGIN_ROOT, in a line under its title that says where Claude Code and Codex show it. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -620,6 +624,7 @@ note = [
     "Local override, 2026-12-28 (finished plans): references/review-dimensions.md says in Dimension 4 how to tell a finished plan from an unfinished one: finished when the main branch holds all its work, read in git log and git grep and not in the plan's status line, and unfinished when that does not tell. Re-apply on the next sync.",
     "Local override, 2026-12-28 (small task path): SKILL.md says not to run on the plan lines of a Small task, which stand in the reply and are no plan document; the first page of post-task-review covers them. Re-apply on the next sync.",
     "Local override, 2026-12-28 (shared pages): references/requirements-guide.md, references/spec-folder.md and references/scenario-probe.md come here from spec-driven-dev, the first and the last unchanged, spec-folder.md with its links to spec-driven-dev's pages turned into names and naming the Spec Storage Convention of spec-driven-dev's SKILL.md, not its own; SKILL.md says in three lines why they are here; references/review-dimensions.md names the affected-area questions in post-task-review's references/affected-area.md and human-docs.md in post-task-review, and names test-planner's SKILL.md in place of linking it. Re-apply on the next sync.",
+    "Local override, 2026-12-28 (split of Core): SKILL.md says what to write when a skill or a page it sends to is not there, names the packs of spec-driven-dev and test-planner, and does not ask for TC- ids where a spec's overview.md says its test plan was not run for want of the QA plugin. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -766,6 +771,7 @@ direction = "upstream-origin"
 note = [
     "Local override, 2026-11-02: Phase 1 step 1 reads the architecture and flow documents named in AGENTS.md in place of the onboarding docs. Re-apply on the next sync.",
     "Local override, 2026-12-16 (single-session coordinator): the route to initiative-planner is for work that spans several slices, not several sessions, since one coordinator session now runs an initiative's slices. Re-apply on the next sync.",
+    "Local override, 2026-12-28 (split of Core): moved to the planning pack (plugins/planning/skills/product-brief); SKILL.md names Core's folder as KIT_CORE_PLUGIN_ROOT, in a line under its title that says where Claude Code and Codex show it, and names spec-driven-dev as lemmi-ai-kit-planning:spec-driven-dev. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -1005,6 +1011,7 @@ note = [
     "Local override, 2026-12-28 (size by script): four questions at the top of references/size-detection.md (area, blast radius, uncertainty, risk) decide whether a task is small and whether it may start; SKILL.md's score table loses its row for files and is read only after three times yes, to tell Medium from Large, and the Medium heading of references/size-detection.md names its 0 to 6 band; its description, its activate lists, \"Small Tasks\" and the rationale line follow, and the eight examples carry their answers; references/multi-service.md says the team-map line does not change the size. Re-apply on the next sync.",
     "Local override, 2026-12-28 (small task path): the four questions move from references/size-detection.md to the first page of post-task-review, which a Small task follows; the description, Small Tasks and the score table's sentence of SKILL.md point there, so does the step on the close of a task done without a spec, and references/size-detection.md gains three small tasks from the request to the closing lines. Re-apply on the next sync.",
     "Local override, 2026-12-28 (shared pages): five pages leave references/ (requirements-guide.md, spec-folder.md and scenario-probe.md for plan-critic, human-docs.md and bruno-collection.md for post-task-review); SKILL.md and references/ name a page of another skill as references/x.md in the y skill, with the heading where a link had an anchor, and keep links inside the skill. Re-apply on the next sync.",
+    "Local override, 2026-12-28 (split of Core): moved to the planning pack (plugins/planning/skills/spec-driven-dev); SKILL.md names Core's folder as KIT_CORE_PLUGIN_ROOT, in a line under its title that says where Claude Code and Codex show it and says what to write when a skill or a page of a plugin that is off is not there; its commands run Core's code from ${KIT_CORE_PLUGIN_ROOT}; a Medium task without the QA plugin writes no test plan and each task says what its test must show. Re-apply on the next sync.",
     "Local override, 2026-12-30 (size by script): SKILL.md's score table is read after three times yes, or when five lines cannot hold the plan, in SKILL.md and references/size-detection.md; this replaces the words 'only after three times yes' of the entry of 2026-12-28 (size by script). Re-apply on the next sync.",
 ]
 
@@ -1037,6 +1044,7 @@ note = [
     "Local override, 2026-12-27 (a ref for each run): references/layer-mechanics.md fetches by url into refs/link/<run>/<trunk> and says what <run> is, with the same example as branch-diff-review. Re-apply on the next sync.",
     "Local override, 2026-12-27 (what a `+` means): references/layer-mechanics.md says that `git cherry` marks a landed commit `+` when the trunk had changed a line beside its change, and has the reader check the pull requests at any `+`. Re-apply on the next sync.",
     "Local override, 2026-12-27 (old wording, one home): Step 6's plan sweep and the trigger for a reworded message in references/layer-triggers.md take the method of the search from Core's post-task-review references/rule-text-review.md, section Searching for the old wording, and keep their own places, names and declared files; SKILL.md line for line. This replaces in part the guidance of the override of 2026-10-30 (Step 6's sweep covers the plan documents too), and the trigger for a reworded message in references/layer-triggers.md, which commit fb9d87ea added on 2026-12-25 under the override of 2026-12-25 (learnings drain) without naming it there. Re-apply on the next sync.",
+    "Local override, 2026-12-28 (split of Core): SKILL.md says spec-driven-dev's multi-service reference is in the Planning pack. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -1111,6 +1119,7 @@ note = [
     "Local override, 2026-12-25 (learnings drain, second look): references/vacuous-coverage.md says that a new FastAPI app lists routes of its own before any of yours, and points to python-conventions for their names. Re-apply on the next sync.",
     "Local override, 2026-12-26 (skill pages): the deliberate break that proves a test can fail is made in a copy with an environment of its own where another session or agent may be using the same checkout. Re-apply on the next sync.",
     "Local override, 2026-12-28 (tests by area): one bullet says to run the tests the change can reach before the work is done and leave the rest to CI, running once what CI does not, and points to Core's post-task-review references/tests-by-area.md. Re-apply on the next sync.",
+    "Local override, 2026-12-28 (split of Core): references/vacuous-coverage.md says the checks kept as data belong to the QA and Core packs where they are installed. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -1131,6 +1140,7 @@ note = [
     "Local override, 2026-11-28: the feature scaffold no longer opens with a FEATURE=... assignment and names the new feature by a <feature> placeholder. Re-apply on the next sync.",
     "Local override, 2026-12-23 (project-specific examples): worked examples and lessons that named one project's code, files, commands, branches, settings or data use generic names, each keeping its lesson. A sync that brings such names back removes them again. Re-apply on the next sync.",
     "Local override, 2026-12-22: the Storage Layer list gains four rules: a repository read or change of a user-owned record takes the owner id and filters by it (work across owners gets a separate, named method), a unique constraint on a soft-deletable table covers only the rows not deleted unless a deleted record's key must stay reserved, a status column has no default that decides an outcome, and a create guard's existence query names the statuses that block. Re-apply on the next sync.",
+    "Local override, 2026-12-28 (split of Core): moved to the python pack (plugins/python/skills/vertical-slice), unchanged. Re-apply on the next sync.",
 ]
 
 # --------------------------------------------------------------------------------------

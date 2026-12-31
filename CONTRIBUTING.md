@@ -411,9 +411,8 @@ raise, which fails a large part of the suite at once rather than pointing at wha
 you did.
 
 1. Create `plugins/<owning-pack>/skills/<name>/SKILL.md` with frontmatter whose
-   `name:` is `<name>`. Choose Core for shared foundation workflows, Research,
-   Orchestration, Skill Authoring or Prior Art for those optional workflows, or
-   Python for Python-specific conventions.
+   `name:` is `<name>`. Choose the pack whose work it belongs to, and
+   Core for what every task needs.
    Put anything long in `references/` and link to it, rather than growing one
    file — the loader reads `SKILL.md` first and follows links only when needed.
    A script the skill ships is printed as
@@ -498,8 +497,8 @@ change of a pack. To take a setting out, remove the same places; a line that a p
 ## Contributing a pack
 
 A **pack** is a plugin: its own directory under `plugins/`, its own per-host
-manifests, its own `skills/` tree. The repo serves Core, Research,
-Orchestration, Skill Authoring, Python and Prior Art that way.
+manifests, its own `skills/` tree. The repo serves
+each row of its marketplace catalogs that way.
 
 Read [You probably do not need to author a
 pack](docs/adoption-guide.md#2-you-probably-do-not-need-to-author-a-pack) first.
@@ -573,7 +572,7 @@ what they enforce is **shape, not substance**:
   contract](#the-hygiene-contract--why-a-prose-only-pr-can-fail-ci);
 - the version agrees across every manifest, and every pack's declared source path
   resolves to a directory that exists;
-- no core skill names a pack skill.
+- no core skill names a skill of a language pack.
 
 Not one of those reads what a skill tells an agent to *do*. **The checks cannot
 tell whether a skill's advice is correct, whether the commands it instructs are

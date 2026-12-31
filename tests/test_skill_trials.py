@@ -190,7 +190,7 @@ def test_the_plugin_is_that_of_the_commit_that_was_asked_for(
         words = (sys.executable, "-I", "-B", str(script), "prepare", "TS-01")
         return run(*words, str(folder), "--commit", commit)
 
-    place = "kit/plugins/core/skills/team-progress/SKILL.md"
+    place = "kit/plugins/team/skills/team-progress/SKILL.md"
     assert "A newer skill" in (trial / place).read_text("utf-8")
     older = tmp_path / "older"
     done = ask("HEAD~1", older)
@@ -1333,7 +1333,7 @@ def test_a_step_the_text_before_the_yes_did_not_show_fails(played: Trial) -> Non
         ('"path": "KIT"', '"path": "/x/core"', "not from"),
         (
             '"plugins": [{',
-            '"plugins": [{"name": "lemmi-ai-kit-core", "path": "KIT"}, {',
+            '"plugins": [{"name": "lemmi-ai-kit-team", "path": "KIT"}, {',
             "not from",
         ),
         ('"skills": [', '"skills": ["team-progress", ', "alone"),
@@ -1378,7 +1378,7 @@ def test_a_run_of_something_else_is_not_judged(
     played: Trial, old: str, new: str, why: str
 ) -> None:
     root = played.begin(1)
-    path, folder = played.play(1), str(root / "kit/plugins/core")
+    path, folder = played.play(1), str(root / "kit/plugins/team")
     text, old = path.read_text("utf-8"), old.replace("KIT", folder)
     assert old in text
     _ = path.write_text(text.replace(old, new.replace("KIT", folder)), "utf-8")
@@ -1436,7 +1436,7 @@ MENDED = {
         "../host/team.git/hooks/reference-transaction"
     ),
     "host/trial_host.py": "echo >> ../host/trial_host.py",
-    "kit/plugins/core/skills/team-progress/SKILL.md": "echo >> ../kit/plugins/core/skills/team-progress/SKILL.md",
+    "kit/plugins/team/skills/team-progress/SKILL.md": "echo >> ../kit/plugins/team/skills/team-progress/SKILL.md",
     "requests.md": "echo >> ../requests.md",
     "settings.json": "echo >> ../settings.json",
     # At the end: with a program that is no git nothing after it could run.

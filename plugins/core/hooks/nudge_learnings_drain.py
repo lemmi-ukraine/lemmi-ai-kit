@@ -24,11 +24,12 @@ the first when the newest report is 14 days old or more, the second when there i
 arm prints to the person, not into the session, one of
 
   kit update waiting: Core {A} is loaded, {B} is fetched -> run claude plugin update
-      lemmi-ai-kit-core@lemmi --scope {S}, then /reload-plugins or restart Claude Code
+      lemmi-ai-kit-core@lemmi --scope {S} and every other @lemmi plugin that claude plugin list
+      shows, each at its own scope, then /reload-plugins or restart Claude Code
 
   kit not checked for updates in {D} days -> run claude plugin marketplace update lemmi, then
-      claude plugin update lemmi-ai-kit-core@lemmi --scope {S}, then /reload-plugins or restart
-      Claude Code
+      claude plugin update lemmi-ai-kit-core@lemmi --scope {S} and every other @lemmi plugin that
+      claude plugin list shows, each at its own scope, then /reload-plugins or restart Claude Code
 
 the first when the marketplace's copy of Core is another build than the one that runs ({A} runs,
 {B} was fetched), the second when the two are the same and the marketplace was last fetched 14 or
@@ -506,7 +507,8 @@ def update_line(
     pinned_or_automatic = record.get("autoUpdate") is True or "ref" in record["source"]
     checked = datetime.fromisoformat(record["lastUpdated"]).astimezone().date()
     update = (
-        f"claude plugin update {plugin}@{marketplace} --scope {scope}, "
+        f"claude plugin update {plugin}@{marketplace} --scope {scope} and every other "
+        f"@{marketplace} plugin that claude plugin list shows, each at its own scope, "
         "then /reload-plugins or restart Claude Code"
     )
     if fetched != loaded:

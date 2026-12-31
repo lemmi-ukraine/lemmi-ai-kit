@@ -19,7 +19,11 @@ from pathlib import Path
 import pytest
 
 _SKILL = (
-    Path(__file__).resolve().parents[1] / "plugins" / "core" / "skills" / "flow-mapping"
+    Path(__file__).resolve().parents[1]
+    / "plugins"
+    / "operations"
+    / "skills"
+    / "flow-mapping"
 )
 _FIXTURE = "scripts/fixtures/flow_projection"
 _CONFORMANT = (

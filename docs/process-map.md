@@ -45,22 +45,23 @@ flowchart TB
 
 ```text
 ┌─ 1 SHAPE: Is this the right thing to build? ─────────────────────────────────┐
-│ core            product-brief, requirements-review                           │
+│ planning        product-brief                                                │
+│ qa              requirements-review                                          │
 │ research        research-source-planner, research-source-claim,              │
 │                 parallel-deep-research*                                      │
 └──────────────────────────────────────────────────────────────────────────────┘
                                        ▼
 ┌─ 2 PLAN: What exactly, and how will we know that it works? ──────────────────┐
-│ core            spec-driven-dev*, test-planner, test-case-review,            │
-│                 plan-critic                                                  │
+│ planning        spec-driven-dev*                                             │
+│ qa              test-planner, test-case-review                               │
+│ core            plan-critic                                                  │
 │ orchestration   initiative-planner, stacked-pr-planner                       │
 │ MISSING         ui-design, architecture-record                               │
 └──────────────────────────────────────────────────────────────────────────────┘
                                        ▼
 ┌─ 3 BUILD: Write the code and its tests. ─────────────────────────────────────┐
 │ orchestration   orchestrate*, agent-delegate, parallel-session-safety        │
-│ python          python-conventions, test-conventions                         │
-│ core            vertical-slice                                               │
+│ python          python-conventions, vertical-slice, test-conventions         │
 │ MISSING         code-conventions                                             │
 └──────────────────────────────────────────────────────────────────────────────┘
                                        ▼
@@ -77,12 +78,12 @@ flowchart TB
 └──────────────────────────────────────────────────────────────────────────────┘
                                        ▼
 ┌─ 6 RELEASE: May this version go out? ────────────────────────────────────────┐
-│ core            release-readiness                                            │
+│ qa              release-readiness                                            │
 │ MISSING         ci-build, data-change, deployment                            │
 └──────────────────────────────────────────────────────────────────────────────┘
                                        ▼
 ┌─ 7 OPERATE: Does it work for real users? ────────────────────────────────────┐
-│ core            analyze-logs, metric-validity-check                          │
+│ operations      analyze-logs, metric-validity-check                          │
 │ MISSING         monitoring, incident-response, dependency-updates,           │
 │                 product-retirement                                           │
 └──────────────────────────────────────────────────────────────────────────────┘
@@ -97,8 +98,9 @@ flowchart TB
 └──────────────────────────────────────────────────────────────────────────────┘
 
 ┌─ 9 SUPPORT: What helps in every phase? ──────────────────────────────────────┐
-│ core            kit-setup*, branch-switch, ai-docs-lookup, flow-mapping,     │
-│                 team-progress, team-docs                                     │
+│ core            kit-setup*, branch-switch, ai-docs-lookup                    │
+│ operations      flow-mapping                                                 │
+│ team            team-progress, team-docs                                     │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -128,14 +130,14 @@ kit-setup                ─▶ no other skill of the kit
 
 | Phase | Skill | Kind | Pack | What it does |
 |---|---|---|---|---|
-| shape | [product-brief](../plugins/core/skills/product-brief/SKILL.md) | task | core | Shape a product idea into a team-readable task brief with assumption challenges and UX content |
-| shape | [requirements-review](../plugins/core/skills/requirements-review/SKILL.md) | task | core | Review requirements others wrote before design and test design: anchored findings for the role that can answer, a blind scenario probe, a decision per finding, copy-ready questions the person posts |
+| shape | [product-brief](../plugins/planning/skills/product-brief/SKILL.md) | task | planning | Shape a product idea into a team-readable task brief with assumption challenges and UX content |
+| shape | [requirements-review](../plugins/qa/skills/requirements-review/SKILL.md) | task | qa | Review requirements others wrote before design and test design: anchored findings for the role that can answer, a blind scenario probe, a decision per finding, copy-ready questions the person posts |
 | shape | [research-source-planner](../plugins/research/skills/research-source-planner/SKILL.md) | task | research | Build a deduplicated, single-owner source manifest before parallel research |
 | shape | [research-source-claim](../plugins/research/skills/research-source-claim/SKILL.md) | task | research | Consumer protocol for fan-out agents: work only your assigned manifest sources |
 | shape | [parallel-deep-research](../plugins/research/skills/parallel-deep-research/SKILL.md) | workflow | research | One-command parallel deep research with disjoint source ownership and a cited report |
-| plan | [spec-driven-dev](../plugins/core/skills/spec-driven-dev/SKILL.md) | workflow | core | Spec-driven development pipeline with task-size detection and requirements/design/tasks/verification gates |
-| plan | [test-planner](../plugins/core/skills/test-planner/SKILL.md) | task | core | Derive a verification plan from an approved spec, or the lightest verification artifact for one ticket: conditions by id, one owning test level per case, a verification method per NFR |
-| plan | [test-case-review](../plugins/core/skills/test-case-review/SKILL.md) | task | core | Review test cases others wrote against the requirements they were designed from: a blind coverage baseline, a coverage matrix, case and suite findings a person decides, copy-ready comments the person posts |
+| plan | [spec-driven-dev](../plugins/planning/skills/spec-driven-dev/SKILL.md) | workflow | planning | Spec-driven development pipeline with task-size detection and requirements/design/tasks/verification gates |
+| plan | [test-planner](../plugins/qa/skills/test-planner/SKILL.md) | task | qa | Derive a verification plan from an approved spec, or the lightest verification artifact for one ticket: conditions by id, one owning test level per case, a verification method per NFR |
+| plan | [test-case-review](../plugins/qa/skills/test-case-review/SKILL.md) | task | qa | Review test cases others wrote against the requirements they were designed from: a blind coverage baseline, a coverage matrix, case and suite findings a person decides, copy-ready comments the person posts |
 | plan | [plan-critic](../plugins/core/skills/plan-critic/SKILL.md) | review | core | Self-review specs and plans for gaps before presenting them |
 | plan | [initiative-planner](../plugins/orchestration/skills/initiative-planner/SKILL.md) | task | orchestration | Plan an initiative of several slices before work starts: level-1 charter (PDR or ADR), typed slice decomposition, derived concurrency, capability-tier routing, and the operator-only blockers |
 | plan | [stacked-pr-planner](../plugins/orchestration/skills/stacked-pr-planner/SKILL.md) | task | orchestration | Plan branch/PR topology before the first commit: classify each deliverable by risk class and review lane, assign it to exactly one layer, emit a checkable layer table with re-plan triggers |
@@ -143,8 +145,8 @@ kit-setup                ─▶ no other skill of the kit
 | build | [agent-delegate](../plugins/orchestration/skills/agent-delegate/SKILL.md) | task | orchestration | Delegate one scoped, verified task to a named worker (codex, cursor, grok, deep-reasoner, fast-worker) |
 | build | [parallel-session-safety](../plugins/orchestration/skills/parallel-session-safety/SKILL.md) | reference | orchestration | One-tree/many-writers coordination: file-ownership partitioning, shared-artifact collisions, verify-don't-reapply, and why a suite verdict is untrustworthy in a contended checkout |
 | build | [python-conventions](../plugins/python/skills/python-conventions/SKILL.md) | reference | python | Python coding conventions (one class per file, typed models, DI at boundaries) |
+| build | [vertical-slice](../plugins/python/skills/vertical-slice/SKILL.md) | reference | python | Vertical slice architecture patterns for feature-oriented codebases |
 | build | [test-conventions](../plugins/python/skills/test-conventions/SKILL.md) | reference | python | Testing conventions: Testcontainers integration tests, fakes only at sanctioned seams, test-first red then green |
-| build | [vertical-slice](../plugins/core/skills/vertical-slice/SKILL.md) | reference | core | Vertical slice architecture patterns for feature-oriented codebases |
 | review | [scout-review](../plugins/orchestration/skills/scout-review/SKILL.md) | workflow | orchestration | DoorDash-style three-stage review: cheap lead scout, strong deep reviewers, adversarial disprove-it pass (fable or opus combo) |
 | review | [branch-diff-review](../plugins/orchestration/skills/branch-diff-review/SKILL.md) | review | orchestration | Review a branch's committed diff against its base and emit a findings report: gates with exit codes and scope, explicit not-reviewed section, and per-finding verification that bans re-rating from judgment |
 | review | [pr-comment-resolver](../plugins/orchestration/skills/pr-comment-resolver/SKILL.md) | task | orchestration | Resolve reviewer comments in the layer that owns the code: per-thread verdict, owning-layer lookup by introducing commit, backup tags and preflight before any authorized cascade |
@@ -155,9 +157,9 @@ kit-setup                ─▶ no other skill of the kit
 | close | [ai-changelog](../plugins/core/skills/ai-changelog/SKILL.md) | task | core | Append structured entries to the AI infrastructure changelog |
 | close | [ai-improvement-tracker](../plugins/core/skills/ai-improvement-tracker/SKILL.md) | task | core | Record testable improvement hypotheses for AI infrastructure changes |
 | close | [initiative-cleanup](../plugins/orchestration/skills/initiative-cleanup/SKILL.md) | workflow | orchestration | Retire a finished initiative's artifacts safely: per-file partition and exhaustiveness census, artifact-kind classification, evidence and reference gates before any delete, and a self-review gate |
-| release | [release-readiness](../plugins/core/skills/release-readiness/SKILL.md) | task | core | Assess one release candidate against the project's written release standard: membership from two sources, the declared area against the actual change, evidence from the candidate's own build, and a checker-computed outcome a named person decides |
-| operate | [analyze-logs](../plugins/core/skills/analyze-logs/SKILL.md) | task | core | Root-cause analysis from structured or plain application logs — platform examples are GCP and Docker, the method is not — with task file creation |
-| operate | [metric-validity-check](../plugins/core/skills/metric-validity-check/SKILL.md) | task | core | Test whether a metric, score or judge tracks a user-visible outcome before its number drives a decision: join the label to the artifact, report the seven linkage diagnostics, run a known-groups test over every metric, and return SEPARATES / DOES NOT SEPARATE / UNDERPOWERED / SUSPECT |
+| release | [release-readiness](../plugins/qa/skills/release-readiness/SKILL.md) | task | qa | Assess one release candidate against the project's written release standard: membership from two sources, the declared area against the actual change, evidence from the candidate's own build, and a checker-computed outcome a named person decides |
+| operate | [analyze-logs](../plugins/operations/skills/analyze-logs/SKILL.md) | task | operations | Root-cause analysis from structured or plain application logs — platform examples are GCP and Docker, the method is not — with task file creation |
+| operate | [metric-validity-check](../plugins/operations/skills/metric-validity-check/SKILL.md) | task | operations | Test whether a metric, score or judge tracks a user-visible outcome before its number drives a decision: join the label to the artifact, report the seven linkage diagnostics, run a known-groups test over every metric, and return SEPARATES / DOES NOT SEPARATE / UNDERPOWERED / SUSPECT |
 | learn | [learning-consolidator](../plugins/learning/skills/learning-consolidator/SKILL.md) | workflow | learning | Periodically drain the learnings store's intake into rules, skills, READMEs, and comments |
 | learn | [session-retrospective](../plugins/learning/skills/session-retrospective/SKILL.md) | task | learning | Analyze Claude Code session history for behavioral patterns and workflow friction |
 | learn | [consolidation-critic](../plugins/learning/skills/consolidation-critic/SKILL.md) | review | learning | Adversarial gate on a consolidation plan before it executes: challenges every promotion, archive and new-skill proposal, and audits that no drained entry lost its knowledge |
@@ -175,9 +177,9 @@ kit-setup                ─▶ no other skill of the kit
 | support | [kit-setup](../plugins/core/skills/kit-setup/SKILL.md) | workflow | core | Seed or refresh project-owned AGENTS.md/CLAUDE.md/.ai files from plugin templates, placeholders filled from the detected project |
 | support | [branch-switch](../plugins/core/skills/branch-switch/SKILL.md) | task | core | Safely stash, switch branch, and re-apply with conflict detection |
 | support | [ai-docs-lookup](../plugins/core/skills/ai-docs-lookup/SKILL.md) | task | core | Fetch official AI provider docs before answering questions about model internals |
-| support | [flow-mapping](../plugins/core/skills/flow-mapping/SKILL.md) | task | core | Map runtime scenarios, callers and invariants; validate flow documents against the code and reconcile cross-flow findings |
-| support | [team-progress](../plugins/core/skills/team-progress/SKILL.md) | task | core | Change where a team's task stands by asking, each change through one pull request after a yes, and show or refresh the progress page |
-| support | [team-docs](../plugins/core/skills/team-docs/SKILL.md) | task | core | Add or change a doc a whole team shares, after a search for one that exists and a check of its facts against the code, each change through one pull request after a yes; name the docs that may be out of date |
+| support | [flow-mapping](../plugins/operations/skills/flow-mapping/SKILL.md) | task | operations | Map runtime scenarios, callers and invariants; validate flow documents against the code and reconcile cross-flow findings |
+| support | [team-progress](../plugins/team/skills/team-progress/SKILL.md) | task | team | Change where a team's task stands by asking, each change through one pull request after a yes, and show or refresh the progress page |
+| support | [team-docs](../plugins/team/skills/team-docs/SKILL.md) | task | team | Add or change a doc a whole team shares, after a search for one that exists and a check of its facts against the code, each change through one pull request after a yes; name the docs that may be out of date |
 
 ## What the kit does not have
 

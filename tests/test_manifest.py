@@ -47,6 +47,7 @@ def test_for_profiles_filters() -> None:
     assert {s.name for s in python_only} == {
         "python-conventions",
         "test-conventions",
+        "vertical-slice",
     }
 
 

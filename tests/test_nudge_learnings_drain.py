@@ -1752,7 +1752,8 @@ def test_the_exit_scan_flags_planted_exits_and_spares_near_misses() -> None:
 _OLD = "1.4.0+codex.20260301101500"
 _NEW = "1.4.0+codex.20260320101500"
 _UPDATE = (
-    "claude plugin update lemmi-ai-kit-core@lemmi --scope user, then /reload-plugins"
+    "claude plugin update lemmi-ai-kit-core@lemmi --scope user and every other @lemmi plugin "
+    "that claude plugin list shows, each at its own scope, then /reload-plugins"
 )
 _CHECK = "claude plugin marketplace update lemmi"
 
@@ -2108,7 +2109,7 @@ def test_both_lines_name_the_scope_of_the_copy_that_runs(
 
     for hook in (waiting, aged):
         assert (
-            f"lemmi-ai-kit-core@lemmi --scope {scope}, then"
+            f"lemmi-ai-kit-core@lemmi --scope {scope} and every other"
             in _update_reply(hook, project)["systemMessage"]
         )
 
@@ -2152,6 +2153,22 @@ def test_the_arm_can_read_what_this_repository_ships() -> None:
 
     assert build(str(_README.parent)).count("+codex.") == 1
     assert (_REPO_ROOT / sources["lemmi-ai-kit-core"]).resolve() == _README.parent
+
+
+def test_the_update_line_asks_for_every_installed_kit_plugin_not_core_alone(
+    tmp_path: Path,
+) -> None:
+    """An update of Core alone leaves an older pack that names skills Core no longer has."""
+    waiting = _update_reply(
+        _plugins_root(tmp_path / "w", fetched=_NEW), _quiet(tmp_path)
+    )["systemMessage"]
+    aged = _update_reply(
+        _plugins_root(tmp_path / "a", checked_days=30), _quiet(tmp_path)
+    )["systemMessage"]
+
+    for line in (waiting, aged):
+        assert "every other @lemmi plugin that claude plugin list shows" in line
+        assert "--scope user, then" not in line
 
 
 def test_the_lines_the_readme_and_the_docstring_quote_are_the_lines_the_update_arm_prints(

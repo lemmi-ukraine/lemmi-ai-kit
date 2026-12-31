@@ -46,7 +46,7 @@ target-version = "py311"
 # files `[tool.ruff.lint] exclude` and `[tool.ruff.format] exclude` name as debt.
 extend-exclude = [
   "plugins/core/src/lemmi_ai_kit/assets",
-  "plugins/core/skills/flow-mapping/assets",
+  "plugins/operations/skills/flow-mapping/assets",
   "tests/fixtures",
 ]
 
@@ -78,7 +78,7 @@ docstring-code-format = false
 # commit-hook section if it no longer holds.
 exclude = [
   "plugins/*/skills/**/*.md",
-  "plugins/core/skills/flow-mapping/scripts/validate_flow_map.py",
+  "plugins/operations/skills/flow-mapping/scripts/validate_flow_map.py",
   "plugins/learning/skills/learning-consolidator/scripts/drain_audit.py",
   "plugins/core/skills/post-task-review/scripts/close_state.py",
   "plugins/core/skills/post-task-review/scripts/review_core.py",
@@ -131,6 +131,8 @@ include = [
   "plugins/core/hooks",
   "plugins/core/skills",
   "plugins/core/src",
+  "plugins/operations/skills",
+  "plugins/qa/skills",
   "plugins/learning/skills",
   "plugins/orchestration/skills",
   "plugins/prior-art/skills",
@@ -139,30 +141,30 @@ include = [
 exclude = [
   # Data: files the kit copies or reads as sample input, never runs as its own code.
   "plugins/core/src/lemmi_ai_kit/assets",
-  "plugins/core/skills/flow-mapping/assets",
+  "plugins/operations/skills/flow-mapping/assets",
   "tests/fixtures",
   # Debt: a file that still fails the strict check, named by its own path until it passes;
   # tests/test_type_check_surface.py fails when a named file passes.
   "plugins/core/hooks/gate_learnings_drain.py",
   "plugins/core/hooks/gate_shell_prefix.py",
-  "plugins/core/skills/flow-mapping/scripts/code_index.py",
-  "plugins/core/skills/flow-mapping/scripts/find_absent_cross_flow_seams.py",
-  "plugins/core/skills/flow-mapping/scripts/generate_flow_projections.py",
-  "plugins/core/skills/flow-mapping/scripts/ts_symbols.py",
-  "plugins/core/skills/flow-mapping/scripts/validate_flow_map.py",
-  "plugins/core/skills/flow-mapping/scripts/validate_register.py",
-  "plugins/core/skills/flow-mapping/scripts/verify_no_code_change.py",
+  "plugins/operations/skills/flow-mapping/scripts/code_index.py",
+  "plugins/operations/skills/flow-mapping/scripts/find_absent_cross_flow_seams.py",
+  "plugins/operations/skills/flow-mapping/scripts/generate_flow_projections.py",
+  "plugins/operations/skills/flow-mapping/scripts/ts_symbols.py",
+  "plugins/operations/skills/flow-mapping/scripts/validate_flow_map.py",
+  "plugins/operations/skills/flow-mapping/scripts/validate_register.py",
+  "plugins/operations/skills/flow-mapping/scripts/verify_no_code_change.py",
   "plugins/learning/skills/learning-consolidator/scripts/drain_audit.py",
   "plugins/learning/skills/session-retrospective/scripts/check_report.py",
   "plugins/core/skills/task-learnings/scripts/extract_sessions.py",
   "plugins/learning/skills/session-retrospective/scripts/memory_routing_join.py",
   # Debt: the skills' own test modules, mostly unannotated fixtures and helpers.
-  "plugins/core/skills/release-readiness/scripts/test_check_release_readiness.py",
-  "plugins/core/skills/requirements-review/scripts/test_check_report.py",
+  "plugins/qa/skills/release-readiness/scripts/test_check_release_readiness.py",
+  "plugins/qa/skills/requirements-review/scripts/test_check_report.py",
   "plugins/core/skills/task-learnings/scripts/test_extract_sessions.py",
   "plugins/learning/skills/session-retrospective/scripts/test_memory_routing_join.py",
   "plugins/learning/skills/session-retrospective/scripts/test_sweep_user_corrections.py",
-  "plugins/core/skills/test-case-review/scripts/test_check_case_review.py",
+  "plugins/qa/skills/test-case-review/scripts/test_check_case_review.py",
 ]
 pythonVersion = "3.11"
 typeCheckingMode = "strict"

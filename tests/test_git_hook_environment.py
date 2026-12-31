@@ -40,7 +40,9 @@ from test_usage_ledger import (  # the usage runs' aggregate and session store
 )
 
 _CORE_SKILLS = Path(__file__).resolve().parents[1] / "plugins" / "core" / "skills"
-_FLOW_SCRIPTS = _CORE_SKILLS / "flow-mapping" / "scripts"
+_FLOW_SCRIPTS = (
+    _CORE_SKILLS.parents[1] / "operations" / "skills" / "flow-mapping" / "scripts"
+)
 _LEARNING_SKILLS = (
     Path(__file__).resolve().parents[1] / "plugins" / "learning" / "skills"
 )

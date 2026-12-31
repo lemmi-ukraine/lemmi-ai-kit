@@ -101,8 +101,9 @@ https://github.com/lemmi-ukraine/lemmi-ai-kit. Use its default branch unless I
 provide a ref. Read its README and the installed kit-setup instructions,
 including its workspace mode, before changing any files.
 
-Use this client's native plugin manager. Install and enable Core, plus the
-Python pack only if one of the services actually uses Python. Install other
+Use this client's native plugin manager. Install and enable Core,
+Planning, QA, Operations, Team and Learning, plus the Python
+pack only if one of the services actually uses Python. Install other
 optional packs only if I request them. Reuse an existing matching marketplace;
 do not replace a different source or remove other plugins. Keep the kit source
 outside these folders and do not copy its skills into any repository.
@@ -311,7 +312,7 @@ rest comes from Claude Code's documentation.
   lands in another repository. In the monorepo layout it is committed with the code, except a
   multi-service spec that parallel workers build from, which is committed on the working branch before
   they start. A `Shipped specs:` line your team records in the team project's `AGENTS.md` wins over both
-  ([multi-service specs](../plugins/core/skills/spec-driven-dev/references/multi-service.md)).
+  ([multi-service specs](../plugins/planning/skills/spec-driven-dev/references/multi-service.md)).
 - **Lessons and usage** from a session started in a service, or in a linked worktree of one,
   land in the team project's `.ai/learnings/` and its usage ledger, not in the service. A
   service the kit was not set up in has no `.ai/` folder, or one of working files only; one you
@@ -641,8 +642,8 @@ team project's
 In the monorepo layout there is one `.git`, so Codex reads `AGENTS.md` from the root down to the
 service folder (unverified). The kit adds no Codex hook.
 
-**In Codex, name the skill in your sentence:** *"Use lemmi-ai-kit-core:team-progress to start the
-refund task"*, or `lemmi-ai-kit-core:team-docs` for a shared doc. Your own words alone may not start
+**In Codex, name the skill in your sentence:** *"Use lemmi-ai-kit-team:team-progress to start the
+refund task"*, or `lemmi-ai-kit-team:team-docs` for a shared doc. Your own words alone may not start
 it there ([why](../README.md#in-codex-name-the-skill-you-want), unverified).
 
 ## What an earlier kit release shows

@@ -15,6 +15,10 @@ resolver runs.
 Check the host inventory before a core-dependent workflow; if core is missing,
 report the prerequisite rather than skipping its required steps.
 
+`product-brief` and `spec-driven-dev`, which `initiative-planner` hands work to, are in the pack Planning. **A skill or a page you are sent to is not there?** Its plugin is off or not installed. Write `Not run: <step>. It needs the plugin
+<plugin>: claude plugin install <plugin>@lemmi` (Codex: `codex plugin add <plugin>@lemmi`) in your report and go on. Skip
+nothing silently. The plugin is the part of a skill's full name before the colon.
+
 Resolve a namespaced skill through the host catalog, then read any named resource
 relative to that installed skill. Do not use a sibling path across plugin roots.
 For the core support CLI, locate core through its installed `kit-setup` skill and

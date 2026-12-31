@@ -242,10 +242,15 @@ the README it writes, left the full suite with 0 failures, `publish-check` passe
 
 The template's example skill is a skeleton with `TODO` markers, and the skeleton
 encodes one rule worth repeating: **a core skill must never name a skill in your
-pack.** Core routes by role — "the installed coding-conventions skill" — so a
+language pack.** Core routes by role — "the installed coding-conventions skill" — so a
 project that installs a different language pack still resolves. This is enforced;
 `tests/test_pack_boundaries.py` fails a core asset that hardcodes a pack skill's
 name.
+
+Core may name a skill of the kit's own workflow packs, such as Planning or QA, with its full
+name, because such a pack can be off: the text then says what happens without it. No pack links
+into another pack's folder. It names the page, `references/x.md` in the `y` skill, and a page or
+script that two packs need lives in Core; `tests/test_pack_links.py` fails otherwise.
 
 The reverse direction is fine for packs that require Core: their skills may
 name core skills. Keep a standalone Research or Python skill independent of

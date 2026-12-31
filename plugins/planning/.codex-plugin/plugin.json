@@ -1,0 +1,38 @@
+{
+  "name": "lemmi-ai-kit-planning",
+  "version": "1.5.0+codex.20261230234606",
+  "description": "Before code: turn an idea into a task the team can read, and a larger task into a short reviewed spec. Requires the core pack.",
+  "author": {
+    "name": "lemmi-ukraine",
+    "url": "https://github.com/lemmi-ukraine"
+  },
+  "homepage": "https://github.com/lemmi-ukraine/lemmi-ai-kit",
+  "repository": "https://github.com/lemmi-ukraine/lemmi-ai-kit",
+  "license": "MIT",
+  "keywords": [
+    "claude-code",
+    "codex",
+    "agent-skills",
+    "ai-coding-agent",
+    "spec-driven-development",
+    "product-brief",
+    "requirements",
+    "task-planning"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Lemmi AI Kit Planning",
+    "shortDescription": "Product briefs and specs before code",
+    "longDescription": "Before code: turn an idea into a task the team can read, and a larger task into a short reviewed spec. Requires the core pack.",
+    "developerName": "lemmi-ukraine",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Interactive"
+    ],
+    "websiteURL": "https://github.com/lemmi-ukraine/lemmi-ai-kit",
+    "defaultPrompt": [
+      "Write a product brief for this idea.",
+      "Plan this feature as a spec before any code."
+    ]
+  }
+}

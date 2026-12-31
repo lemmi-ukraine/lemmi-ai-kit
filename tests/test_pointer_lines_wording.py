@@ -21,8 +21,10 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[1]
 _CORE = "plugins/core/skills"
 
-_ANALYZE_LOGS = f"{_CORE}/analyze-logs/SKILL.md"
-_ANALYSIS_EXAMPLES = f"{_CORE}/analyze-logs/references/analysis-examples.md"
+_ANALYZE_LOGS = "plugins/operations/skills/analyze-logs/SKILL.md"
+_ANALYSIS_EXAMPLES = (
+    "plugins/operations/skills/analyze-logs/references/analysis-examples.md"
+)
 _POST_TASK_REVIEW = f"{_CORE}/post-task-review/references/full-review.md"
 _CLAIM_BOUNDARIES = f"{_CORE}/post-task-review/references/claim-boundaries.md"
 _PLAN_CRITIC = f"{_CORE}/plan-critic/SKILL.md"

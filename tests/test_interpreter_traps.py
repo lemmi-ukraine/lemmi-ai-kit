@@ -92,8 +92,22 @@ _SERVER_VERSION = b"fff-mcp "
 # and a script that imports a module beside it, asked for its usage.
 _PRINTED_HASH = "printed script, check_report.py --hash data.txt"
 _PRINTED_HELP = "printed script, validate_register.py --help"
-_HASHER = _CORE / "skills" / "requirements-review" / "scripts" / "check_report.py"
-_WITH_SIBLING = _CORE / "skills" / "flow-mapping" / "scripts" / "validate_register.py"
+_HASHER = (
+    _CORE.parent
+    / "qa"
+    / "skills"
+    / "requirements-review"
+    / "scripts"
+    / "check_report.py"
+)
+_WITH_SIBLING = (
+    _CORE.parent
+    / "operations"
+    / "skills"
+    / "flow-mapping"
+    / "scripts"
+    / "validate_register.py"
+)
 _DATA = "data.txt"
 # Different bytes in the project folder and in the folder below it.
 _DATA_BYTES = {
@@ -1031,7 +1045,7 @@ def test_with_no_suitable_python_and_no_download_a_guard_stops_with_uv_s_message
 
 # --------------------------------------------------------------- the flow check's parser
 
-_FLOW_SCRIPTS = _CORE / "skills" / "flow-mapping" / "scripts"
+_FLOW_SCRIPTS = _CORE.parent / "operations" / "skills" / "flow-mapping" / "scripts"
 # A helper with no dependencies in place of the real one, whose first run downloads its grammars.
 _SMALL_HELPER = (
     '# /// script\n# requires-python = ">=3.11"\n# dependencies = []\n# ///\n'
