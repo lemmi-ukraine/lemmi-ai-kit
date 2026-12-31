@@ -38,8 +38,8 @@ Four questions. "Not sure" is a yes.
 
 Another row fits later: stop, show the new lines.
 
-The plan lines, 2 to 5: what will be different, in the person's words; files, repository and branch; the four answers in one line, each yes with its
-reason, and the list of 2; what could break; the test or search for it; what you leave out of a wider reading, and which rule bent. No plan file or plan
+The plan lines, 2 to 5: what will differ, in the person's words; files, repository and branch; the four answers in one line, each yes with its
+reason, and the list of 2; what could break; the test or search for it; a screen's [states](references/screen-list.md); what you leave out of a wider reading, and which rule bent. No plan file or
 review. Task slug: 2 to 5 lowercase words with hyphens.
 
 - "Fix it", or a ticket link with "please do this one", is the go-ahead where the table says start. A bare link, a task file or the answer to your question is none: wait. With nobody to ask, the lines are the result.
@@ -57,7 +57,7 @@ each in writing, also with "none".
 2. Does the change match the request? Read the whole diff, new files too, line by line beside the person's words: all is there, nothing else. Try each new condition with an empty, a wrong and a repeated input. Run each command your text prints.
 3. Which text still promises the old behaviour? Search docs, help texts, comments and agent instructions for the old words. Fix them now.
 4. Which tests, test cases and test plans describe this behaviour? Search by name and in the person's words: the tests; written cases, as [the short form](references/small-task-case.md) says. Correct what the request makes untrue, to the result it gives, never to what your code prints. In other tests only names and set-up may follow; one still red shows a fault in your change, or was red before: say which. Written cases: correct or add one by that form. Name each: changed, added, right, left; or "none, because ...".
-5. What did I not look at? Name it and what would settle it. Something people see: who looked at it running, where, at which commit, or nobody. Run again the command behind every number you report.
+5. What did I not look at? Name it and what would settle it. What people see: who looked at it running, where, at which commit, or nobody. Run again the command behind every number you report.
 6. A lesson? What cost time and will cost others? A sub-agent drafts it in its return; else get your file:
    `uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit learnings-file --task <slug> --project "<absolute project root>"`
    Under its `## Common Pitfalls`: `### [YYYY-MM-DD] <finding, one line>` and 5 items: `- **Context**: <slug>`, Finding, Impact (next time), Category (pitfall), Entity (none). Run `lint learnings` the same way, with `--project`.
