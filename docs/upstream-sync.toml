@@ -312,7 +312,8 @@ note = [
     "Local override, 2026-12-28: Step 2 counts the untracked files with git --no-literal-pathspecs ls-files, because with GIT_LITERAL_PATHSPECS set the pathspec :/ named no file and the count was 0; the cases are in tests/test_branch_switch_stash_scope_wording.py. Re-apply on the next sync.",
     "Local override, 2026-12-28: scripts/pre_switch_backup.py lists the untracked files of the whole work tree, named from its top, also when started in a subfolder, and switches GIT_LITERAL_PATHSPECS off for that listing. Re-apply on the next sync.",
     "Local override, 2026-12-27: Step 3 cuts a new branch with git switch -c <branch> --no-track origin/<base>, pushes it by name, and has git config --show-origin push.default read before anyone states what git push alone would do. Re-apply on the next sync.",
-    "Local override, 2026-12-30 (unsaved files of others): scripts/pre_switch_backup.py runs before every switch with unsaved files and takes --mine; it prints the repository and branch it looked at, the unsaved files the session did not name (NOT NAMED AS YOURS) and the hook files that no commit holds (RUNS AS A HOOK), writes into the git folder that all worktrees share, never writes the index, and leaves git's pathspec settings out. SKILL.md: the question before another session's file is touched, once for the way there and back; nothing stashed in advance, a file moved aside under its path and put back, `git checkout --no-overwrite-ignore <branch> --`, a look into a stash and a trial merge before it is applied; an append-log entry that both sides changed is asked about. Re-apply on the next sync.",
+    "Local override, 2026-12-30 (unsaved files of others): scripts/pre_switch_backup.py runs before every switch with unsaved files and takes --mine; it prints the repository and branch it looked at, the unsaved files the session did not name (NOT NAMED AS YOURS) and the hook files that no commit holds (RUNS AS A HOOK), writes into the git folder that all worktrees share, never writes the index, and leaves git's pathspec settings out. SKILL.md: the question before another session's file is touched, once for the way there and back, replacing the refusal row of the 2026-11-28 override; nothing stashed in advance, replacing the rule of the 2026-11-04 override that takes a handful of new files along (its count of them stays); a file moved aside under its path and put back, `git checkout --no-overwrite-ignore <branch> --`, a look into a stash and a trial merge before it is applied; an append-log entry that both sides changed is asked about. Re-apply on the next sync.",
+    "Local override, 2026-12-31: Step 3 switches with `git switch --no-overwrite-ignore <branch>`, and with its -c form to a branch that only the remote has, replacing the git checkout line of the 2026-12-30 override, which cancels a merge that is solved but not committed. Step 2 says that git refuses the switch while a merge is open, bars git merge --quit there, and says that a stash which a held file stopped half-way holds everything, so that nobody stashes again. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -464,6 +465,7 @@ note = [
     "Local override, 2026-12-28 (split of Core): SKILL.md and references/charter-template.md name product-brief as lemmi-ai-kit-planning:product-brief. Re-apply on the next sync.",
     "Local override, 2026-12-27: SKILL.md and references/roadmap-template.md count work done after the last review among the completion events. Re-apply on the next sync.",
     "Local override, 2026-12-30 (other companies' AI programs): Step 5 and the external CLI worker in references/execution-plan-template.md give codex, cursor-agent or grok a row only when the program is there and a line under Project rules names its company, ask the person once, and plan a native worker when nobody can be asked. SKILL.md has as many lines as before. Re-apply on the next sync.",
+    "Local override, 2026-12-31: SKILL.md and references/dispatch-economics.md name Bash(git switch *) beside Bash(git checkout *) among the commands that an unattended session is not given, because branch-switch now switches with git switch (line-neutral at 499). Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -612,6 +614,7 @@ note = [
     "Local override, 2026-12-29 (a helper's lesson drafts): section 4a of SKILL.md says that a sub-agent's lessons always go as drafts to the session that started it. Re-apply on the next sync.",
     "Local override, 2026-12-30: section 4 gives a command that rewrites the repository's top files one writer in a wave, and tells its example shorter; references/shared-index-protocol.md 12e runs no stash and pop in the folder of a team project. Re-apply on the next sync.",
     "Local override, 2026-12-30 (the subject read back): references/shared-index-protocol.md 12n reads a commit's subject back by its id in a later call and repairs it with git commit --amend --only -F <file>, only while HEAD is still that commit. Re-apply on the next sync.",
+    "Local override, 2026-12-31: references/shared-index-protocol.md 12e asks the person before a stash that takes another session's changes in any shared checkout, or works in a clone, where the 2026-12-30 override named the folder of a team project alone. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -738,6 +741,7 @@ note = [
     "Local override, 2026-12-30 (SQL for another person): references/reading-gate-output.md, section 7, the row on SQL that another person runs asks for a trial database built by the project's own migrations up to the revision production stands on. Re-apply on the next sync.",
     "Local override, 2026-12-30 (the commits of a task): Step 7a, in references/full-review.md, and one line of the Step 7 checklist send a session through the commits that the task made, for keys, private files and lines that point to them, with the commands of commit-message, Commits that are made already. The sentence on the team map stays, with a link of its own. SKILL.md, the first page, is as it was. Re-apply on the next sync.",
     "Local override, 2026-12-31: Step 9 of references/review-checklist.md has the close_state.py line printed above the Step Inventory, where section 0 of the 2026-12-27 override puts it, no longer beside it as the 2026-12-15 override said. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (mode and link): references/fixture-design.md 11a has the swap of the 2026-12-30 override made at the target's real path and with its mode copied (shutil.copymode). Re-apply on the next sync.",
 ]
 
 [[skills]]

@@ -450,7 +450,7 @@ flowchart RL
 
 A search program skips what git ignores and then answers "no files found", so an agent's search passed over
 hand-offs that were there. `.ai/.ignore` opens `.ai/handoffs/` and `.ai/retrospectives/` to it. ripgrep reads that
-file, and git does not, so both folders stay out of your commits. Tried on 2026-12-29: the search tool of Claude Code
+file, and git does not, so both folders stay out of your commits. Tried on 2026-12-31: the search tool of Claude Code
 2.1.358, ripgrep 14.1.1 and 15.0.0 with `--hidden`, and
 [the kit's own file search](../plugins/core/README.md#fff-file-search). Codex: not tried.
 
@@ -459,12 +459,12 @@ file, and git does not, so both folders stay out of your commits. Tried on 2026-
   `.git/info/exclude`, keeps both folders shut to every search from above. One line in a `.ignore` at the project's
   top, `!/.ai/`, mends both, and ruff then goes through the rest of `.ai/` too. Setup writes no file there; add it
   yourself if you want it.
-- **What stays shut.** Files named like one that holds keys, such as `.env` or `*.pem`; a key in a file with any other
-  name is found. `.ai/tmp/`, `.ai/usage/` and `.ai/consolidation-gates/` stay shut too, so a clone or a worktree
-  in `.ai/tmp/` keeps its own ignore rules. In one that lies among the hand-offs they do not count: there only `.git/`,
-  `node_modules/` and `.venv/` stay out. **A search with a file pattern (`glob`) outranks this file:** `*.json` finds a
-  `credentials.json` in a hand-off's folder, and `.ai/**` reads a folder that two lines of yours shut. So keep keys and
-  people's data out of both folders.
+- **What stays shut.** In both folders, files named like one that holds keys, such as `.env` or `*.pem`; a key in a file
+  with any other name is found. `.ai/tmp/`, `.ai/usage/` and `.ai/consolidation-gates/` stay shut too, so a clone or a
+  worktree in `.ai/tmp/` keeps its own ignore rules. In one that lies among the hand-offs they do not count: there only
+  the key files, `.git/`, `node_modules/` and `.venv/` stay out. **A search with a file pattern (`glob`) outranks this
+  file:** `*.json` finds a `credentials.json` in a hand-off's folder, and `.ai/**` reads a folder that two lines of
+  yours shut. So keep keys and people's data out of both folders.
 - **A folder with people's data** that lies in `.ai/` all the same is shut to a search without a file pattern by two
   lines of yours at the end of `.ai/.ignore`, here for a folder named `survey-answers`, wherever in `.ai/` it lies:
 
@@ -488,8 +488,10 @@ file, and git does not, so both folders stay out of your commits. Tried on 2026-
   `extend` line in `.ai/ruff.toml` and name your settings file in it. Put neither file into the `.ai/` of a service that
   holds only working folders (`tmp`, `handoffs`, `retrospectives`, `tasks`): with any other file in it, the kit takes
   that service for a project of its own, and its lessons no longer go to your team project. There, write the lines into
-  a `.ignore` at the service's top, each folder with `.ai/` in front (`!/.ai/handoffs/`, `!/.ai/handoffs/**`) and the
-  key names below them, and the `extend-exclude` line above into the service's own settings for ruff.
+  a `.ignore` at the service's top, each folder with `.ai/` in front (`!/.ai/handoffs/`, `!/.ai/handoffs/**`), and below
+  them the key names, each behind its folder too (`/.ai/handoffs/**/.env`, `/.ai/retrospectives/**/.env`): a bare name
+  would hide the service's own files, such as its `appsettings.json`. The `extend-exclude` line above goes into the
+  service's own settings for ruff.
 
 ### Running it without an agent
 
