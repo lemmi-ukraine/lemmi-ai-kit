@@ -223,7 +223,7 @@ Create four documents, with a user approval gate after each. Requirements and de
      `tasks.md` at once (a new task, or an explicit "no task because…"), and end every spec-amending
      turn with "does each new noun, and each instrument the spec promises, have a task?"
    - **Multi-service spec:** give every task the Repository, Write scope, Contracts and Stream fields and add the Streams and the Merge and deploy order tables ([references/multi-service.md](references/multi-service.md)); the plan-critic pass below then also runs its Steps 2.7 and 2.8
-   - Refresh `overview.md`, then **run the plan-critic self-review** (the `plan-critic` skill) — completeness-only pass (Dimensions 4–5 only, and for a multi-service spec Steps 2.7 and 2.8, as above), within its own run cap. If any Blockers or Questions remain unresolved, surface them in the presentation.
+   - Refresh `overview.md`, then **run the plan-critic self-review** (the `plan-critic` skill) — completeness-only pass (Dimensions 4–5 and Step 2.10 only, and for a multi-service spec Steps 2.7 and 2.8, as above), within its own run cap. If any Blockers or Questions remain unresolved, surface them in the presentation.
    - **STOP.** Show `overview.md` first, updated for anything the review changed, then present to user. Wait for explicit approval before implementation.
 
 4. **Verification plan**: run the `lemmi-ai-kit-qa:test-planner` skill (only after design approved — **in parallel
@@ -239,8 +239,8 @@ Create four documents, with a user approval gate after each. Requirements and de
      own run cap
    - **Reconcile against `tasks.md` once both exist.** Bidirectional, and it is this stage's
      completion gate: every `TC-` has an implementing task or a named out-of-scope owner, and every
-     task's `Test requirements` field names `TC-` ids, each with the assertion that fails today. Parallel authoring means
-     the two documents are written blind to each other — without this pass they never meet
+     task's `Test requirements` field names `TC-` ids, each with the assertion that fails today. The two are written
+     blind to each other: `spec-lists` (`plan-critic`, Step 2.10) names what does not meet. Run it after each round of fixes too
    - **STOP**, at the test-cases gate and again at the test-plan gate. Show `overview.md` first, updated for anything the review changed, then present to user. Wait for explicit approval before implementation.
 
 5. Once all four documents are approved, have them read together once (the `plan-critic` skill, When This Skill Activates). Log each fix as a `CH-` row. When the fixes changed the documents, first have that diff read once more and log its fixes too. Then, if a row is a `scope` change, or a `design` change in no class the reviewer delegated, put these to the reviewer in one message and wait for the answer. Only then proceed to implementation.
@@ -372,7 +372,7 @@ A spec is not finished when its last task is ticked. Two steps close it, in orde
    separate, later pass than step 4) are what catch the defects the
    implementation pass cannot see, because they check the work against the *approved scenarios* and
    against every doc that cites the changed files. Phased specs run the gate levels in
-   § Quality Gate Levels; the final phase always gets the Full pass. The close also checks the overview's Changes after approval: every `CH-` row has its kind, its agreement and what was updated, and the closing report lists the rows ([the close](references/overview-and-changes.md#the-close)).
+   § Quality Gate Levels; the final phase always gets the Full pass. The close also runs `spec-lists` once more (`plan-critic`, Step 2.10) and checks the overview's Changes after approval: every `CH-` row has its kind, its agreement and what was updated, and the closing report lists the rows ([the close](references/overview-and-changes.md#the-close)).
 
 2. **Retire — `initiative-cleanup`** (approval-gated, destructive). Settles the board rows against
    `git grep`, writes the forward plan **before** anything is deleted, partitions every deletion
