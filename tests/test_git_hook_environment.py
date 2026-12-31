@@ -169,7 +169,7 @@ _CASES: dict[str, _Case] = {
             *("--check", "durability", "--proposals-only", "--report"),
             str(root / ".ai" / "retrospectives" / f"{_DATE}-retrospective.md"),
         ),
-        "0 finding(s) -- report is complete",
+        "0 finding(s) -- checks that ran: durability",
     ),
     "memory_routing_join, an ignored list": _Case(
         {},
