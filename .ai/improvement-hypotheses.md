@@ -26,6 +26,14 @@
 - **Risk:** A run that could not measure is taken for a clean one, or a list is bent to the other until they agree, whichever was right. The verdict therefore names for each spec the exit code of every run, and for each repaired finding which of the two places was changed.
 - **Status:** PENDING
 - **Changelog ref:** 2026-12-31 — one command holds the lists of a spec to each other, and the drift check reads two test folders and a wait on another spec
+### [SKILL-MODIFIED] the closing report opens with what the person has to do, the review follows a change to its copies and environments, and a list holds the steps that a release needs and no merge does
+- **Category:** Quality
+- **Hypothesis:** With a report that opens with what the person has to do and names what is open, saved and left for a release, we expect people to ask less often after a close whether something was left, saved or recorded, because the answer stands at the top. On record before the change: in one project the person typed the closing steps, or asked whether the work was saved, in 23 of 92 sessions (25 %).
+- **Signal:** The first thirty closes on a build whose set-up plants `.ai/release-steps.md`, read by the session that runs the look back over sessions due by 2027-01-22, or by the next look back while thirty closes are not there: closes after which the person still asks whether something was left, saved or recorded. Confirmed at six or fewer; refuted at more than six; with fewer than thirty such closes by 2027-03-31 and no more than six of them asked about, inconclusive.
+- **Risk:** The report grows and nobody reads it, so fewer questions show less reading and not a better close. The verdict therefore counts beside it the closes after which something turned out to be missing that the report had not named.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-31 — the closing report opens with what the person has to do, the review follows a change to its copies and environments, and a list holds the steps that a release needs and no merge does
+
 ### [SKILL-MODIFIED] the screens of a change are listed before its code, a page says how one is built from a drawing, and the plan review looks up each part of the library
 - **Category:** Quality
 - **Hypothesis:** With one row for each state shown before the code, we expect people to correct a screen while it is still a line of text, and to meet few screens later that no row held, because a row is something they can say no to and a sentence about the change is not. On record before the change: of 44 faults that had passed review in one web app, a row could have shown at most 19 before the code (one reader, in hindsight); nobody has counted how often a list was corrected.
