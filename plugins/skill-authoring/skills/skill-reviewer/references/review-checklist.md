@@ -20,6 +20,9 @@ Mechanical rows are automated by the `audit-skills` subcommand of the support CL
       a skill it was not pointed at passes unread. `audit-skills` reads a subset of YAML and passes a
       quote that is never closed and some lines that start with a tab; Claude Code then loads the skill with
       an empty header
+- [ ] A SKILL.md that only explains injected commands holds no live one: Claude Code runs each when it loads the
+      page, inside a code fence too, and where the shell is refused or the command fails, the skill does not
+      load at all. ``grep -nE '(^|[[:space:]])!`|```!' SKILL.md`` lists them; an example goes into a page below
 
 ## Structural Compliance (Major — portability risk)
 

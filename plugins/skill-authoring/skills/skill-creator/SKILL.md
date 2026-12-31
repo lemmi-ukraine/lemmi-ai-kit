@@ -183,7 +183,7 @@ arguments: {names}                     # Named positional args enabling $name su
 argument-hint: "{hint}"                # Shown during autocomplete
 model: {model-name}                    # Model override while the skill is active (rest of turn)
 effort: {low|medium|high|xhigh|max}    # Effort override while the skill is active
-shell: {bash|powershell}               # Shell for !`command` injection (powershell requires
+shell: {bash|powershell}               # Shell for injected commands (powershell requires
                                        # CLAUDE_CODE_USE_POWERSHELL_TOOL=1)
 hooks: {...}                           # Hooks scoped to skill lifecycle events
                                        # (see code.claude.com/docs/en/hooks)
@@ -249,14 +249,11 @@ nuanced decision-making.
 
 The `!`command`` syntax runs shell commands before the skill content is sent to Claude:
 
-```yaml
-## Current branch context
-- Branch: !`git branch --show-current`
-- Recent commits: !`git log --oneline -5`
-```
+Pattern 7 in [references/skill-patterns.md](references/skill-patterns.md) has an example. Never write one in a SKILL.md
+that only explains the form: Claude Code runs it there too, inside a code fence as well.
 
 The command output replaces the placeholder — Claude only sees the result, not the command.
-For multi-line commands, use a fenced block opened with ```` ```! ```` instead of the inline form.
+For multi-line commands, use a fenced block whose opening line is three backticks and an exclamation mark, instead of the inline form.
 Inline `!` is only recognized at line start or after whitespace. Commands run in bash by default;
 set `shell: powershell` in frontmatter for PowerShell (requires `CLAUDE_CODE_USE_POWERSHELL_TOOL=1`).
 
