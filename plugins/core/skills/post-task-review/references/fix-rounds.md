@@ -224,6 +224,14 @@ this replay, because a search by name misses them), and the comparison is first 
 planted line that the two patterns treat differently. A status whose meaning changed is followed through
 every rule that reads it.
 
+**A finished program whose planted faults are all caught can still have tests that miss much.** Where a brief
+asks for it, give one fresh reader the code and the list of faults planted so far, never the tests or their
+assertions. It proposes ten more wrong versions as (file, old text, new text), and each is run on a copy, the
+untouched copy first. One that changes what the program does while every test passes names a missing test. Tried
+once (2026-12), on five finished changes of this kit: 25 of 40 such versions passed every test, about six of
+them light ones; the fifth change is left out, because its reader had been given the wrong list. Each reader took
+78,000 to 96,000 tokens. No close owes this step.
+
 ### 2d. A reader cannot show that a test can fail
 
 A reader's "no test is vacuous" is a reading, not a result; that a test can fail is a claim only a

@@ -297,3 +297,10 @@ kit (2026-12): a replay credited a new checklist with 8 or 9 more of the 44 faul
 from. On 10 faults its author had not seen, the review found 9 without it and the same 9 with it, with
 50 findings against 38, tokens up by a third and time by half; from 9, the bar of 3 extra faults was
 out of reach.
+
+The same question asked of this kit's own checklist (2026-12), on 28 known faults in 14 past changes, one reader a
+side: 10 found with the list as it stood, 12 with 16 to 20 lines more, four gained and two lost. On ten changed
+pages both sides found all ten. No added line found two more of the faults drawn for it, so none is in the
+checklist on the strength of this test, and a question that stands there has not been shown to find more.
+Answers with a quoted line in place of a tick found 6 of 14 known faults, ticks 7. What did find something was a
+reader who proposes wrong versions ([fix-rounds.md](fix-rounds.md), section 2c).
