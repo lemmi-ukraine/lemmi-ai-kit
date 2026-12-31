@@ -74,7 +74,8 @@ export to be, you then hold these files, and no code yet:
 ```
 
 You approve and the agent builds. Your `AGENTS.md` then has it run the skill `post-task-review`, which checks the
-result; if that does not happen, type the skill's name. Its report opens with one line, here from an example:
+result; if that does not happen, type the skill's name. Its report opens with what you have to do and
+this line, here from an example:
 
 ```text
 Safe to close: no - 2 uncommitted task path(s): src/export.py, tests/test_export.py; pushed; 0 lesson(s) for csv-export in .ai/learnings.md and .ai/learnings/

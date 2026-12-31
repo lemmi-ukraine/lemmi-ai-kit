@@ -22,6 +22,8 @@ invisible to anyone working from it.
 ## Steps 1–6: Code Review
 
 ### Step 1: High-Level Conceptual Review
+- [ ] One list of what was asked: each point of the person's own messages, and each part of an offer or of a table they said yes to. Each line gets one of six words: **met**; **met with something easier**, with what that lacks; **not met**; **added unasked**; **superseded**, by their own later word; **the person's own**, a step that only they can take. What their answer changed in an agreed table stands apart from what the session chose to change
+- [ ] What was left out on purpose, and each rule that was bent, stands in the report with the reason, or the word "none"
 - [ ] Solution aligns with original requirements
 - [ ] Architecture is appropriate for the problem
 - [ ] No obvious design flaws or anti-patterns
@@ -118,7 +120,7 @@ Checks 6 to 10 are for text that a product sends to a model; [prompt-review.md](
 - [ ] Changelog entry written: hypothesis evaluated, and appended to `.ai/improvement-hypotheses.md` if warranted (appends only; a Status or marker edit stays with the validator's run)
 - [ ] A drafted changelog line marks each file it names as tracked, untracked or ignored (`git ls-files --error-unmatch <path>` exits 0 only for a tracked file, `git check-ignore -q <path>` exits 0 for an ignored one) and gives the tracked part of each count ("6 files, 4 tracked")
 - [ ] Brief or the routine that runs the review names another writer for these entries or for rule changes: the learnings entry, the changelog entry, the hypothesis and the rule change drafted in the return, that writer named, each listed as not done, none appended or edited
-- [ ] Results reported (count + summary)
+- [ ] Results reported: each lesson on its own line, and each one left out with the reason
 
 ## Step 9: Close Self-Challenge (MANDATORY — runs LAST)
 
@@ -126,6 +128,10 @@ Checks 6 to 10 are for text that a product sends to a model; [prompt-review.md](
 - [ ] Asked: is it detailed enough? what was missed? what would a reviewer object to?
 - [ ] Stated what the challenge CHANGED, including "nothing" — silence is not a result
 - [ ] Ran BEFORE the handoff is written, never after
+- [ ] What is still open was sorted into the person's and this session's own, and the session's own was done before the report. Only open points of this task: no leave to widen it (a fault ends by the change's list, [open-faults.md](open-faults.md))
+- [ ] What the close would lose was saved, or named with its place: a file that lies only in a scratch folder, text taken out of a file that no commit holds, a lesson that stands only in private notes, knowledge moved from a file that git holds into one that it does not
+- [ ] This session's own texts were searched for each step it left out, since one may say that the step ran. A file was opened before "recorded there" was written of it; a comment copied from a neighbour was read against the code below it; a generated page was built again and looked at under the path that the person opens, and the report names that path
+- [ ] Each claim taken over from a helper or a reviewer says whether it was run again, and by which command
 - [ ] When this session received a hand-off: right after this step, the task's last note was written (`<date>-<slug>--close.md`, or over the successor stub when this session holds one) and the received note's Status points at it: after a close with every step done, a received note still said `in-progress`, with a prompt that restarts finished steps
 - [ ] The `close_state.py` line printed beside the Step Inventory, or one sentence naming which mandated steps ran and which did not: in 24 sessions of one retrospective the line alone was read as "the review ran"
 - [ ] `pushed` in the `close_state.py` line was taken only from a run in the checkout whose HEAD is the task's tip, with the branch named beside it, and the lesson count from where the lessons were written. In a clone of a local checkout `pushed` speaks of that checkout: `origin`'s address was read (masked, because an address can hold a token), and the server asked with `git ls-remote --heads <server URL> <branch>`

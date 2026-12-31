@@ -233,6 +233,16 @@ _REPORT_ORDER = {
         re.compile(r"The whole report, in this order:(?P<report>[^.]*)\."),
         ("what the person has to do", "closing lines", "plan lines", "six answers"),
     ),
+    _POST_TASK_REVIEW: (
+        re.compile(r"```(?P<report> ## Post-Task Review .*?)```"),
+        (
+            "what the person has to do",
+            "scripts/close_state.py",
+            "| Mandated step |",
+            "| What the person asked for",
+            "### 2. ",
+        ),
+    ),
 }
 
 

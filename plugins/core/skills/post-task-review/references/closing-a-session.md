@@ -20,9 +20,9 @@ of each? Then take the steps in this order. One that already covers your last ed
    that holds this skill's `SKILL.md`: this page is read by path, so the host fills the name in nowhere here; write that folder in its place):
    `uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint handoffs <the note> --project "<absolute project root>"`
    With nothing left, write no note.
-5. **Summary**, at most 10 plain lines: for each step what shows that it ran, or "not run" and why; what is left; with a note, the line that
-   starts the next session. The last line is what `close_state.py` prints, run after your last edit and commit with the command on the first
-   page of `post-task-review`, never a line of your own.
+5. **Summary**, at most 10 plain lines. First what the person has to do; then what `close_state.py` prints, run after your last edit and
+   commit with the command on the first page of `post-task-review`, never a line of your own; then for each step what shows that it ran, or
+   "not run" and why; what is left; with a note, the line that starts the next session.
 
 Whoever asks to close has not allowed you to push, to merge, to delete or to open a new session. Commit the session's own records (task
 files, lessons) only where a rule of the project says so, each by its name; a file that somebody else has staged stays staged and out of
