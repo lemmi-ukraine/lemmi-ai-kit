@@ -2084,30 +2084,37 @@ def _print_off_marks(
 ) -> None:
     """Each mark in `read`, the changed test files, that switches a test off and that the change
     adds. One added mark answers one identical removed one, also of a test file in `deleted` (the
-    old name of a renamed one is such a file): that pair only moved."""
-    gone = Counter(
-        text.strip()
-        for hunk in hunks
-        if hunk.path in read or hunk.path in deleted
-        for text in hunk.removed
-        if _is_off_mark(text)
-    )
-    marks: list[str] = []
-    moved = 0
+    old name of a renamed one is such a file), and is printed with that place: in most languages the
+    line does not name its test, so the same words can have moved with it or stand on another one."""
+    gone: dict[str, deque[tuple[str, int]]] = defaultdict(deque)
+    for hunk in hunks:
+        if hunk.path in read or hunk.path in deleted:
+            for number, text in enumerate(hunk.removed, hunk.old_line):
+                if _is_off_mark(text):
+                    gone[text.strip()].append((hunk.path, number))
+    lost = {text: len(places) for text, places in gone.items()}
+    alone: list[str] = []
+    paired: list[str] = []
     for path, number, text in sorted(added):
         if path not in read or not _is_off_mark(text):
             continue
-        if gone[text.strip()]:
-            gone[text.strip()] -= 1
-            moved += 1
+        row = f"{path}:{number}\t{_clip(text.strip())}"
+        place = _take(gone, text)
+        if place is None:
+            alone.append(f"switched off\t{row}")
         else:
-            marks.append(f"switched off\t{path}:{number}\t{_clip(text.strip())}")
+            others = lost[text.strip()] - 1
+            more = f" and {others} other place(s)" if others else ""
+            paired.append(
+                f"switched off?\t{row}\tidentical text removed at {place}{more} in the base"
+            )
+    marks = alone + paired
     listed = marks[: max(max_rows, 0)]
     for mark in listed:
         print(mark)
     print(
-        f"added marks that switch a test off: {len(marks)} in {len(read)} changed test file(s) "
-        f"read, {moved} more only moved"
+        f"added marks that switch a test off: {len(marks)} (switched off {len(alone)}, "
+        f"switched off? {len(paired)}) in {len(read)} changed test file(s) read"
     )
     if len(marks) > len(listed):
         report.fail(
@@ -2117,8 +2124,8 @@ def _print_off_marks(
 
 
 def _take(pool: dict[str, deque[tuple[str, int]]], text: str) -> str | None:
-    """The place an identical line was added at, used up so that one added line answers one
-    removed line."""
+    """The place in `pool` of an identical line, used up so that one added line answers one removed
+    line."""
     places = pool.get(text.strip())
     if not places:
         return None
@@ -2398,7 +2405,10 @@ def _test_changes(
         "lines count: open it by hand); stronger or weaker is not judged; a mark "
         "that switches a test off (skip, xfail, only, Ignore and the like) is seen in its usual "
         "forms; a test switched off by a setting, a condition or a file name is not, nor is a "
-        "raised limit or a silenced lint rule; MOVED? means identical text was added elsewhere, not that it still guards "
+        "raised limit or a silenced lint rule, nor a mark whose own line stayed while the test "
+        "under it was deleted; switched off? means an identical mark was removed at the place "
+        "named, not that it stood on the same test: read the test at both places; "
+        "MOVED? means identical text was added elsewhere, not that it still guards "
         "the same thing; what covers it now and the broken version are for the review to fill in "
         "and stay UNKNOWN until read."
     )
