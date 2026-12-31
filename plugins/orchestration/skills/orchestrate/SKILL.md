@@ -272,8 +272,8 @@ moves). Later initiatives showed what fills a coordinator: its own gates, diffs,
 
 - **Going on after a stop, never open a helper's transcript whole:** it keeps what the tools printed, keys included. Search it (`grep -E`, or a search tool) for
   `"type": *"assistant".*"type": *"text"|"type": *"text".*"type": *"assistant"`, the helper's own words, which are clues to check, and note what each helper left before anything starts ([limit-recovery](references/limit-recovery.md), "When a limit stops the wave").
-- **Preflight the usage window before every wave.** Check the remaining usage window (whatever
-  your client exposes — a statusline rate-limit feed, or the provider's console) before any
+- **Preflight the usage window before every wave.** Check the remaining usage window (`uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/usage_status_line.py" --read`, which
+  answers where the person has set it up ([limit-recovery](references/limit-recovery.md), "Keep the usage figures in a file"), else whatever your client exposes) before any
   fan-out of ≥3 workers, and note how old the reading is: a reading older than a few minutes is
   stale during a fan-out, and every other live session draws on the same window. Past the warn
   threshold: do not start the wave — checkpoint first (continuation notes; a workflow

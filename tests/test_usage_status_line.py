@@ -4,7 +4,9 @@ The host hands a status line the used share and the reset of each usage window. 
 one file for each session, and `--read` gives the newest reading or says why there is none. Three
 states are planted because each would pass for a fresh figure: an idle session that goes on repeating
 its last one, a figure older than ten minutes, and a window that has been reset since. A fault never
-costs the person their status line: the script then prints nothing on standard output and ends with 0.
+costs the person their status line: the script then prints nothing on standard output and ends with 0,
+and the line that the recipe has them enter, run here as `limit-recovery.md` prints it, shows their own
+line first and alone.
 
 Every case starts the real script with a configuration folder and a home of its own, so none reads or
 writes the figures of the person who runs the tests. Ages are planted in the saved file, minutes clear
@@ -13,8 +15,11 @@ of a boundary, with no fake clock.
 
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
+import textwrap
 import time
 from pathlib import Path
 
@@ -24,6 +29,7 @@ _SCRIPT = (
     Path(__file__).resolve().parents[1]
     / "plugins/orchestration/skills/orchestrate/scripts/usage_status_line.py"
 )
+_RECIPE = _SCRIPT.parents[1] / "references" / "limit-recovery.md"
 _MINUTE = 60
 _HOUR = 3600
 
@@ -285,3 +291,96 @@ def test_without_a_named_configuration_folder_it_uses_the_one_in_the_home(
     _run(tmp_path, given=_given(), config=False)
     assert (tmp_path / "home" / ".claude" / "usage-figures" / "s-1.json").is_file()
     assert _run(tmp_path, "--read", config=False).returncode == 0
+
+
+def _shell() -> str | None:
+    """Git Bash on Windows, never the bash that starts a Linux there; else `sh`."""
+    if os.name != "nt":
+        return shutil.which("sh")
+    git = shutil.which("git")
+    for parent in Path(git).resolve().parents if git else ():
+        if (parent / "bin" / "bash.exe").is_file():
+            return str(parent / "bin" / "bash.exe")
+    return None
+
+
+def _entered(tmp_path: Path, own: str, given: str, *, copied: bool) -> tuple[int, str]:
+    """The recipe's line with `own` in it, run by the shell in a home that holds the copied script,
+    or none: the state in which the start of the script fails."""
+    shell = _shell()
+    if shell is None:
+        pytest.skip("no sh (Git Bash on Windows) was found")
+    fences = re.findall(
+        r"^ *```sh\n(.*?)^ *```$", _RECIPE.read_text(encoding="utf-8"), re.S | re.M
+    )
+    commands = [textwrap.dedent(fence) for fence in fences if "OWN_LINE" in fence]
+    assert len(commands) == 1 and commands[0].count("OWN_LINE") == 1, (
+        "the recipe no longer prints one command with a place for the own one"
+    )
+    place = tmp_path / "home" / ".claude"
+    place.mkdir(parents=True)
+    if copied:
+        shutil.copy(_SCRIPT, place)
+    environment = _environment(tmp_path)
+    # uv looks for both under the home, which is planted here.
+    for name, ask in (("UV_CACHE_DIR", "cache"), ("UV_PYTHON_INSTALL_DIR", "python")):
+        environment[name] = subprocess.run(
+            ["uv", ask, "dir"], capture_output=True, text=True, check=True
+        ).stdout.strip()
+    done = subprocess.run(
+        [shell, "-c", commands[0].strip().replace("OWN_LINE", own)],
+        input=given.encode("utf-8"),
+        capture_output=True,
+        env=environment,
+        timeout=120,
+        check=False,
+    )
+    return done.returncode, done.stdout.decode("utf-8").replace("\r\n", "\n")
+
+
+_OWN = (
+    r"""tr -d '\n' | cut -c 1-14; printf '\033[32m%s\033[0m' "it's 5 \\ 6" """.strip()
+)
+_OWN_ROWS = '{"session_id":\n\x1b[32mit\'s 5 \\ 6\x1b[0m\n'
+
+
+def test_the_recipes_line_shows_the_own_line_and_then_the_figures(
+    tmp_path: Path,
+) -> None:
+    code, shown = _entered(tmp_path, _OWN, _given(), copied=True)
+    assert code == 0 and shown.startswith(_OWN_ROWS + "usage 5h 34.5% until ")
+    assert _saved(tmp_path).is_file()
+
+
+@pytest.mark.parametrize("copied", [True, False], ids=["poor input", "no script"])
+def test_the_recipes_line_shows_the_own_line_alone_after_a_fault(
+    tmp_path: Path, copied: bool
+) -> None:
+    given = '{"session_id": "s-1"' if copied else _given()
+    assert _entered(tmp_path, _OWN, given, copied=copied) == (0, _OWN_ROWS)
+
+
+@pytest.mark.parametrize(
+    "own",
+    [
+        "printf OWN;",
+        "printf OWN # a note",
+        "printf OWN &",
+        "given=$(cat); printf OWN",
+        "printf OWN; exit 3",
+    ],
+    ids=["semicolon", "comment", "background", "reads its input", "own exit code"],
+)
+def test_the_recipes_line_takes_an_ordinary_command_as_it_stands(
+    tmp_path: Path, own: str
+) -> None:
+    """An own line that ends in `;` or `&`, or holds a comment, is no fault of the person's."""
+    code, shown = _entered(tmp_path, own, _given(), copied=True)
+    assert code == 0 and shown.startswith("OWN\nusage 5h 34.5% until "), shown
+
+
+def test_the_recipes_line_without_an_own_one_shows_the_figures_alone(
+    tmp_path: Path,
+) -> None:
+    code, shown = _entered(tmp_path, "true", _given(), copied=True)
+    assert code == 0 and shown.startswith("usage 5h ") and shown.count("\n") == 1

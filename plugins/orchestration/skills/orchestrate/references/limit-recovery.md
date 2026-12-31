@@ -67,7 +67,8 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   cannot ship. Final checks that a script can run (builds, browser scripts, screenshots) need no
   agent: one build stayed inside its window only because its coordinator ran them itself (observed
   once). Send their output to a log file, so that they do not fill your context instead.
-- **Before a wave, read the share of the usage window and its reset time from the newest headless
+- **Before a wave, read the share of the usage window and its reset time with
+  `uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/usage_status_line.py" --read`; where it prints `NO READING`, from the newest headless
   run's record (the `rate_limit_event` line of a `--output-format stream-json --verbose` run, where
   `utilization` and `resetsAt` are optional), or ask the operator for what `/usage` prints, and write
   both into the checkpoint. With no usage reading, grow the wave as agents return instead of starting
@@ -122,6 +123,46 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
 - **Read `CLAUDE_CODE_EFFORT_LEVEL` before you size a wave by effort.** Where it is set, every helper runs
   at that level, whatever its brief or script asks for. Else a helper runs at the level it was given, or at
   the session's (`CLAUDE_CODE_SUBAGENT_EFFORT` sets another for those given none; Claude Code 2.1.358, 2026-12-30).
+
+## Keep the usage figures in a file
+
+Claude Code hands the status line of a terminal session the used share and the reset of each usage
+window (subscriptions only, 2.1.80 or newer). `usage_status_line.py` saves them in `usage-figures` in
+Claude Code's configuration folder (`~/.claude`, or `CLAUDE_CONFIG_DIR`), not in a project, because the
+window belongs to the account and every project draws on it; files older than eight days are removed
+when a new session starts to save. It works only once the person has entered it, and only while a
+terminal session of the account gets answers. A figure that moved more than ten minutes ago, or whose
+window has been reset since, counts as none. With two accounts in use at once the reading is that of
+the session whose figures moved last, or none where both moved in the last ten minutes and their weeks
+are reset at different times.
+
+**Worth it only for a person who works in terminal sessions on a subscription and starts waves;** the
+chat panel of an editor and headless runs feed nothing. It makes each update of the status line up to
+about a second slower, their own line included (measured on one Windows computer). On Windows it needs
+Git Bash. With a `refreshInterval` below 5, raise it first.
+
+The settings are the person's: prepare the text, and let them enter it by hand.
+
+1. Copy the script out of the plugin's folder, whose path changes with each update, and again after
+   an update that changes it: `cp "${CLAUDE_SKILL_DIR}/scripts/usage_status_line.py" "$HOME/.claude/"`
+   (any folder that stays will do; use the same path in the command below).
+2. Have the person save the `statusLine` entry of their user settings, as it stands, in a file of its
+   own.
+3. In the command below put the command of that entry in place of `OWN_LINE` (`true` when there was
+   none), on a line of its own as it stands here. Give the person the whole entry with all three lines
+   as its `command`, escaped as JSON (`\n` for each line break), its other keys unchanged. The shell runs
+   their own line first and apart, so a fault of the script, or a missing `uv`, leaves it as it was.
+
+   ```sh
+   { given=$(cat); own=$(printf '%s' "$given" | {
+   OWN_LINE
+   }); [ -z "$own" ] || printf '%s\n' "$own"; printf '%s' "$given" | uv tool run --python "~=3.11" python -B -E "$HOME/.claude/usage_status_line.py"; } || true
+   ```
+
+4. After the next answer in a terminal session the status line ends with a row such as
+   "usage 5h 34% until 14:20, 7d 61% until Mon 04 Jan 09:00", and `--read` prints the same figures.
+5. To undo it, put the saved entry back, or remove the entry when there was none; then delete
+   `usage_status_line.py` and the folder `usage-figures` from Claude Code's configuration folder.
 
 ## Admit local lanes by memory as well as by tokens
 
