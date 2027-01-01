@@ -103,34 +103,9 @@ When phasing is beneficial, organize tasks into phases in the `tasks.md` documen
 
 ## Phase Template (for tasks.md)
 
-When phasing is used, replace the "Parallel Groups" section in tasks.md with:
-
-```markdown
-## Phases
-
-### Phase 1: {Objective in one sentence}
-
-- **Entry criteria**: {What must be true before starting — e.g., "spec approved"}
-- **Exit criteria**: {What must be true to consider this phase done}
-- **Quality gate**: Light / Standard / Full
-- **Tasks**: 1, 2, 3
-
-### Phase 2: {Objective in one sentence}
-
-- **Entry criteria**: {e.g., "Phase 1 complete, all tests pass"}
-- **Exit criteria**: {Concrete, testable condition}
-- **Quality gate**: Light / Standard / Full
-- **Tasks**: 4, 5, 6
-
-### Phase 3 (Final): {Objective in one sentence}
-
-- **Entry criteria**: {e.g., "Phases 1–2 complete, services tested"}
-- **Exit criteria**: {e.g., "All acceptance criteria met, integration tests pass"}
-- **Quality gate**: Full
-- **Tasks**: 7, 8, 9
-```
-
-The final phase always uses a **Full** quality gate.
+When phasing is used, keep "Option B: Phases" of `.ai/templates/tasks.md` and delete its Option A (a project
+without that form: `${KIT_CORE_PLUGIN_ROOT}/src/lemmi_ai_kit/assets/ai/templates/tasks.md`). The final phase
+always uses a **Full** quality gate.
 
 A phase that already ships a part of the system to users gets a line `- **Bar for this part**: {which
 sections of cases must be green, and at what bar}` under its exit criteria: what its users can reach is

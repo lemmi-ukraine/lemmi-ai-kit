@@ -377,7 +377,7 @@ A spec is not finished when its last task is ticked. Two steps close it, in orde
    separate, later pass than step 4) are what catch the defects the
    implementation pass cannot see, because they check the work against the *approved scenarios* and
    against every doc that cites the changed files. Phased specs run the gate levels in
-   § Quality Gate Levels; the final phase always gets the Full pass. The close also runs `spec-lists` once more (`plan-critic`, Step 2.10) and checks the overview's Changes after approval: every `CH-` row has its kind, its agreement and what was updated, and the closing report lists the rows ([the close](references/overview-and-changes.md#the-close)).
+   § Quality Gate Levels; the final phase always gets the Full pass. The close also runs `spec-lists` once more (`plan-critic`, Step 2.10), for a multi-service spec `spec-check` too (its Step 2.8), and checks the overview's Changes after approval: every `CH-` row has its kind, its agreement and what was updated, and the closing report lists the rows ([the close](references/overview-and-changes.md#the-close)).
 
 2. **Retire — `initiative-cleanup`** (approval-gated, destructive). Settles the board rows against
    `git grep`, writes the forward plan **before** anything is deleted, partitions every deletion
