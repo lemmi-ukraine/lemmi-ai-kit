@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import io
 import os
 import platform
 import statistics
@@ -254,6 +255,8 @@ def main(arguments: Sequence[str]) -> int:
         "command", nargs="+", help="after `--`: the program and its arguments"
     )
     given = parser.parse_args(arguments)
+    # A label may hold letters that the encoding of a pipe lacks, and the figures come after all the runs.
+    cast("io.TextIOWrapper", sys.stdout).reconfigure(errors="backslashreplace")
     command: list[str] = given.command
     if given.runs < 1:
         parser.error("--runs: at least 1")

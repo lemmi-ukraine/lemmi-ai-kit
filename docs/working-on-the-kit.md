@@ -614,15 +614,18 @@ Traps met in this repository's own suite; each cost a red run or a false green.
   the code under test, then sets `GIT_CONFIG_GLOBAL` to an empty file and `GIT_CONFIG_NOSYSTEM=1`. It
   first plants a refusing `core.hooksPath` and a wrong `GIT_DIR`, or nothing shows the isolation gone:
   copy `isolated_git` in `tests/test_release_entries.py`.
-- Every test under `tests/` starts with an empty home folder of the run's own. `tests/conftest.py`
+- A run of `tests/` starts with an empty home folder of its own, one for each process side by side. Its
+  tests share it, and what one leaves there the next one finds: a test that writes to a home plants its own. `tests/conftest.py`
   points `HOME` and `USERPROFILE` there before pytest loads a test, takes out the variables that lead
   to settings past a home (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `XDG_CONFIG_HOME`) and, because uv looks
-  below the home on Linux and macOS, hands on the real `UV_CACHE_DIR` and `UV_PYTHON_INSTALL_DIR`. So a
+  below the home on Linux and macOS, hands on the real `UV_CACHE_DIR` and `UV_PYTHON_INSTALL_DIR`. A uv
+  that is a version manager's shim finds no version under the new home: put the real program first on
+  `PATH`. On Windows the settings below `%APPDATA%`, uv's and pip's among them, stay the person's. So a
   test that plants a home of its own sets `HOME` and `USERPROFILE` and nothing for uv. A line that
   clears the environment (`env -i`) still has to pass `UV_PYTHON_INSTALL_DIR` on: without it such tests
   skipped and the run stayed green, so compare the count of skips. A test that clears the environment or
-  `PATH` can pass here and fail on CI, whose uv keeps its Pythons elsewhere: run it once with no
-  `UV_PYTHON_INSTALL_DIR` and another Python first on `PATH`. A test that has to know the person's home
+  `PATH` can pass here and fail on CI, whose uv keeps its Pythons elsewhere: run it once with another
+  Python first on `PATH`. A test that has to know the person's home
   reads `PERSONS_HOME`. What a test does to the environment is put back after it. A pack's test file that
   you run by its path gets none of this.
 - In CI's job `checks` a skip for a reason that `_SKIPS_IN_CHECKS` in `tests/conftest.py` does not hold
@@ -744,10 +747,14 @@ These are the ways a mutation run or a planted control here read as proof while 
   [sleep, reboots and power loss](../plugins/orchestration/skills/orchestrate/references/limit-recovery.md#sleep-reboots-and-power-loss),
   and `caffeinate -i -w <pid>` keeps it awake for a run already going.
 - A test that takes longer than five minutes prints its stack into the log and goes on
-  (`faulthandler_timeout` in `pyproject.toml`), so a run that seems to hang says where it stands.
+  (`faulthandler_timeout` in `pyproject.toml`), so a run that seems to hang says where it stands. Side by
+  side the name right before `Timeout (0:05:00)!` is that of another test: read the stack below it.
 - A test that hangs ends after 20 minutes and is named (`timeout`, in the same place): on Linux and
-  macOS it fails and the run goes on. On Windows its process ends, and with it the run; side by side the
-  test is tried once more before that. A program that it had started goes on there and holds the run's
+  macOS it fails and the run goes on. On Windows its process ends, and with it a run in one process; side by
+  side a new process goes on with the tests that are left, and the summary says `crashed`. Two hangs the limit
+  does not end: the clean-up of a test that has failed already, and on Windows a single call that holds the
+  interpreter, such as a pattern that tries without end. End such a run by hand; the stack after five minutes
+  names the line. A program that a test had started goes on there after the limit and holds the run's
   folder: end it, or the next run that is given that folder fails at its start. A limit for the whole run
   is yours to set (one hung for about three hours at low CPU): put `timeout <seconds>` in front, and pass
   pytest `-v`, because `-q` writes only a dot when a test ends. macOS 27.2 has
@@ -777,8 +784,8 @@ These are the ways a mutation run or a planted control here read as proof while 
 - Keep every `--basetemp` and scratch work folder outside every git repository, the workspace's
   included: tests that assume no repository above their folder fail inside one (25 and 29 failures
   recorded), ruff reads no file there and passes, and `git ls-files` answers for the parent. A run of
-  `tests/` stops there by itself, exit 4, and names the repository; it also empties the folder it is
-  given at each start, so give it one of its own. For any other work check
+  `tests/` stops there by itself, exit 4, and names the repository. It empties the folder it is given at
+  each start, and stops in the same way at one that holds files which no run made. For any other work check
   that `git -C <folder> rev-parse --is-inside-work-tree` fails before the run. In a folder that has
   to sit inside one, run ruff and anything that uses `git ls-files` only in a `git init` copy with
   its files added, or on files named by path, and watch a defect planted there fail first.
@@ -1025,12 +1032,13 @@ the newest run: a new push cancels the run of the push before it.
 
 ```bash
 gh run view <run id> --json conclusion,jobs -q '.conclusion, (.jobs[] | [.databaseId, .conclusion, .name] | @tsv)'
-gh run view --job <job id> --log | grep -aE 'Z (platform .* -- Python|FAILED |ERROR |SKIPPED |=+ .* in [0-9.]+s)'
+gh run view --job <job id> --log | grep -aE 'Z (platform .* -- Python|FAILED |ERROR |SKIPPED[ ,]|NO RESULT: |=+ .* in [0-9.]+s)'
 ```
 
 The first prints the run's conclusion and one line per job. The second prints from a cell's log the
 `platform` line, which names the system and the Python the suite ran on, each test that failed,
-erred or was skipped, and pytest's last line, the verdict. A cell whose log lacks the `platform`
+erred or was skipped, and pytest's last line, the verdict. Two kinds of line turn a run red although that
+last line counts no failure: `SKIPPED, AND NOT ON THE LIST` in `checks`, and `NO RESULT`. A cell whose log lacks the `platform`
 line or the verdict was not measured, whatever mark GitHub shows beside it. The `Z` ends GitHub's
 time stamp: without it the pattern also catches a FAILED line of a suite that one of the tests runs
 inside itself, which reads as one more failure of the cell.

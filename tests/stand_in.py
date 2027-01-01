@@ -16,7 +16,6 @@ own shell on Windows too, so a `#!/bin/sh` script does, its path written with `/
 
 from __future__ import annotations
 
-import ensurepip
 import io
 import platform
 import shlex
@@ -67,6 +66,8 @@ def older_git(folder: Path) -> Path:
 
 def _launcher() -> bytes:
     """The start of a Windows program that runs the Python file which stands behind it."""
+    import ensurepip  # the Python that Debian and Ubuntu bring may lack it, and only Windows needs it
+
     if platform.machine() == "ARM64":
         kind = "t64-arm.exe"
     else:

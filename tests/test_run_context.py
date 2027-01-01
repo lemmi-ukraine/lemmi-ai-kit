@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import getpass
+import io
 import platform
 import re
 import subprocess
@@ -84,6 +85,33 @@ def test_a_part_that_the_system_does_not_tell_is_named(
 
     assert computer.startswith("computer: processor not read, "), computer
     assert " GB of memory" in computer, computer
+
+
+def test_the_load_is_read_before_the_runs_and_once_more_after_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    readings = iter(["10 %", "90 %"])
+    # Replaces the reader: two readings of a real system are equal too often to tell one from the other.
+    monkeypatch.setattr(run_context, "_load", lambda: next(readings))
+
+    taken = run_context.Measurement(tmp_path)
+
+    assert "load: 10 % before, 90 % after (" in _line(taken.lines(), "load: ")
+
+
+def test_a_label_that_the_output_cannot_write_loses_no_figure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    written = io.BytesIO()
+    # Process state: a pipe on Windows has the system's own encoding, which lacks most letters.
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(written, encoding="ascii"))
+    program = ("--", sys.executable, "-c", "pass")
+
+    code = run_context.main(["--runs", "1", "--name", "замір", *program])
+
+    sys.stdout.flush()
+    assert code == 0
+    assert b": 1 run, median " in written.getvalue()
 
 
 def test_the_command_prints_the_lines_of_its_runs(tmp_path: Path) -> None:

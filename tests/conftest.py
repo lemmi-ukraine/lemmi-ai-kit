@@ -42,6 +42,15 @@ for _name in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME"):
     os.environ.pop(_name, None)
 
 _COUNT_PLUGIN = "collected-tests-count"
+# The options that print something and run no test: --collect-only, --fixtures, --fixtures-per-test, --setup-plan,
+# --cache-show.
+_LISTS = (
+    "collectonly",
+    "showfixtures",
+    "show_fixtures_per_test",
+    "setupplan",
+    "cacheshow",
+)
 # The reasons, each by a part of it, for which the pipeline's job `checks` may skip a test. Its machine runs Linux, whose
 # disk tells the letter cases and the Unicode forms of a name apart and takes a name of any bytes; GitHub's list of the
 # programs on it names no zsh and no ripgrep (read on 2027-01-01). A skip for any other reason turns the job red, because
@@ -89,6 +98,26 @@ class _ResultCount:
         """A file can skip itself as a whole, and then none of its tests is collected."""
         self._note_a_skip(report)
 
+    @pytest.hookimpl(optionalhook=True)
+    def pytest_handlecrashitem(
+        self, crashitem: str, report: pytest.TestReport, sched: object
+    ) -> None:
+        """Side by side a process that the limit for a test ended on Windows leaves the same line as one that fell
+        over, and no stack of the limit's own."""
+        if sys.platform == "win32":
+            report.longrepr = (
+                f"{report.longrepr}\nThe limit for each test (`timeout` in pyproject.toml) ends a process in this way on "
+                "Windows. If this test hung, its stack stands further up, below `Timeout`."
+            )
+        # A test that ended its process would end the next one too, after the same wait: it is not handed out again.
+        # The rest of its file is.
+        waiting: dict[str, dict[str, bool]] = getattr(sched, "workqueue", {})
+        for scope, tests in list(waiting.items()):
+            if crashitem in tests:
+                tests[crashitem] = True
+                if all(tests.values()):
+                    del waiting[scope]
+
     def _note_a_skip(self, report: pytest.TestReport | pytest.CollectReport) -> None:
         if not report.skipped or hasattr(report, "wasxfail"):
             return
@@ -109,8 +138,9 @@ class _ResultCount:
     @pytest.hookimpl(tryfirst=True)
     def pytest_sessionfinish(self, session: pytest.Session, exitstatus: int) -> None:
         """A run that lost a collected test turns red, and so does one with a skip that nobody expects."""
-        lost = not session.config.option.collectonly and self.collected - self.finished
-        wrong = lost or self.unexpected()
+        if session.config.option.collectonly:
+            return
+        wrong = self.collected - self.finished or self.unexpected()
         if wrong and exitstatus == 0 and not hasattr(session.config, "workerinput"):
             session.exitstatus = pytest.ExitCode.TESTS_FAILED
 
@@ -137,15 +167,10 @@ class _ResultCount:
 
 @pytest.hookimpl(tryfirst=True)
 def pytest_configure(config: pytest.Config) -> None:
-    """Start the count, say how often a process that fell over is replaced, and rename the folder of a side-by-side
-    process: `popen-gw0` holds "open", which a script under test reads in a path."""
+    """Start the count, and rename the folder of a side-by-side process: `popen-gw0` holds "open", which a script
+    under test reads in a path."""
     if not config.pluginmanager.has_plugin(_COUNT_PLUGIN):
         config.pluginmanager.register(_ResultCount(), _COUNT_PLUGIN)
-    # On Windows the limit for each test (pyproject.toml) ends the whole process, and with `--dist loadfile` the next
-    # process gets the same test again: 4 times for each process when nobody says how often, hours for one that hangs.
-    # Once is enough to go on after a process that fell over by chance.
-    if getattr(config.option, "maxworkerrestart", "") is None:
-        config.option.maxworkerrestart = "1"
     if hasattr(config, "workerinput") and config.option.basetemp:
         folder = Path(config.option.basetemp)
         config.option.basetemp = str(
@@ -156,14 +181,15 @@ def pytest_configure(config: pytest.Config) -> None:
 def pytest_sessionstart(session: pytest.Session) -> None:
     """Give the run a home folder of its own, before a test file is loaded and before other processes start.
 
-    Nothing for a list of the tests: to make the home, pytest first empties the folder that the run was given.
+    Nothing for a list: to make the home, pytest first empties the folder that the run was given.
     """
     config = session.config
-    if config.option.collectonly:
+    if any(getattr(config.option, name, None) for name in _LISTS):
         return
     # A process side by side has these from the one that started it.
     if not hasattr(config, "workerinput"):
         _stop_inside_a_repository(config)
+        _stop_at_files_of_a_person(config)
         os.environ.setdefault("PERSONS_HOME", os.path.expanduser("~"))
         _keep_the_folders_of_uv()
     made: pytest.TempPathFactory = getattr(config, "_tmp_path_factory")  # noqa: B009 - a private name
@@ -195,6 +221,21 @@ def _stop_inside_a_repository(config: pytest.Config) -> None:
             raise pytest.UsageError(
                 f"the folder of this run, {folder}, lies in the git repository {above}, where tests that expect none "
                 "above them fail: give --basetemp a folder outside it"
+            )
+
+
+def _stop_at_files_of_a_person(config: pytest.Config) -> None:
+    """What a run makes in its folder has a name that ends with a number or with `current`. Anything else there is not
+    a run's, and pytest would delete it without a word, also when the name of the test is wrong. A Mac leaves a
+    `.DS_Store` in each folder that somebody looked into."""
+    given = Path(config.option.basetemp or "")
+    if not config.option.basetemp or not given.is_dir():
+        return
+    for entry in sorted(given.iterdir()):
+        if not re.search(r"(\d|current|^\.DS_Store)$", entry.name):
+            raise pytest.UsageError(
+                f"the folder of this run, {given}, holds {entry.name}, which no run made, and a run first deletes all "
+                "that its folder holds: give --basetemp a folder of its own"
             )
 
 

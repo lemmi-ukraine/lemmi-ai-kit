@@ -271,15 +271,59 @@ def test_the_systems_own_temporary_folder_counts_too(tmp_path: Path) -> None:
     assert run.holding(str(tmp_path / "checkout")), run.tail()
 
 
-def test_a_list_of_the_tests_leaves_the_given_folder_alone(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "option",
+    [
+        "--collect-only",
+        "--fixtures",
+        "--fixtures-per-test",
+        "--setup-plan",
+        "--cache-show",
+    ],
+)
+def test_a_list_leaves_the_given_folder_alone(tmp_path: Path, option: str) -> None:
     given = tmp_path / "mine"
     given.mkdir()
-    (given / "notes.txt").write_text("mine", encoding="utf-8")
+    (given / "test_old0").mkdir()
 
-    run = _run(tmp_path, {"test_it.py": _EMPTY_TEST}, "--collect-only", basetemp=given)
+    run = _run(
+        tmp_path,
+        {"test_it.py": _EMPTY_TEST},
+        option,
+        "-p",
+        "cacheprovider",
+        basetemp=given,
+    )
 
     assert run.code == 0, run.tail()
-    assert [path.name for path in given.iterdir()] == ["notes.txt"]
+    assert [path.name for path in given.iterdir()] == ["test_old0"]
+
+
+@pytest.mark.parametrize("name", ["test_it.py", "test_not_there.py"])
+def test_a_folder_that_holds_files_of_a_person_stops_the_run_and_keeps_them(
+    tmp_path: Path, name: str
+) -> None:
+    given = tmp_path / "mine"
+    (given / "test_old0").mkdir(parents=True)
+    (given / "notes.txt").write_text("mine", encoding="utf-8")
+
+    run = _run(tmp_path, {"test_it.py": _EMPTY_TEST}, f"tests/{name}", basetemp=given)
+
+    assert run.code == pytest.ExitCode.USAGE_ERROR, run.tail()
+    assert run.holding("ERROR: ", "notes.txt", "--basetemp"), run.tail()
+    assert sorted(path.name for path in given.iterdir()) == ["notes.txt", "test_old0"]
+
+
+def test_a_folder_that_an_earlier_run_left_is_taken(tmp_path: Path) -> None:
+    given = tmp_path / "pt"
+    for left in ("home0", "homecurrent", "gw1", "test_red0"):
+        (given / left).mkdir(parents=True)
+    (given / ".DS_Store").touch()
+
+    run = _run(tmp_path, {"test_it.py": _EMPTY_TEST}, basetemp=given)
+
+    assert run.code == 0, run.tail()
+    assert not (given / "test_red0").exists(), "the run begins with an empty folder"
 
 
 # --- a limit for each test ------------------------------------------------------------------
@@ -313,10 +357,10 @@ def test_a_test_that_hangs_ends_and_is_named(
     assert run.code == 1, run.tail()
     assert run.holding("test_hangs"), run.tail()
     if way:
-        # Windows can only end the whole process, and the plug-in for several processes gives the same test to the
-        # next one: 4 times for each process, when nobody says how often.
-        failed = run.holding("FAILED ", "test_hang.py::test_hangs")
-        assert 1 <= len(failed) <= 2, run.tail()
+        # Windows can only end the whole process, and the plug-in for several processes hands the same test to the next
+        # one. tests/conftest.py takes it out: it is tried once, and the tests after it still have their turn.
+        assert len(run.holding("FAILED ", "test_hang.py::test_hangs")) == 1, run.tail()
+        assert run.holding("1 failed", "3 passed"), run.tail()
 
 
 _SLOW = "import time\n\n\ndef test_slow() -> None:\n    time.sleep(4)\n"

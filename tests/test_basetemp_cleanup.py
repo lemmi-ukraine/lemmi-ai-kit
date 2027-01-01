@@ -150,7 +150,8 @@ def test_a_folder_that_cannot_be_removed_is_named_with_what_it_holds(
     try:
         assert (held / "file.txt").is_file(), "the plant could be removed"
         [line] = [line for line in said.splitlines() if "could not remove" in line]
-        assert str(base) in line and "1 file left" in line, line
+        # The name alone: pytest writes a path whose letters the output lacks in escapes.
+        assert f"{base.name}: " in line and "1 file left" in line, line
         assert "test_holds0/held/file.txt" in line, line
         assert "1 passed" in said
     finally:

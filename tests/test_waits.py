@@ -75,6 +75,7 @@ _WALL_LIMITS = {
     "tests/test_handoff_clock_time_notes.py": 1,
     "tests/test_handoff_count_notes.py": 1,
     "tests/test_handoff_ledger.py": 4,
+    "tests/test_handoff_ledger_agreement.py": 1,
     "tests/test_leak_check_command.py": 1,
     "tests/test_leak_check_queries.py": 1,
     "tests/test_lint_learnings_store.py": 2,
@@ -97,14 +98,30 @@ _WALL_LIMITS = {
 
 
 def _reads_the_wall(node: ast.AST) -> bool:
+    """`time.monotonic()`, or `monotonic()` as `from time import monotonic` gives it. A bare `time()` is not seen."""
+    asked = [part.func for part in ast.walk(node) if isinstance(part, ast.Call)]
     return any(
-        isinstance(part, ast.Call)
-        and isinstance(part.func, ast.Attribute)
-        and isinstance(part.func.value, ast.Name)
-        and part.func.value.id == "time"
-        and part.func.attr in _WALL
-        for part in ast.walk(node)
+        (
+            isinstance(name, ast.Attribute)
+            and isinstance(name.value, ast.Name)
+            and name.value.id == "time"
+            and name.attr in _WALL
+        )
+        or (isinstance(name, ast.Name) and name.id in _WALL[1:])
+        for name in asked
     )
+
+
+def _bound(function: ast.AST) -> Iterator[tuple[set[str], ast.expr]]:
+    """Each way in which a name gets its value: `a = b`, `a: float = b`, `(a := b)` and the variable of a loop."""
+    for node in ast.walk(function):
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                yield _names(target), node.value
+        elif isinstance(node, ast.AnnAssign | ast.NamedExpr) and node.value:
+            yield _names(node.target), node.value
+        elif isinstance(node, ast.For | ast.comprehension):
+            yield _names(node.target), node.iter
 
 
 def _names(node: ast.AST) -> set[str]:
@@ -173,12 +190,7 @@ def _wall_limits(tree: ast.Module) -> Iterator[int]:
             continue
         if not _reads_the_wall(function):
             continue
-        bound = [
-            (_names(target), node.value)
-            for node in ast.walk(function)
-            if isinstance(node, ast.Assign)
-            for target in node.targets
-        ]
+        bound = list(_bound(function))
         readings = {
             name for names, value in bound if _reads_the_wall(value) for name in names
         }
@@ -334,6 +346,26 @@ _PLANTED: dict[str, tuple[str, str]] = {
     "a span against a limit": (
         "def test():\n    start = time.perf_counter()\n    read()\n"
         "    assert time.perf_counter() - start < 1\n",
+        "a limit on the wall's clock",
+    ),
+    "a deadline by the clock's own name": (
+        "from time import monotonic, sleep\ndef test():\n    while not done():\n"
+        "        assert monotonic() < until\n        sleep(0.1)\n",
+        "",
+    ),
+    "a span by the clock's own name": (
+        "from time import perf_counter\ndef test():\n    start = perf_counter()\n    read()\n"
+        "    assert perf_counter() - start < 1\n",
+        "a limit on the wall's clock",
+    ),
+    "a span with a type": (
+        "def test():\n    start: float = time.monotonic()\n    read()\n"
+        "    took: float = time.monotonic() - start\n    assert took < 1\n",
+        "a limit on the wall's clock",
+    ),
+    "a span out of several": (
+        "def test():\n    start = time.monotonic()\n    took['a'] = time.monotonic() - start\n"
+        "    assert all(each < 1 for each in took.values())\n",
         "a limit on the wall's clock",
     ),
     "a span with a name": (

@@ -52,6 +52,21 @@ def test_it_is_found_as_the_program_and_gets_what_the_program_gets(
     assert said == {"arguments": _ARGUMENTS, "input": b"\x00one\r\ntwo".hex()}
 
 
+def test_it_loads_in_a_python_that_came_without_ensurepip() -> None:
+    """The one of Debian and Ubuntu may. Each test file that plants a program loads this one, and a file that does not
+    load stops the whole run."""
+    loads = "import sys; sys.modules['ensurepip'] = None; import stand_in"
+    done = subprocess.run(
+        [sys.executable, "-B", "-c", loads],
+        cwd=Path(__file__).parent,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert done.returncode == 0, done.stderr
+
+
 def test_handing_on_runs_its_own_lines_and_then_the_real_program(
     tmp_path: Path,
 ) -> None:
