@@ -30,8 +30,17 @@ permissions ([what runs on your machine](#before-you-install-what-runs-on-your-m
 <a id="see-it-work"></a>**The shortest way to try it** in Claude Code (for Codex, see [below](#codex)). If your
 project has rules of its own or colleagues on it, take [the prompt](#2-install-and-set-up) instead: the agent then
 also checks that nothing of yours was lost. You need Git and [uv](https://docs.astral.sh/uv/), a Python tool, 0.5.26
-or newer. The second line installs Core, the main pack, the third Planning, which the example below uses (Claude
-Code 2.1.331 or newer brings Planning with Core already):
+or newer. This line starts Python the way the kit does:
+
+```sh
+uv tool run --python "~=3.11" python -V
+```
+
+When it prints a version, such as `Python 3.12.13`, go on. Anything else means that `uv` is missing, too old or cannot
+fetch a Python: [install or update it](https://docs.astral.sh/uv/getting-started/installation/), restart your terminal
+and your editor, and try again. [A table](docs/faq.md#i-see-a-message-or-nothing-happens-what-do-i-do) says what each
+message means, also those of the next three lines. The second of them installs Core, the main pack, the third Planning,
+which the example below uses (Claude Code 2.1.331 or newer brings Planning with Core already):
 
 ```sh
 claude plugin marketplace add lemmi-ukraine/lemmi-ai-kit
@@ -95,7 +104,7 @@ again. The last part counts the lessons saved for this task.
 |---|---|
 | Claude Code or Codex, signed in, with plugin support | everything |
 | Git | everything |
-| [uv](https://docs.astral.sh/uv/) 0.5.26 or newer | the programs in Core, the main pack; uv fetches Python 3.11 or newer when you have none |
+| [uv](https://docs.astral.sh/uv/) 0.5.26 or newer ([a line to try it](#lemmi-ai-kit) is at the top) | the programs in Core, the main pack; uv fetches Python 3.11 or newer when you have none |
 | GitHub CLI (`gh`), signed in | only work with pull requests, and a team project on GitHub ([which steps](docs/adoption-guide.md#3-install)); two skills need 2.48 or later |
 | Node.js with `npx` | only if you keep a collection of API requests with the tool Bruno |
 
@@ -330,8 +339,8 @@ update does not switch it on again. Core also brings a
 
 ## Install
 
-The [prompt in the quick start](#2-install-and-set-up) has your agent install the kit. To do it by hand, run the
-lines for the packs you want.
+The [prompt in the quick start](#2-install-and-set-up) has your agent install the kit. To do it by hand, first try
+`uv` with [the line at the top](#lemmi-ai-kit), then run the lines for the packs you want.
 
 ### Claude Code
 

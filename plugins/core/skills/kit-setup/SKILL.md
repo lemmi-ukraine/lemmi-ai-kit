@@ -370,8 +370,12 @@ uv run --no-project --directory "${KIT_PLUGIN_ROOT}/src" python -B -m lemmi_ai_k
 
 List each file as created / updated (which blocks) / skipped, each fact that
 could not be detected (left as TODO), then what the measurement below found, and
-close with: these files are owned by the project — edit them directly anytime;
-markers only matter for `refresh`.
+say: these files are owned by the project — edit them directly anytime; markers
+only matter for `refresh`. The report ends with these, below every offer:
+
+- **The restart:** `CLAUDE.md`, `AGENTS.md` and packs that are new load in a new session, not in this one.
+- **One request to type there,** after a first set-up. Claude Code: `Use the kit's file search, fff, to find AGENTS.md, and tell me in five lines what it asks of you.`
+  Codex: `Use lemmi-ai-kit-core:kit-setup to show the kit's settings.`
 
 ### Measure `AGENTS.md` against Codex's byte budget
 

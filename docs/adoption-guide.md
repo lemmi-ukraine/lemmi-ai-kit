@@ -112,14 +112,9 @@ in a real run; its gate decision is pending (see the Prior Art README's
   agent opens in the team project only, when you ask it to change a task or a shared doc. Merges, deploys, pull
   requests in the services and access to them stay with your team.
 
-The only files it ever puts in your repository are the ones listed in
-[section 4](#4-set-up-a-project), which also says which of them you own and which
-the kit manages. In [workspace mode](#several-service-repositories-workspace-mode),
-`service-index --write` also writes the team map, `.ai/team-map.md`, into the
-tracked location, with a short pointer to it in that location's `AGENTS.md`, and the team
-block into the `CLAUDE.md` of the folder that holds the services. In a team project the set-up also adds
-`CONTRIBUTING.md`, when there is none, and the places for tasks and docs: `tasks/` and the folders of the
-docs home, a `.gitkeep` in each new one. `PROGRESS.md` comes later, when a member asks for the page.
+The only files that set-up ever puts in your repository are
+[listed in section 4](#what-it-writes-and-who-owns-it), those of a team project too. The same list
+says which of them you own and which the kit manages.
 
 ---
 
@@ -177,6 +172,30 @@ Three more things are needed only for some work:
 - **Node.js with `npx`,** only for an API request collection kept with Bruno.
 - **A network on first use,** for flow-mapping's C#, Go and TypeScript parsers (about 9 MB, through uv) and
   Bruno's command line tool (through npx). Each is fetched once.
+
+### Two looks before you install
+
+```sh
+uv tool run --python "~=3.11" python -V
+claude plugin marketplace list
+```
+
+1. **Will your `uv` do?** The first line starts Python the way Core's hooks do. It prints a version, such as
+   `Python 3.12.13`, or `uv` is missing, too old or cannot fetch a Python
+   ([which one](faq.md#i-see-a-message-or-nothing-happens-what-do-i-do)). Without it that shows later, or never.
+2. **Is a marketplace named `lemmi` there already?** The second line lists them. In Codex it is
+   `codex plugin marketplace list`, from its documentation and not run here.
+   - None: go on.
+   - One whose source names `lemmi-ukraine/lemmi-ai-kit` or the folder of your own clone: it is the kit's. Go on, and
+     leave out the line that adds it.
+   - One from anywhere else, such as a copy that your company keeps: ask whoever added it. While it is there, Claude
+     Code can refuse the kit's address (`Cannot add marketplace "lemmi": its source doesn't match …`), and the install
+     lines then bring the other source's plugins, under the kit's names and with a message of success. The line with
+     `./` below puts your clone in its place without asking.
+   - To change over, run `claude plugin marketplace remove lemmi` outside your projects. It uninstalls every plugin that
+     came from there ([what else it erases](#stay-on-a-numbered-release)).
+
+   Tried on 2027-01-01 with Claude Code 2.1.358.
 
 ### Claude Code
 
@@ -390,6 +409,20 @@ true. The Python pack is the clean illustration: both of its skills are auto-loa
 it adds **no** new menu entries — a `/` menu that does not change after installing it is
 a successful install, not a failed one.
 
+**Then try it once,** in a new session in a project that has some files:
+
+```text
+Use the kit's file search, fff, to find the README of this project, and name the tool that answered.
+```
+
+Say yes when Claude Code asks whether it may use the tool. A right answer gives a path of your project and names a tool
+that begins with `mcp__plugin_lemmi-ai-kit-core_fff__`. That shows three things at once: this session has loaded Core,
+`uv` starts a Python as the hooks need it, and the search program runs on your computer. An answer by another tool
+shows none of them. Then run `claude mcp list` in the project's folder. Behind `plugin:lemmi-ai-kit-core:fff` it says
+`Connected`, or `Failed to connect`, and the FAQ has
+[the next step](faq.md#i-see-a-message-or-nothing-happens-what-do-i-do). It looks only in a folder that you have opened
+in Claude Code and trusted. Leave this out on Codex: nobody has run the search there yet.
+
 ---
 
 ## 4. Set up a project
@@ -421,7 +454,20 @@ told to establish every fact from a real file and to leave an honest
 | `.ai/tmp/.gitignore`, `.ai/handoffs/.gitignore`, `.ai/retrospectives/.gitignore`, `.ai/usage/.gitignore`, `.ai/consolidation-gates/.gitignore` | One self-ignoring file (`*`, then `!.gitignore`) in each local-only folder, so git ignores the scratch files, hand-offs, retrospective reports, usage ledger and records of approved lesson clean-ups kept there. No other ignore file is touched | kit-managed — refreshed with `--force` |
 | `.ai/.ignore`, `.ai/ruff.toml` | [What an agent's search finds](#what-an-agents-search-finds-in-the-local-folders) in those folders: the hand-offs and the retrospective reports and, in a search without a file pattern, no file named like one with keys. The second file keeps the Python formatter ruff, which reads the first one too, out of both folders | **yours** — never overwritten |
 
-Every file in that table, all additive. Nothing else in your repository is
+**In a team project,** the repository that holds the [team map](#several-service-repositories-workspace-mode), set-up
+writes these too:
+
+| File | What it is | Ownership |
+|---|---|---|
+| `.ai/team-map.md` | The team map, one row per service, with an overview and a record of what was read in each service | the cells of the table are **yours**: what you write there stays. The overview and the record are written anew each time |
+| `.ai/team-kit.toml` | The kit release and the packs the team uses, the folder of its docs, its settings | **yours**, written once |
+| `.ai/team-rules.md`, and in a monorepo `.ai/service-folders.txt` | The rules for every session of the team; your own list of service folders | **yours**, written only when you say so |
+| The marked blocks `team-map` in `AGENTS.md` and `team-block` in `CLAUDE.md` | A short pointer to the map; the pointer with the team's rules, for a session that starts in a service | the kit's: each write makes them anew, so change `.ai/team-rules.md` or the map instead |
+| `CONTRIBUTING.md`, `tasks/`, and the docs home with `flows/`, `journeys/`, `reference/` and `decisions/` | How a member changes a task or a doc, also without the kit; the places for both, with a `.gitkeep` in each new one | **yours**: what you have already stays as it is |
+| `.gitignore` at the top | The lines that hide the service folders from a team folder, or bring back a place that git would hide | **yours**: lines are added when you say so, none is replaced |
+| `PROGRESS.md`, once a member asks for it | The page with the status of every task | the kit's: built from the task files, never edited by hand |
+
+Every file in these tables, all additive. Nothing else in your repository is
 touched, and this page prints no total for the same reason it prints no skill
 count: the set is whatever the scaffold reports when you run it.
 

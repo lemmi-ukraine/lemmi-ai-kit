@@ -402,6 +402,32 @@ nothing. A find-and-replace of the old prefix works too.
 plugin, including four renamed skills and one removed skill. Then use
 [Migrating to 0.2.0](migrating-to-0.2.0.md) to retain the skills moved out of Core.
 
+## I see a message, or nothing happens. What do I do?
+
+Look for the words that you see. `…` stands for what differs from case to case. A message that says itself what to do
+is left out.
+
+| You see | What it is | What you do |
+|---|---|---|
+| `uv: command not found`, in PowerShell `The term 'uv' is not recognized` | `uv` is not installed, or your terminal was open before it came | [install it](https://docs.astral.sh/uv/getting-started/installation/), then open a new terminal and restart your editor |
+| `python was not found in the package registry`, without a network `python was not found in the cache` | `uv` is older than 0.5.26, and no hook of the kit runs | update it: [the next answer](#a-session-starts-with-a-hook-error-python-was-not-found-in-the-package-registry) |
+| `No interpreter found for Python ~=3.11`, or after a while `Failed to download …/cpython-…` | `uv` has no Python 3.11 or newer and cannot fetch one | run `uv python install 3.11` once, with a network |
+| `blocking because Git Bash wasn't found` | on Windows without Git Bash Claude Code refuses a call whose guard did not end in time, or ended badly | look for the two causes at the end of [the next answer](#a-session-starts-with-a-hook-error-python-was-not-found-in-the-package-registry) |
+| `claude: command not found`, in PowerShell `The term 'claude' is not recognized` | Claude Code's command is not on your path. Its extension for an editor brings none | type `/plugins` in the editor's panel, add the marketplace `lemmi-ukraine/lemmi-ai-kit` there and install Core ([Claude Code's page](https://code.claude.com/docs/en/plugins/install), not tried here) |
+| `Cannot add marketplace "lemmi": its source doesn't match …` | Claude Code holds a marketplace of this name from another source | stop, because an install line would bring that one's plugins, and [see whose it is](adoption-guide.md#two-looks-before-you-install) |
+| `Invalid marketplace source format` | Claude Code does not take a bare `.` for the folder you are in | write `./` |
+| `Plugin "lemmi-ai-kit-…" is on in project settings but isn't installed here` | a colleague turned the pack on for this project, and each person installs it on their own computer | run `claude plugin install <pack>@lemmi --scope project` in the project and start a new session |
+| `Unknown command: /lemmi-ai-kit-…` | the pack is not installed or is off, or it came after this session began. A name that begins with `/lemmi-ai-kit:` is [an old one](#my-lemmi-ai-kit-commands-stopped-working-what-happened) | look at `claude plugin list`, install what is missing and start a new session |
+| `… is already at the latest version` | nothing newer is there, or your install stays on one release | nothing, or [change the release](adoption-guide.md#stay-on-a-numbered-release) |
+| `Requires "lemmi-ai-kit-core@lemmi" …, installed …` | this pack needs a newer Core, and does not load until then | run `claude plugin update lemmi-ai-kit-core@lemmi`, with the `--scope` that `claude plugin list` shows for Core |
+| `lemmi-ai-kit-…: this hook does nothing, because its script is missing.` | the script is gone, as when an update moved the plugin while your session was open | start a new session. If the message comes back, update or reinstall the plugin |
+| `lemmi-ai-kit-…: this hook did nothing, because its script failed (…)` | a fault of the kit. Your call went on, unchecked | the same. If it comes back, [report it](../.github/ISSUE_TEMPLATE) with the word in the brackets |
+| `… hook: … is not usable (…)` | the file that switches this hook on has a fault, or a key that your Core is too old for. Until then the hook does nothing | repair what the brackets name. For a key that it does not know, update Core on each computer that shares the file |
+| `BLOCKED: this call …, and no approved consolidation plan exists for today.`, `BLOCKED: this shell call may rewrite or delete …` | Core's guard at work: the session was about to remove saved lessons, and you have approved no plan for that today | nothing. To have the lessons sorted, ask for the skill `learning-consolidator` and say yes to its plan |
+| `Do not move the shell's working directory …`, or another refusal that says how to write a shell call | a rule that your project switched on in `.ai/shell-prefix-hook.json` | nothing: the text tells the session how to write the call |
+| `Failed to connect` behind `plugin:lemmi-ai-kit-core:fff`, and in Claude Code's log `Cannot start bundled FFF: …` | Core's file search does not start. Your agent's own search still works | run `uv tool run --python "~=3.11" python -V`. When it prints a version, update or reinstall Core |
+| `NOT CHECKED: …`, `NOTHING TO CHECK: …` | a check of the kit could not read what it names, or found nothing to read. Neither is a pass | repair what it names and run it again |
+
 ## A session starts with a hook error: "python was not found in the package registry"
 
 Your uv is too old: Core's hooks need uv 0.5.26 or newer. Update uv the way you installed it
