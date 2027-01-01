@@ -26,7 +26,9 @@ USAGE
 
 `{file}` in --cmd is substituted with each fixture path. The checker's own output is
 read as the count when it is ONE bare integer (what `grep -c` prints) and counted by
-lines otherwise; --count-mode `lines` or `grep-c` forces either reading.
+lines otherwise; --count-mode `lines` or `grep-c` forces either reading. In the report, a
+character of the label, the command or a name that a terminal acts on is printed as its
+escape (`\\x1b`, `\\n`).
 
 --cmd runs in the platform shell: cmd.exe on Windows, where a single quote is an
 ordinary character and `|`, `&`, `<`, `>`, `^` and parentheses can be shell syntax. A
@@ -51,6 +53,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import NoReturn
 
 # A stamp the caller pastes next to the number the checker produced, so a reader can
 # tell a probed verdict from an unprobed one without re-running anything.
@@ -65,6 +68,22 @@ _BARE_INTEGER = re.compile(r"\A\s*\d+\s*\Z")
 
 class ProbeError(RuntimeError):
     """Invocation problem - distinct from a checker that ran and proved blind."""
+
+
+# The same function stands in mutant_run.py, probe_checker.py and review_core.py, kept equal by the kit's
+# own tests: a skill script is copied alone.
+def harmless(text: str) -> str:
+    """`text` for one printed line. What a terminal, or the host that shows the output, acts on is
+    written out as its escape (`\\x1b`, `\\n`): a control character, a line or paragraph separator, a
+    mark that turns the direction of the text, and a byte of a name that is not UTF-8 (a lone
+    surrogate). Nothing else changes, so this does not ask `str.isprintable`, which is false for the
+    joiners and the wide spaces that other languages are written with. A line break or a tab that the
+    caller prints itself is added after this."""
+    return re.sub(
+        r"[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069\ud800-\udfff]",
+        lambda found: ascii(found[0])[1:-1],
+        text,
+    )
 
 
 def _normalise_exe_path(cmd: str) -> str:
@@ -147,7 +166,7 @@ def _run(cmd: str | list[str], fixture: Path) -> tuple[int, str]:
             )
         )
         raise ProbeError(
-            f"checker exited {proc.returncode} on {fixture.name} having written nothing "
+            f"checker exited {proc.returncode} on {harmless(fixture.name)} having written nothing "
             f"to stdout and this to stderr: {proc.stderr.strip()!r}\n"
             f"Command as run: {filled!r}\n"
             f"That is an INVOCATION failure, not a blind checker -- fix the command "
@@ -184,7 +203,7 @@ def _counted(
             # grep -c prints nothing only when the command failed to run at all.
             if code not in (0, 1):
                 raise ProbeError(
-                    f"checker failed on {fixture.name} (exit {code}); stdout was {out!r}"
+                    f"checker failed on {harmless(fixture.name)} (exit {code}); stdout was {out!r}"
                 )
             return 0, None
         return sum(int(n) for n in nums), None
@@ -204,7 +223,7 @@ def probe(
     """Return (ok, human-readable report). ok=False means DO NOT QUOTE the verdict."""
     for p in (positive, negative):
         if not p.is_file():
-            raise ProbeError(f"fixture does not exist: {p}")
+            raise ProbeError(f"fixture does not exist: {harmless(str(p))}")
 
     pos = count_matches(cmd, positive, count_mode)
     neg, first = _counted(cmd, negative, count_mode)
@@ -243,7 +262,7 @@ def probe(
     ]
     lines += [f"  ! {p}" for p in problems]
     lines.append("  " + STAMP.format(pos=pos, neg=neg, verdict=verdict))
-    return (not problems), "\n".join(lines)
+    return (not problems), "\n".join(map(harmless, lines))
 
 
 def _self_test() -> int:
@@ -286,13 +305,20 @@ def _self_test() -> int:
         return 1 if failures else 0
 
 
+class _Parser(argparse.ArgumentParser):
+    """Refuses an argument as argparse does, with what it quotes made harmless."""
+
+    def error(self, message: str) -> NoReturn:
+        super().error(harmless(message))
+
+
 def main(argv: list[str]) -> int:
     # The kit prints this script with `python -E`, which ignores PYTHONUTF8: text that the
     # console's character set cannot show must not stop the run.
     reconfigure = getattr(sys.stdout, "reconfigure", None)
     if callable(reconfigure):
         reconfigure(encoding="utf-8")
-    ap = argparse.ArgumentParser(
+    ap = _Parser(
         description="Prove an ad-hoc checker can see before quoting its verdict."
     )
     how = ap.add_mutually_exclusive_group()

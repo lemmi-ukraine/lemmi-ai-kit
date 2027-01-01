@@ -110,7 +110,10 @@ and format scope, documentation matrix, test changes), then one summary line. Ea
 with the limit of its own instrument. Section 3 reads a signature from the line that opens its
 parentheses, so a parameter changed on a continuation line still labels its definition
 "signature changed". Section 4 also counts the letter pairs that a wrong encoding leaves in a
-changed file (`U+00C3 U+00A9` for an accented e), a report that sets no exit code.
+changed file (`U+00C3 U+00A9` for an accented e), a report that sets no exit code. In a name, a line
+of a file or a message, a character that a terminal acts on is printed as its escape (`\\x1b`,
+`\\n`), so that each name stays on its line. Of the options, --plan alone reads a name back in that
+form.
 
 The repository read is that of the folder the script is started in. Git's variables that name another
 one, or another index (GIT_DIR and GIT_INDEX_FILE, as a git hook sets them), are not used, and the
@@ -151,6 +154,7 @@ import argparse
 import ast
 import errno
 import fnmatch
+import glob
 import ntpath
 import os
 import posixpath
@@ -164,7 +168,7 @@ import warnings
 from collections import Counter, defaultdict, deque
 from collections.abc import Iterable, Iterator
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, NoReturn
 
 _SECTIONS = 7
 
@@ -524,6 +528,8 @@ _LINE_START = re.compile(r"^(?:(?:[-*+]|\d+[.)]|\[[ xX]\])\s+)+")
 _WORD_GAP = re.compile(r"[,;]?(?:\s|$)")
 _QUOTED = re.compile(r"`([^`]+)`")
 _WORD_END = re.compile(r"(?:[.:,;]|:\d+(?:-\d+)?)+$")  # `a.py:12-40.`
+# What `harmless` makes of a character that a file's name can hold: no NUL, no lone surrogate.
+_ESCAPE = re.compile(r"\\(?:[nrt]|x(?!00)[0-9a-f]{2}|u20[26][0-9a-f])")
 _LIST_GOES_ON = re.compile(r"\)?\s*(?:\([^()]*\)\s*)?(?:(?:[,;]|and\s)\s*)+")
 # Not a name's own first letters: a quotation, and brackets that hold more than its first folder.
 _IN_MARKS = re.compile(r"[\"'<]|[(\[](?![(\[]*[^()\[\]/]+[)\]]+/)")
@@ -647,6 +653,22 @@ def find_program(name: str) -> str:
     raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), name)
 
 
+# The same function stands in mutant_run.py, probe_checker.py and review_core.py, kept equal by the kit's
+# own tests: a skill script is copied alone.
+def harmless(text: str) -> str:
+    """`text` for one printed line. What a terminal, or the host that shows the output, acts on is
+    written out as its escape (`\\x1b`, `\\n`): a control character, a line or paragraph separator, a
+    mark that turns the direction of the text, and a byte of a name that is not UTF-8 (a lone
+    surrogate). Nothing else changes, so this does not ask `str.isprintable`, which is false for the
+    joiners and the wide spaces that other languages are written with. A line break or a tab that the
+    caller prints itself is added after this."""
+    return re.sub(
+        r"[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069\ud800-\udfff]",
+        lambda found: ascii(found[0])[1:-1],
+        text,
+    )
+
+
 def _git(
     root: Path | None,
     *args: str,
@@ -672,7 +694,9 @@ def _git(
     except OSError as exc:
         raise _GitError(f"git cannot run ({exc.strerror})") from exc
     if proc.returncode not in ok:
-        detail = proc.stderr.decode("utf-8", "replace").strip()
+        # On one line, with blanks for its line breaks, so that a command in it can still be copied.
+        said = proc.stderr.decode("utf-8", "replace").split("\n")
+        detail = " ".join(line.strip() for line in said if line.strip())
         raise _GitError(detail or f"git {args[0]} exited {proc.returncode}")
     if warned is not None:
         warned.append(proc.stderr)
@@ -704,7 +728,7 @@ class _Report:
         print(f"== {number}. {title} ==")
 
     def fail(self, message: str) -> None:
-        print(f"NOT CHECKED: {message}")
+        print(f"NOT CHECKED: {harmless(message)}")
         self.not_checked += 1
         self.failed.add(self.section)
 
@@ -905,6 +929,10 @@ class _PlanReader:
         pattern = any(char in name for char in "*?[") and _in_any(name, self.listed)
         return pattern or self.holds(name) or os.path.lexists(self.root / name)
 
+    def name_of(self, path: _PlanPath) -> str:
+        """A path without the marks behind it, such as the `:12.` of `a.py:12.`"""
+        return path.entry if self.holds(path.entry) else _WORD_END.sub("", path.entry)
+
     def is_sure(self, path: _PlanPath) -> bool:
         """Whether a text is a path and no such name as `os.path`, be the file there or still to come."""
         name = path.entry
@@ -946,7 +974,18 @@ class _PlanReader:
         else:
             path = self.word_at(text, start)
             written = text[start : path.end]
-        name = path.entry if self.holds(path.entry) else _WORD_END.sub("", path.entry)
+        name = self.name_of(path)
+        # A name can be copied from this script's output, with the escapes of `harmless` in it. But a path
+        # typed with backslashes, `src\new.py`, looks the same, so this reading has to name something that
+        # is there, and the other one nothing.
+        raw = _ESCAPE.sub(lambda it: it[0].encode().decode("unicode_escape"), written)
+        if written == harmless(raw) != raw and not self.is_there(name):
+            copied = self.entry(raw, path.end)
+            other = self.name_of(copied)
+            # The disk is asked for a pattern too: git's list leaves out the git-ignored files.
+            on_disk = glob.iglob(other, root_dir=self.root, include_hidden=True)
+            if self.is_there(other) or any(on_disk):
+                path, name = copied, other
         # A folder's name with a mark after it is a label, as in `docs: the guide`.
         loose = loose and name == path.entry
         found = not path.relative or (
@@ -1521,7 +1560,7 @@ def _changed_inside(
             except (SyntaxError, ValueError, RecursionError, MemoryError):
                 pass
         print(
-            f"NOTE: {path} ({'base' if old else 'changed'} version) {why}, so it is read by indentation{left_out}"
+            f"NOTE: {harmless(path)} ({'base' if old else 'changed'} version) {why}, so it is read by indentation{left_out}"
         )
     names: dict[str, bool] = {}
     suffix = Path(path).suffix.lower()
@@ -2098,7 +2137,7 @@ def _print_off_marks(
     for path, number, text in sorted(added):
         if path not in read or not _is_off_mark(text):
             continue
-        row = f"{path}:{number}\t{_clip(text.strip())}"
+        row = f"{harmless(path)}:{number}\t{harmless(_clip(text.strip()))}"
         place = _take(gone, text)
         if place is None:
             alone.append(f"switched off\t{row}")
@@ -2106,7 +2145,7 @@ def _print_off_marks(
             others = lost[text.strip()] - 1
             more = f" and {others} other place(s)" if others else ""
             paired.append(
-                f"switched off?\t{row}\tidentical text removed at {place}{more} in the base"
+                f"switched off?\t{row}\tidentical text removed at {harmless(place)}{more} in the base"
             )
     marks = alone + paired
     listed = marks[: max(max_rows, 0)]
@@ -2238,7 +2277,7 @@ def _test_changes(
     tokens: list[str] = args.assertion
     print(
         "test paths: "
-        + (f"--tests entries only: {', '.join(rule)}" if rule else _TEST_RULE)
+        + (f"--tests entries only: {harmless(', '.join(rule))}" if rule else _TEST_RULE)
     )
     letters = {path: letter for letter, path in tracked}
     every = sorted(set(letters) | set(untracked))
@@ -2306,7 +2345,7 @@ def _test_changes(
             f"changed test paths not in plan: {elsewhere} (not listed; run without --plan to list them)"
         )
         print(
-            f"planned test paths not changed ({len(idle)}): {', '.join(sorted(idle)) or 'none'}"
+            f"planned test paths not changed ({len(idle)}): {harmless(', '.join(sorted(idle))) or 'none'}"
         )
 
     try:
@@ -2347,9 +2386,11 @@ def _test_changes(
                 'a broken version that passes the old test and fails the new one (or "none")'
             )
         for row in listed:
-            print(f"{row.kind}\t{row.where}\t{row.what}\tUNKNOWN\tUNKNOWN")
+            print(
+                f"{row.kind}\t{harmless(row.where)}\t{harmless(row.what)}\tUNKNOWN\tUNKNOWN"
+            )
             for line in row.lines:
-                print(f"  {line}")
+                print(f"  {harmless(line)}")
         if rows:
             kinds = ", ".join(
                 f"{kind} {sum(1 for row in rows if row.kind == kind)}"
@@ -2380,7 +2421,7 @@ def _test_changes(
             )
         counted = sorted((path, count) for path, count in other.items() if count)
         for path, count in counted:
-            print(f"other removed lines: {path}\t{count}")
+            print(f"other removed lines: {harmless(path)}\t{count}")
         if not counted:
             print(
                 f"other removed lines: none in {modified_read} modified test file(s) read"
@@ -2448,10 +2489,15 @@ class _Once(argparse.Action):
         setattr(namespace, self.dest, values)
 
 
+class _Parser(argparse.ArgumentParser):
+    """Refuses an argument as argparse does, with what it quotes made harmless."""
+
+    def error(self, message: str) -> NoReturn:
+        super().error(harmless(message))
+
+
 def _parse(argv: list[str] | None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Print the post-task review's mechanical checks."
-    )
+    parser = _Parser(description="Print the post-task review's mechanical checks.")
     parser.add_argument("--base", default="HEAD", action=_Once)
     parser.add_argument("--tip", action=_Once)
     parser.add_argument("--plan", action=_Once)
@@ -2630,9 +2676,9 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
         )
         return report.finish(0, 0)
     header = f"review_core: base={args.base} ({sha[:7]})"
-    print(f"{header}{' ' + tip.told[0] if tip else ''}{unused}")
+    print(harmless(f"{header}{' ' + tip.told[0] if tip else ''}{unused}"))
     for line in tip.told[1:] if tip else ():
-        print(line)
+        print(harmless(line))
 
     tracked = [(status[i], status[i + 1]) for i in range(0, len(status) - 1, 2)]
     # Every new file, one outside a plan too: section 4 holds none of them against another.
@@ -2732,9 +2778,13 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
 
     report.open(1, "Changed files")
     for letter, path in sorted(tracked, key=lambda item: item[1]):
-        print(f"{letter}\t{path}")
+        print(f"{letter}\t{harmless(path)}")
     for path in sorted(untracked):
-        print(f"!\t{path}\tignored (not diffed)" if path in ignored else f"?\t{path}")
+        print(
+            f"!\t{harmless(path)}\tignored (not diffed)"
+            if path in ignored
+            else f"?\t{harmless(path)}"
+        )
     if outside is None:
         print(
             f"changed: {len(changed)} ({len(tracked)} tracked, {len(untracked)} untracked) "
@@ -2748,7 +2798,9 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
             "(run without --plan to list them)"
         )
     for entry in beyond:
-        print(f"NOTE: plan entry outside the work tree, not looked up in it: {entry}")
+        print(
+            f"NOTE: plan entry outside the work tree, not looked up in it: {harmless(entry)}"
+        )
     asked: list[str] = [*local, *beyond, *args.roots, *(args.tests or [])]
     homes = {f"{path.rstrip('/')}/" for path in whole}
     homes |= {home for path in asked if (home := _other_repository(root, path))}
@@ -2779,7 +2831,7 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
             "in each one the task changed, or say in the review that it changed none"
         )
         if changed or homes:
-            print(f"NOTE: not read: {told}")
+            print(f"NOTE: not read: {harmless(told)}")
         else:
             report.fail(f"changed files: nothing differs here; not read: {told}")
     if not changed and not whole:
@@ -2788,7 +2840,7 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
         )
         seen = " in what this account may open" if unknown else ""
         print(
-            f"NOTE: {scope} from {args.base}{seen}; if the work is already committed, pass --base <ref>; "
+            f"NOTE: {scope} from {harmless(args.base)}{seen}; if the work is already committed, pass --base <ref>; "
             f"if it is in a commit this working tree does not hold {_ELSEWHERE}"
         )
 
@@ -2814,13 +2866,13 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
         added, removed = counts.get(path, ("0", "0"))
         if added == "-":
             binary += 1
-            print(f"binary\t{path}")
+            print(f"binary\t{harmless(path)}")
         else:
             added_total, deleted_total = (
                 added_total + int(added),
                 deleted_total + int(removed),
             )
-            print(f"+{added} -{removed}\t{path}")
+            print(f"+{added} -{removed}\t{harmless(path)}")
     print(
         f"total: +{added_total} -{deleted_total} in {len(changed)} file(s)"
         + (f" ({binary} binary)" if binary else "")
@@ -2850,7 +2902,7 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
             for entry in read
             if entry not in missed and not _in_any(respelled.get(entry, entry), changed)
         ]
-        print(f"plan: {len(entries)} path(s) in {plan_name}")
+        print(f"plan: {len(entries)} path(s) in {harmless(plan_name)}")
         if other:
             told = [
                 f'{number} "{line[:_OTHER_WIDTH]}"'
@@ -2862,7 +2914,7 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
                 else ""
             )
             print(
-                f"plan: {len(other)} line(s) name no path and cover nothing: {', '.join(told)}{more} "
+                f"plan: {len(other)} line(s) name no path and cover nothing: {harmless(', '.join(told))}{more} "
                 "(start the line with the path, or put the path in backticks; ./NAME is always one; "
                 "a line that begins with # is neither read nor counted)"
             )
@@ -2870,7 +2922,7 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
             f"changed, not in plan: {len(outside)} (not listed; run without --plan to list them)"
         )
         print(
-            f"in plan, not changed ({len(idle)}): {', '.join(sorted(idle)) or 'none'}"
+            f"in plan, not changed ({len(idle)}): {harmless(', '.join(sorted(idle))) or 'none'}"
         )
         if looped:
             report.fail(
@@ -2886,7 +2938,7 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
                 f"{', '.join(sorted(away))}"
             )
             if done:
-                print(f"NOTE: {told}")
+                print(f"NOTE: {harmless(told)}")
             else:
                 report.fail(told)
         # A git-ignored file is listed whether or not it changed.
@@ -2894,7 +2946,9 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
         against = {path: at for path in paths if (at := _said_of(forbidden, path))}
         if against:
             told = [f"{path} (line {at.number})" for path, at in against.items()]
-            print(f"changed, though the plan says not to modify: {', '.join(told)}")
+            print(
+                f"changed, though the plan says not to modify: {harmless(', '.join(told))}"
+            )
         doubt = [
             f'{path} (line {at.number} "{at.line[:_OTHER_WIDTH]}")'
             for path in paths
@@ -2903,7 +2957,7 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
         if doubt:
             print(
                 "NOTE: plan: a line, or a label above it, may say that a changed file is not to be "
-                f"modified; check it: {', '.join(doubt)}"
+                f"modified; check it: {harmless(', '.join(doubt))}"
             )
         told = [_right_spelling(entry, name) for entry, name in sorted(missed.items())]
         if told:
@@ -2919,7 +2973,7 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
         if told:
             print(
                 f"NOTE: plan: {len(told)} path(s) in another spelling than git's; no change there was "
-                f"missed, but write {'; '.join(told)}"
+                f"missed, but write {harmless('; '.join(told))}"
             )
         if unlisted is not None:
             report.fail(
@@ -3036,7 +3090,7 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
         )
     print(
         f"scan: git grep -n --untracked -I -F; derived names over {scope_code} code files, "
-        f"given names over {scope_all} files (roots: {' '.join(args.roots)})"
+        f"given names over {scope_all} files (roots: {harmless(' '.join(args.roots))})"
     )
     print(
         f"symbols: {len(labels)} derived from definition lines, {len(given)} given; "
@@ -3053,7 +3107,9 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
         as_words = _search_words(root, asked, code_specs)
     except _GitError as exc:
         fail = report.fail if labels.keys() & set(asked) else print
-        fail(f"dependents: the search for {len(asked)} derived name(s) failed ({exc})")
+        fail(
+            f"dependents: the search for {len(asked)} derived name(s) failed ({harmless(str(exc))})"
+        )
     # A property is often a word that half the code holds, so past the cap the first files of a name that
     # no keyword opens are any files. It gives its count alone, and ends no run with exit 2.
     common = derived.loose - set(args.symbol)
@@ -3076,7 +3132,7 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
             quiet.append(name)
             continue
         print(
-            f"{name} ({label}): {sum(map(len, hits.values()))} hits in {len(hits)} files; "
+            f"{harmless(name)} ({label}): {sum(map(len, hits.values()))} hits in {len(hits)} files; "
             f"{len(outside_diff)} outside the changed set"
         )
         if label != "added" or everywhere or name in beside:
@@ -3089,7 +3145,7 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
                 )
                 continue
             for path in outside_diff[: max(args.max_files, 0)]:
-                print(f"  UNKNOWN\t{path}\t{len(hits[path])} hit(s)")
+                print(f"  UNKNOWN\t{harmless(path)}\t{len(hits[path])} hit(s)")
             if more > 0:
                 (print if name in beside else report.fail)(
                     f"dependents: {name}: {more} more outside file(s) not listed (--max-files {args.max_files})"
@@ -3132,7 +3188,7 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
         "a field, an enum's member or a method with no modifier, a constant typed with no colon, changed by `+=`, or whose name holds a combining mark or stands in brackets or beside a starred name or an attribute, "
         "or a body below a left-edge line in it. "
         "An added constant is left out and a removed one reads as changed. A function nested in another counts for the outer one. Pass what is missing, or what other files may hold, with --symbol.",
-        f"not searched: {unsearched} git-ignored file(s) under the roots; largest folders: {', '.join(f'{name} {count}' for name, count in sizes.most_common(3)) or 'none'} (git grep --untracked --no-exclude-standard reads them)",
+        f"not searched: {unsearched} git-ignored file(s) under the roots; largest folders: {', '.join(f'{harmless(name)} {count}' for name, count in sizes.most_common(3)) or 'none'} (git grep --untracked --no-exclude-standard reads them)",
         sep="\n",
     )
     print(
@@ -3174,10 +3230,10 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
             elif pairs:
                 garbled[path] = pairs
         if style == "binary":
-            print(f"{path}\tbinary (skipped)")
+            print(f"{harmless(path)}\tbinary (skipped)")
         elif style == "mixed":
             flagged += 1
-            print(f"{path}\tmixed (lf={lf} crlf={crlf})\tMIXED")
+            print(f"{harmless(path)}\tmixed (lf={lf} crlf={crlf})\tMIXED")
         else:
             stored = ""
             wrong: str | None = ""
@@ -3198,15 +3254,15 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
                     ),
                 )
                 print(
-                    f"{path}\t{style}\tCHANGED stored {stored}, now {style} [i/{eol.group(1) if eol else '?'} w/{eol.group(2) if eol else '?'}]"
+                    f"{harmless(path)}\t{style}\tCHANGED stored {stored}, now {style} [i/{eol.group(1) if eol else '?'} w/{eol.group(2) if eol else '?'}]"
                 )
             elif wrong:
                 flagged += 1
-                print(f"{path}\t{style}\t{wrong}")
+                print(f"{harmless(path)}\t{style}\t{harmless(wrong)}")
             else:
                 if wrong is None:
                     unjudged.append(path)
-                print(f"{path}\t{style}")
+                print(f"{harmless(path)}\t{style}")
     more = files = 0
     for path, pairs in garbled.items():
         # A path that the base does not hold has no blob there, and so no pair.
@@ -3217,7 +3273,7 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
             files += 1
             at = ", ".join(map(str, pairs[:5])) + (", ..." if pairs[5:] else "")
             print(
-                f"wrong encoding: {path}: {len(pairs)} letter pair(s), {before} at the base; lines {at}"
+                f"wrong encoding: {harmless(path)}: {len(pairs)} letter pair(s), {before} at the base; lines {at}"
             )
     print(
         f"wrong encoding: {more} more letter pair(s) than at the base, in {files} of "
@@ -3226,7 +3282,7 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
     )
     kinds = ", ".join(f"{kind} {tally[kind]}" for kind in _STYLE_ORDER if tally[kind])
     print(f"endings: {kinds or 'no files'}; flagged {flagged} of {len(present)}")
-    named = ", ".join(unjudged[:5]) + (", ..." if unjudged[5:] else "")
+    named = harmless(", ".join(unjudged[:5])) + (", ..." if unjudged[5:] else "")
     print(
         "LIMIT: a letter pair is UTF-8 read as Windows-1252. Right text counts as one where a "
         "multiplication sign, or a capital such as O with a stroke or A with two dots, stands right before a "
@@ -3279,7 +3335,7 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
                 else "NO TOOL named in the commands covers it"
             )
             print(
-                f"{extension}\t{len(by_extension[extension])} file(s)\t{', '.join(tools) or none}"
+                f"{harmless(extension)}\t{len(by_extension[extension])} file(s)\t{', '.join(tools) or none}"
             )
         print(
             f"lint scope: {covered} of {len(present)} changed file(s) have a named tool; {len(present) - covered} have none"
@@ -3308,7 +3364,7 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
         label = (
             "SAMPLE (the skill's reference, one backend's layout; pass --matrix with the project's own)"
             if not args.matrix
-            else matrix.name
+            else harmless(matrix.name)
         )
         print(
             f"matrix: {label} ({len(rows) - event_rows} path row(s), {event_rows} event row(s) judged by hand)"
@@ -3322,9 +3378,11 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
             ]
             matched += 1 if hit else 0
             for cell, docs in hit:
-                print(f"{path}\t-> {docs}\t(row: {cell})")
+                print(f"{harmless(path)}\t-> {harmless(docs)}\t(row: {harmless(cell)})")
             if not hit:
-                print(f'{path}\tNO MATRIX ROW (UNKNOWN, not "no doc affected")')
+                print(
+                    f'{harmless(path)}\tNO MATRIX ROW (UNKNOWN, not "no doc affected")'
+                )
         print(
             f"matrix: {matched} of {len(changed)} changed file(s) matched a row; {len(changed) - matched} have no row"
         )

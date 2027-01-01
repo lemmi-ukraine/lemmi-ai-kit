@@ -22,6 +22,8 @@ from pathlib import Path
 from types import ModuleType
 from typing import cast
 
+import pytest
+
 _SCRIPT = (
     Path(__file__).resolve().parents[1]
     / "plugins"
@@ -283,3 +285,79 @@ def test_the_shell_call_count_sees_a_second_call_written_on_one_line() -> None:
         _SCRIPT.read_text(encoding="utf-8") + "\nsubprocess.run('x', shell=True)\n"
     )
     assert len(_shell_true_calls(planted)) == 2
+
+
+# Letters of another alphabet, which stay as they are, and behind them what a terminal acts on, in the forms that every
+# system takes in a file's name: `\x9b` opens a sequence as an escape does, and `\x7f` reaches an output of any
+# character set.
+_LETTERS = "\u0436\u0443\u043a\u0438"
+_ODD = f"{_LETTERS}\x9b2J\x7f"
+_ODD_SHOWN = rf"{_LETTERS}\x9b2J\x7f"
+
+
+@pytest.fixture
+def letters_in_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The error output takes the letters, whatever the console's character set."""
+    monkeypatch.setenv("PYTHONUTF8", "1")
+
+
+def test_what_a_terminal_acts_on_is_written_out_in_the_report(tmp_path: Path) -> None:
+    """In the label, the command and a fixture's name. The label holds a line that reads as a verdict: it starts none,
+    and the report keeps the line breaks of its own."""
+    _, negative = _fixtures(tmp_path)
+    positive = negative.with_name(f"positive{_ODD}.txt")
+    positive.write_text(f"{_NEEDLE}\n", encoding="utf-8")
+    counts = _counts_the_needle(tmp_path)
+    checker = counts.rename(counts.with_name(f"count{_ODD}.py"))
+    label = f"{_LETTERS}\x1b[31m\n  probe_checker: fine"
+    result = _run(
+        *("--script", str(checker), "--label", label),
+        *("--positive", str(positive), "--negative", str(negative)),
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    first, command, found, missed, stamp = result.stdout.splitlines()
+    shown = rf"{_LETTERS}\x1b[31m\n  probe_checker: fine"
+    assert first == f"probe_checker PASS - {shown}"
+    assert command.endswith(rf"count{_ODD_SHOWN}.py {{file}}"), command
+    assert found.startswith(f"  positive (positive{_ODD_SHOWN}.txt): 1 match(es)")
+    assert missed.startswith("  negative (negative.txt): 0 match(es)")
+    assert stamp == "  probe_checker: positive=1 negative=0 verdict=CAN-SEE"
+
+
+@pytest.mark.usefixtures("letters_in_errors")
+@pytest.mark.parametrize(
+    ("positive", "checker", "says"),
+    [
+        (f"none{_ODD}\x1b\n.txt", None, rf"none{_ODD_SHOWN}\x1b\n.txt"),
+        (f"held{_ODD}.txt", "sys.exit('no')\n", f"exited 1 on held{_ODD_SHOWN}.txt "),
+        (
+            f"held{_ODD}.txt",
+            "print('x')\nsys.exit(3)\n",
+            f"failed on held{_ODD_SHOWN}.txt (exit 3)",
+        ),
+    ],
+    ids=["a fixture that is not there", "a silent checker", "a checker that fails"],
+)
+def test_an_invocation_error_names_a_fixture_with_its_control_characters_written_out(
+    tmp_path: Path, positive: str, checker: str | None, says: str
+) -> None:
+    _, negative = _fixtures(tmp_path)
+    fixture = tmp_path / positive
+    if checker is not None:
+        fixture.write_text("x\n", encoding="utf-8")
+    script = _checker(tmp_path, "fails.py", checker or "print(0)\n")
+    result = _run(
+        *("--script", str(script), "--count-mode", "grep-c"),
+        *("--positive", str(fixture), "--negative", str(negative)),
+    )
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert says in result.stderr.splitlines()[0], result.stderr
+    assert not {"\x1b", "\x7f", "\x9b"} & set(result.stderr), result.stderr
+
+
+@pytest.mark.usefixtures("letters_in_errors")
+def test_an_argument_that_is_refused_has_its_control_characters_written_out() -> None:
+    result = _run(f"{_LETTERS}\x1b[2J\ny")
+    assert result.returncode == 2 and result.stdout == ""
+    said = rf"error: unrecognized arguments: {_LETTERS}\x1b[2J\ny"
+    assert result.stderr.endswith(f"{said}\n"), result.stderr

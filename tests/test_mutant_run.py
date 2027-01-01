@@ -18,7 +18,8 @@ Report contract
 ---------------
 
 These are the report lines the tests pin, as substring or line-prefix matches. Stdout carries
-every line but `error:`.
+every line but `error:`. What a terminal acts on in a name or a message is printed as its escape,
+and the `--json` file holds the line without these escapes.
 
 ```
 restored: <relative path>                       one line per file put back from the pristine snapshot, at start or before
@@ -70,6 +71,7 @@ import signal
 import subprocess
 import sys
 import time
+import unicodedata
 from collections.abc import Callable, Generator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -2609,3 +2611,98 @@ def test_a_check_that_fails_before_a_mutants_run_still_puts_the_mutated_file_bac
     assert "M1" not in run_labels(report)
     copied = fx.work / "copy" / "mod.py"
     assert copied.read_text(encoding="utf-8") == MOD_SOURCE
+
+
+# Letters of another alphabet, which stay as they are, and behind them what a terminal acts on. Every system takes
+# `\x9b`, which opens a sequence as an escape does, in a file's name, and Windows takes none of the others there: those
+# stand in a test id, in an argument and in code.
+LETTERS = "\u0436\u0443\u043a\u0438"
+ODD = f"{LETTERS}\x9b2J"
+ODD_SHOWN = rf"{LETTERS}\x9b2J"
+ODD_LINE = f"{LETTERS}\x1b[2J\nerror: none"
+ODD_LINE_SHOWN = rf"{LETTERS}\x1b[2J\nerror: none"
+# Whatever the console's character set, the output can hold each of them.
+UTF_8 = {"PYTHONUTF8": "1"}
+
+
+def raw_controls(text: str) -> list[str]:
+    """The control characters of an output, less its line ends."""
+    return [
+        char for char in text if char != "\n" and unicodedata.category(char) == "Cc"
+    ]
+
+
+def test_what_a_terminal_acts_on_is_written_out_and_the_json_file_keeps_it(
+    tmp_path: Path,
+) -> None:
+    # In the name of the test file, in the folder that `--keep` leaves, and in what the interpreter says of the code of
+    # M2: it quotes the escape that stands behind a backslash there.
+    test_file, shown = f"test_{ODD}.py", f"test_{ODD_SHOWN}.py"
+    fx = build(
+        tmp_path,
+        [
+            plant(),
+            mutant("M1", ADD_BODY, "return a + b + 1"),
+            mutant("M2", ADD_BODY, f'{ADD_BODY} + len("\\\x1b") - 2'),
+        ],
+        tests=[test_file],
+        files={"mod.py": MOD_SOURCE, test_file: TEST_SOURCE},
+    )
+    folder = tmp_path / f"temp{ODD}"
+    folder.mkdir()
+    saved = tmp_path / "saved.json"
+    report = run_runner(
+        fx,
+        *("--keep", "--json", str(saved)),
+        work=False,
+        env={**UTF_8, "TMPDIR": str(folder)},
+    )
+    assert report.returncode == 2, report.stdout + report.stderr
+    assert raw_controls(report.stdout + report.stderr) == []
+    both = f"{shown}::test_add, {shown}::test_add_zero"
+    assert verdict_of(report, "M1") == f"killed by {both}"
+    assert r"\x1b" in verdict_of(report, "M2"), report.stdout
+    assert f"temp{ODD_SHOWN}" in line_with(report, "work folder kept: ")
+
+    written = saved.read_bytes()
+    assert raw_controls(written.decode("ascii")) == [], "JSON writes them out itself"
+    lines = json.loads(written)["lines"]
+    assert f"mutant M1: killed by {both.replace(ODD_SHOWN, ODD)}" in lines
+    assert [line.partition(":")[0] for line in lines if "\x1b" in line] == ["mutant M2"]
+
+
+@pytest.mark.parametrize(
+    ("flags", "new_tests"),
+    [
+        (("--project", ODD_LINE), ()),
+        ((f"--{ODD_LINE}",), ()),
+        ((), (TEST_ADD + ODD_LINE,)),
+    ],
+    ids=["a path", "an option", "a test id"],
+)
+def test_a_refusal_stays_one_line_whatever_it_names(
+    tmp_path: Path, flags: tuple[str, ...], new_tests: tuple[str, ...]
+) -> None:
+    fx = build(
+        tmp_path,
+        [plant(), mutant("M1", ADD_BODY, "return a + b + 1")],
+        new_tests=new_tests,
+    )
+    saved = tmp_path / "saved.json"
+    report = run_runner(fx, *flags, "--json", str(saved), env=UTF_8)
+    assert report.returncode == 2, report.stdout + report.stderr
+    assert ODD_LINE_SHOWN in error_line(report)
+    assert raw_controls(report.stdout + report.stderr) == []
+    assert ODD_LINE in json.loads(saved.read_text(encoding="utf-8"))["error"]
+
+
+def test_a_json_file_that_cannot_be_written_is_named_with_its_control_characters_written_out(
+    tmp_path: Path,
+) -> None:
+    fx = build(tmp_path, [plant(), mutant("M1", ADD_BODY, "return a + b + 1")])
+    saved = tmp_path / f"not-there{ODD}" / "saved.json"
+    report = run_runner(fx, "--timeout", "0", "--json", str(saved), env=UTF_8)
+    assert report.returncode == 2, report.stdout + report.stderr
+    assert raw_controls(report.stderr) == []
+    last = report.stderr.splitlines()[-1]
+    assert f"not-there{ODD_SHOWN}" in last and "cannot be written" in last

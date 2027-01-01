@@ -111,7 +111,9 @@ cleans up does nothing.
 
 THE REPORT
 ----------
-Stdout carries every line but `error:`, which goes to stderr.
+Stdout carries every line but `error:`, which goes to stderr. A character of a
+test id, a path or a message that a terminal acts on is printed as its escape
+(`\\x1b`, `\\n`); the `--json` file holds the character itself, as JSON writes it.
 
     restored: <path>
         a file put back from the snapshot (a stopped run's, or one that a
@@ -338,6 +340,22 @@ def find_program(name: str) -> str:
         if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
             return candidate
     raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), name)
+
+
+# The same function stands in mutant_run.py, probe_checker.py and review_core.py, kept equal by the kit's
+# own tests: a skill script is copied alone.
+def harmless(text: str) -> str:
+    """`text` for one printed line. What a terminal, or the host that shows the output, acts on is
+    written out as its escape (`\\x1b`, `\\n`): a control character, a line or paragraph separator, a
+    mark that turns the direction of the text, and a byte of a name that is not UTF-8 (a lone
+    surrogate). Nothing else changes, so this does not ask `str.isprintable`, which is false for the
+    joiners and the wide spaces that other languages are written with. A line break or a tab that the
+    caller prints itself is added after this."""
+    return re.sub(
+        r"[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069\ud800-\udfff]",
+        lambda found: ascii(found[0])[1:-1],
+        text,
+    )
 
 
 @dataclass(frozen=True)
@@ -879,7 +897,7 @@ class Runner:
         self.lines = lines
 
     def say(self, line: str) -> None:
-        print(line, flush=True)
+        print(harmless(line), flush=True)
         self.lines.append(line)
 
     def refuse(self, who: str, name: str, problem: str) -> Refusal:
@@ -1329,7 +1347,7 @@ def run(args: argparse.Namespace, lines: list[str]) -> int:
         runner.say(f"logs: {work / 'logs'}{gone}")
         code = runner.measure()
         if temporary and args.keep:
-            print(f"work folder kept: {work}", flush=True)
+            print(f"work folder kept: {harmless(str(work))}", flush=True)
         return code
     finally:
         # A test may leave a link in the work folder's place: that lock is not this run's.
@@ -1423,7 +1441,7 @@ def main(argv: list[str] | None = None) -> int:
         said = traceback.format_exc().strip().splitlines()[-1]
         error = f"error: unexpected {said}"
     if error is not None:
-        print(error, file=sys.stderr, flush=True)
+        print(harmless(error), file=sys.stderr, flush=True)
         code = EXIT_NOT_MEASURED
     if json_path is not None:
         report = {"exit": code, "lines": lines, "error": error}
@@ -1432,7 +1450,7 @@ def main(argv: list[str] | None = None) -> int:
                 sink.write((json.dumps(report, indent=2) + "\n").encode("utf-8"))
         except OSError as exc:
             print(
-                f"error: --json {json_path} cannot be written ({exc.strerror})",
+                f"error: --json {harmless(str(json_path))} cannot be written ({exc.strerror})",
                 file=sys.stderr,
             )
             code = EXIT_NOT_MEASURED
