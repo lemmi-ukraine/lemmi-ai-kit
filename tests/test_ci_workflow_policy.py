@@ -28,11 +28,12 @@ runs (two of one pull request, one of another and of another workflow, two of `m
 wrong condition is red here before it lands. Each `if:` is worked out the same way: it may
 keep a step going after a failure, and may neither leave a step out nor start one in a
 cancelled run. The job `checks` has a time limit, no longer than GitHub's own, and its suite
-a shorter one. No checkout leaves the job's token behind. Each set-up step reads uv's one
-exact version from ci.yaml's `env:`, which no job or step sets again, and the package that
+a shorter one. No checkout leaves the job's token behind. Each set-up step of ci.yaml reads
+uv's one exact version from its `env:`, which no job or step sets again, and the package that
 builds the kit has one in `pyproject.toml`, where uv's never stands, nor in a `uv.toml`.
 A workflow that the clock starts also starts in each pull request that changes it or a script
-of `tests/` that it runs; it passes over no failure, and a hang in it ends as one.
+of `tests/` that it runs; it passes over no failure, a hang in it ends as one, and it leaves
+no cache of uv's for the gates.
 
 **What a check reads.** Parsed values only: a trigger key, a permissions mapping, an
 action reference and its commit, a command's words, an ecosystem name, a step's input, a
@@ -1036,7 +1037,9 @@ def _clock_findings(where: str, text: str) -> list[str]:
 
     GitHub mails a run of the clock to whoever last changed its `cron` line, and that person can ask for failed runs
     only (https://docs.github.com/en/actions/concepts/workflows-and-actions/notifications-for-workflow-runs). A run that
-    passes over a failure is green, and GitHub cancels a job at its limit, so each command fails at one of its own.
+    passes over a failure is green, and GitHub cancels a job at its limit, so each command fails at one of its own. And it
+    leaves no cache of uv's behind, because every later run may read one that a run of `main` has written
+    (https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching).
 
     A script counts when a command names it as `tests/<name>.py`. Not seen: one started in another way, a command that
     ends with 0 whatever it found, and an `if:` that leaves a job or a step out of the clock's run.
@@ -1079,6 +1082,12 @@ def _clock_findings(where: str, text: str) -> list[str]:
         "ends in a cancelled run and not in a failed one"
         for job, step in steps
         if "run" in step and not 0 < _minutes(step, where) < _minutes(jobs[job], where)
+    ]
+    findings += [
+        f"{where}: job `{job}` lets the set-up of uv keep a cache; a run of the clock writes it for `main`, and the "
+        "gates of ci.yaml read it; add `enable-cache: false`"
+        for job, inputs in _inputs_of(_SETUP_UV, text, where)
+        if _inline(inputs, "enable-cache").lower() != "false"
     ]
     return findings
 
@@ -1505,6 +1514,20 @@ _PLANTS: dict[str, _Plant] = {
         r"\1\2\3\2",
         _clock_findings,
         ("`python3 -B tests/outside_pins.py` of job `pins`", "below the job's"),
+    ),
+    "a-clock-that-fills-the-gates-cache": _Plant(
+        _WEEKLY,
+        r"^        with:\n          enable-cache: false\n",
+        "",
+        _clock_findings,
+        ("job `install` lets the set-up of uv keep a cache",),
+    ),
+    "a-clock-that-may-fill-the-gates-cache": _Plant(
+        _WEEKLY,
+        r"^(          enable-cache: )false$",
+        r"\1auto",
+        _clock_findings,
+        ("job `install` lets the set-up of uv keep a cache",),
     ),
 }
 

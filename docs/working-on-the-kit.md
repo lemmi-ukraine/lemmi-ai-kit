@@ -1058,6 +1058,7 @@ each pull request that changes one of the files its `paths:` name.
 | `pins` | `HOLE`: [OSV](https://osv.dev), a public list, knows a hole in a version that a lock file pins | look the id up there, and raise the package to a version that repairs it: in `uv.lock` with `uv lock --upgrade-package <package>` (one that `pyproject.toml` pins is raised there first), in the lock beside `ts_symbols.py` as the opening of that script says. Where no version repairs it, decide whether the kit can do without the package |
 | `pins` | `DIGEST`: a digest in the bundled search program's list is not the one that its maker publishes for that release | in a pull request that brings the program: do not merge it, and find out where its file came from. In any other run the maker has replaced a file after the kit took it: look for the reason on the page of that release, before the next update of the program |
 | `pins` | `NOT CHECKED`: something could not be read or asked, and the line says what. Or the step ran out of its time | an address that did not answer: start the failed job again. When that fails too, or the line names a file, run `uv run python -B tests/outside_pins.py` on your computer, and mend the file or teach the script the new form |
+| `install` | with the newest Claude Code and uv, on a machine that never signed in, a line of the README's install ends with an error, Claude Code does not take a manifest, or a pack is not there file by file | start the failed job again once, because a clone or a download can fail by itself. Then the first red step names the fault, and the step *Install the newest Claude Code* the version. In a pull request ask first whether its own change is the cause: the newest run of the clock shows the packs without it. A fault that came with a new version outside meets everybody who installs today: mend the packs or the README's lines in a change of its own |
 
 No merge waits for it by itself, but read why it is red before you merge a pull request that started it. Started again,
 a run of the clock looks at the newest `main`, so it also shows whether a repair holds. A failed run of the clock
@@ -1067,7 +1068,8 @@ last changed the `cron` line or switched the workflow on again, when their setti
 run that did not start, and in a public repository GitHub
 [stops the clock](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
 after 60 days without activity: look at its newest run before each release. A pull request brings its own copy of
-`tests/outside_pins.py`, so read a change to that file before you believe its green run.
+`tests/outside_pins.py`, so read a change to that file before you believe its green run. That an install needs no account
+was tried on 2027-01-01, in a Linux container with Claude Code 2.1.358.
 
 ## Git refs and clones
 

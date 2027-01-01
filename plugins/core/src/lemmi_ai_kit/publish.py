@@ -6,7 +6,9 @@ shipped from `plugins/core` against 107 tracked, the extra eight being six gitig
 install ran. Nothing tracked was *missing*, so the leak is one-directional and silent --
 the install looks complete because it is complete, plus extra. The copy does not care
 what the extra files are; several sessions write this one checkout, and it has been
-dirty at every measurement taken.
+dirty at every measurement taken. That was an install from a local folder. Claude Code
+2.1.358 reads such a folder itself and not the copy it makes (tried 2027-01-01), so a file
+that comes into it after the install reaches the next session too.
 
 A fourth probe asks history instead of the tree: has a pack's payload changed since its
 version string was set? Kit content moved from 906622e to 42dc8fb under one unchanged

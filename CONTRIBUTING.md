@@ -183,10 +183,11 @@ copy a skill script or a hook holds, since either imports only the standard libr
 by a bare name: Windows looks a bare name up in the current folder before PATH, and
 `tests/test_program_lookup.py` fails on a start it cannot prove resolved.
 
-**One more workflow starts when your pull request changes a lock file or the bundled search
-program.** *Weekly* asks a public list for known holes in the pinned packages, and compares the
-program's digests with its maker's. It can be red because of something outside, and no merge waits
-for it by itself. What each line means is in `docs/working-on-the-kit.md`, "The weekly run".
+**One more workflow starts when your pull request changes a lock file, the bundled search
+program, the Claude marketplace or a hook's registration.** *Weekly* asks a public list for known
+holes in the pinned packages, compares the program's digests with its maker's, and installs the
+packs on three systems. It can be red because of something outside, and no merge waits for it by
+itself. What each line means is in `docs/working-on-the-kit.md`, "The weekly run".
 
 ### The commit hook
 
