@@ -13,7 +13,7 @@ code your project depends on. A *pack* is a plugin, an add-on for your agent, th
 
 **Who it is for:** developers and teams who use Claude Code or Codex and want to see a plan before the code.
 It is not for hands-off work: planning stops and waits for your approval. Plans and reviews also take time and
-tokens, so a small change skips the plan. And it is not a sandbox: a skill runs commands with your agent's
+tokens, so a small change gets only a few plan lines. And it is not a sandbox: a skill runs commands with your agent's
 permissions ([what runs on your machine](#before-you-install-what-runs-on-your-machine)).
 
 **What you get**
@@ -430,7 +430,7 @@ pack's `codex plugin add` line again; `codex plugin list` lists the packs.
 - **Did your commands stop working after an update from 0.1.x?**
   [The FAQ says why](docs/faq.md#my-lemmi-ai-kit-commands-stopped-working-what-happened).
 - **A skill is missing from Core after an update?** Core is split: its skills for specs, tests, operations, teams and for turning lessons into rules are in packs of their own now, and `vertical-slice` is in the Python pack.
-  They do not come by themselves on Codex, on Claude Code before 2.1.331, or where Core was off during the update: install them once.
+  The Python pack never comes by itself; the others do not on Codex, on Claude Code before 2.1.331, or where Core was off during the update: install them once.
   [What comes by itself, what you install once, and which names you change](docs/migrating-to-1.6.0.md#the-core-plugin-is-split).
 
 ### How far these have been proven
@@ -454,7 +454,7 @@ pack's `codex plugin add` line again; `codex plugin list` lists the packs.
 | `AGENTS.md`, `CLAUDE.md` | rules for working with an agent, with your commands and conventions filled in | you; edit freely |
 | `.ai/learnings/` and the logs in `.ai/` | the lessons of each task, and logs that the skills write | you; never overwritten |
 | `.ai/critical-journeys.md`, `.ai/host-rules.md`, `.ai/release-steps.md`, `.ai/review-rules.md` | four lists for you to fill: the user journeys that must not break, the traps of your computers, the steps a release needs and no merge does, and your team's review rules | you; never overwritten |
-| `.ai/templates/` | templates for specs, with a list of the screens a change touches, for test plans, for a bug or a debt, and for a hand-off, the note to the next session | the kit; one that you changed is kept, with the kit's new text beside it |
+| `.ai/templates/` | templates for specs, with a list of the screens a change touches, for test plans, for a bug or a debt, and a hand-off template for the note to the next session | the kit; one that you changed is kept, with the kit's new text beside it |
 
 [Every file, and what a refresh changes](docs/adoption-guide.md#what-it-writes-and-who-owns-it)
 
