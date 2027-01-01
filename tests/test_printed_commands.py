@@ -3071,13 +3071,92 @@ _KIT_FOLDER = "<your home>/.claude/plugins/cache/lemmi/"
 # What an `allow` rule may hold before its first `*`: the form, then the kit's folder, the path
 # quoted or not. Anything shorter lets the agent run another Python.
 _ALLOW_HEADS = frozenset({f'Bash({FORM} "{_KIT_FOLDER}', f"Bash({FORM} {_KIT_FOLDER}"})
+
+
+class _OpenStart(NamedTuple):
+    """A skill script with a start whose program the script itself does not fix."""
+
+    rule: str | None  # the `ask` rule that keeps its line asking, or None
+    line: str  # the words after the script's path that reach the start, or why none is needed
+
+
+_ASKS_FOR_CORE_ROOT = "Bash(uv tool run *--cor*)"
+# Every shipped skill script that starts something other than `find_program("<name>")`. A new one
+# turns the scan below red until it stands here, with its `ask` rule or the reason it needs none.
+_OPEN_STARTS = {
+    "core/skills/post-task-review/scripts/mutant_run.py": _OpenStart(
+        "Bash(uv tool run *mutant_run.py*)", "--defs m.toml --python /tmp/given"
+    ),
+    "core/skills/post-task-review/scripts/probe_checker.py": _OpenStart(
+        "Bash(uv tool run *probe_checker.py*)", "--cmd 'given {file}'"
+    ),
+    "core/skills/post-task-review/scripts/review_core.py": _OpenStart(
+        None, "git, looked up in the list that the start is given"
+    ),
+    "operations/skills/flow-mapping/scripts/code_index.py": _OpenStart(
+        None, "uv with the helper file beside the script, and Windows' own taskkill"
+    ),
+    "operations/skills/flow-mapping/scripts/validate_flow_map.py": _OpenStart(
+        _ASKS_FOR_CORE_ROOT, "--probe-stamps --core-root /tmp/given"
+    ),
+    "operations/skills/flow-mapping/scripts/validate_register.py": _OpenStart(
+        _ASKS_FOR_CORE_ROOT, "--probe-stamps --cor /tmp/given"
+    ),
+    "orchestration/skills/orchestrate/scripts/launch_session.py": _OpenStart(
+        "Bash(uv tool run *launch_session.py*)", "--cli given run brief.md"
+    ),
+}
 _ASK_RULES = frozenset(
-    {
-        "Bash(uv tool run *..*)",
-        "Bash(uv tool run *probe_checker.py*)",
-        "Bash(uv tool run *launch_session.py*)",
-    }
+    {"Bash(uv tool run *..*)"}
+    | {start.rule for start in _OPEN_STARTS.values() if start.rule is not None}
 )
+_STARTERS = frozenset(
+    {"run", "Popen", "call", "check_call", "check_output", "system", "popen"}
+)
+
+
+def _open_starts(source: str) -> list[int]:
+    """The line of each start in `source` whose program is not `find_program(<a fixed name>)`
+    written in the call itself: a fixed name is a string, or a constant of the module."""
+    found: list[int] = []
+    for node in ast.walk(ast.parse(source)):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
+            continue
+        owner = node.func.value
+        if not (isinstance(owner, ast.Name) and owner.id in {"subprocess", "os"}):
+            continue
+        if node.func.attr not in _STARTERS and not node.func.attr.startswith(
+            ("exec", "spawn")
+        ):
+            continue
+        command = node.args[0] if node.args else None
+        first = (
+            command.elts[0]
+            if isinstance(command, ast.List | ast.Tuple) and command.elts
+            else None
+        )
+        named = (
+            first.args[0]
+            if isinstance(first, ast.Call)
+            and isinstance(first.func, ast.Name)
+            and first.func.id == "find_program"
+            and first.args
+            else None
+        )
+        fixed = (isinstance(named, ast.Constant) and isinstance(named.value, str)) or (
+            isinstance(named, ast.Name) and named.id.isupper()
+        )
+        if not fixed:
+            found.append(node.lineno)
+    return sorted(found)
+
+
+def _rule_matches(rule: str, command: str) -> bool:
+    """Whether `rule` covers `command`, `*` standing for any text and every other sign for itself."""
+    words = rule.removeprefix("Bash(").removesuffix(")").split("*")
+    return (
+        re.fullmatch(".*".join(map(re.escape, words)), command, re.DOTALL) is not None
+    )
 
 
 def _faq_permissions() -> dict[str, list[str]]:
@@ -3115,7 +3194,7 @@ def test_the_faq_s_permission_rules_allow_the_kit_s_scripts_and_no_other_python(
 ):
     """script-interpreter-isolation#TC-44: the block the FAQ prints parses as JSON, each `allow`
     rule holds the form and the kit's folder before its first `*`, both spellings are there, and
-    the three `ask` rules are there."""
+    each `ask` rule is there: the one for `..`, and one for each script with an open start."""
     permissions = _faq_permissions()
     assert {rule.split("*", 1)[0] for rule in permissions["allow"]} == _ALLOW_HEADS
     assert _permission_problems(permissions) == []
@@ -3137,3 +3216,54 @@ def test_a_rule_that_lets_the_agent_run_any_python_is_found() -> None:
     assert _permission_problems({**permissions, "ask": ask}) == [
         f"the ask rule {dropped} is missing"
     ]
+
+
+def _skill_scripts() -> dict[str, str]:
+    """The source of each shipped skill script, by its path below `plugins/`, tests left out."""
+    plugins = _REPO_ROOT / "plugins"
+    return {
+        path.relative_to(plugins).as_posix(): path.read_text(encoding="utf-8")
+        for path in sorted(plugins.glob("*/skills/*/scripts/*.py"))
+        if not path.name.startswith("test_")
+    }
+
+
+def test_each_script_that_starts_what_it_is_given_keeps_asking() -> None:
+    """An `allow` rule lets every script of the kit run without a question, so a script whose start
+    takes its program from its arguments or from a file would start anything unasked. Each has its
+    `ask` rule, which covers the line that reaches the start and no line of another script."""
+    scripts = _skill_scripts()
+    assert len(scripts) >= 30, f"{len(scripts)} skill scripts read"
+    assert {name for name, text in scripts.items() if _open_starts(text)} == set(
+        _OPEN_STARTS
+    )
+    ask = _faq_permissions()["ask"]
+    for name, start in _OPEN_STARTS.items():
+        plain = f'{FORM} "<your home>/.claude/plugins/cache/lemmi/{name}"'
+        line = f"{plain} {start.line}"
+        covered = [rule for rule in ask if _rule_matches(rule, line)]
+        if start.rule is None:
+            assert not any(_rule_matches(rule, plain) for rule in ask), name
+        else:
+            assert covered == [start.rule], (name, covered)
+    checked = f'{FORM} "<home>/operations/skills/flow-mapping/scripts/validate_flow_map.py" docs/flows/a.md'
+    assert not any(_rule_matches(rule, checked) for rule in ask), (
+        "a plain check of a flow document asks"
+    )
+
+
+@pytest.mark.parametrize(
+    ("start", "is_open"),
+    [
+        ('subprocess.run([find_program("git"), "status"])', False),
+        ("subprocess.run([find_program(GIT), *args])", False),
+        ("subprocess.run([find_program(given), *args])", True),
+        ("subprocess.run(command)", True),
+        ("subprocess.Popen([args.python, '-m', 'pytest'])", True),
+        ("subprocess.run(filled, shell=True)", True),
+        ("os.system(given)", True),
+        ("os.execvp(given, [given])", True),
+    ],
+)
+def test_a_start_whose_program_is_given_is_found(start: str, is_open: bool) -> None:
+    assert bool(_open_starts(start)) is is_open

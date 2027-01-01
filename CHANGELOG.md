@@ -35,6 +35,19 @@ blocks.
 
 ---
 
+## 2027-01-01
+
+### SECURITY: the permission rules that the FAQ prints keep three more kit scripts asking
+- **What:**
+  - the block has two new `ask` rules: one for `mutant_run.py`, which runs your project's tests with the interpreter it is given, and one for the option `--core-root` in any short form, with which `validate_flow_map.py` and `validate_register.py` start a script in the folder it names. A plain check of a flow document asks nothing, as before;
+  - the text under the block says what each rule keeps asking about, what was tried in a session, and how a home folder on Windows is written in a rule;
+  - a test reads every shipped skill script, finds each start whose program the script does not fix itself, and fails until that script stands in its list, with its `ask` rule or the reason why it needs none.
+- **Why:** the two `allow` rules let every script of the kit run without a question, and the text said that only two of them run a program they are given. With `--core-root` and a folder that held one planted file, `validate_flow_map.py` started that file and printed `PASS`, so an agent that follows a stranger's text could have run any Python through a line that your own rules let pass. In a session with the old block all three ran unasked; with the new one they were refused, and a plain call of a script ran.
+- **Limits:** the two new rules were tried in Claude Code 2.1.358 on Windows only, in one run with the old block and one with the new. The test knows a start by the call that makes it: a program that a script reaches some other way is not seen.
+- **Files:** `docs/faq.md`, `tests/test_printed_commands.py`
+- **Affected workflows:** `post-task-review`, where a run of planted faults now asks; `flow-mapping`, where `--probe-stamps` with `--core-root` does
+- **Adopter action:** if you pasted the block from the FAQ into your settings, add `"Bash(uv tool run *--cor*)"` and `"Bash(uv tool run *mutant_run.py*)"` to its `ask` list
+
 ## 2026-12-31
 
 ### SKILL-MODIFIED: the closing report opens with what the person has to do, the review follows a change to its copies and environments, and a list holds the steps that a release needs and no merge does

@@ -510,7 +510,9 @@ out in place of `<your home>`:
     ],
     "ask": [
       "Bash(uv tool run *..*)",
+      "Bash(uv tool run *--cor*)",
       "Bash(uv tool run *probe_checker.py*)",
+      "Bash(uv tool run *mutant_run.py*)",
       "Bash(uv tool run *launch_session.py*)"
     ]
   }
@@ -520,12 +522,18 @@ out in place of `<your home>`:
 The two `allow` rules are one rule, with the script path quoted and without, because
 the agent writes it both ways. Each stops at the kit's own folder: never shorten one to
 end at `-E *` or `python *`, which lets the agent run any Python. The `ask` rules keep
-three cases asking: a path with `..`, which can leave the kit's folder, and the two kit
-scripts that run a program they are given. An `ask` rule wins over an `allow` rule, and
-where nobody can answer, as in `claude -p`, it refuses, so keep the whole block, never
-the `allow` rules alone. When the agent offers "don't ask again" with a rule that ends
-before the kit's folder, say no, for the same reason. These rules were tried in Claude
-Code 2.1.341 on macOS; how a Windows path is written in a rule was not tried.
+what runs a program that the kit does not choose: a path with `..`, which can leave the
+kit's folder; the option `--core-root`, in any short form, which starts a script in the
+folder it names; and three kit scripts, one that runs the command it is given, one that
+runs your project's tests with the interpreter it is given, and one that starts another
+session. An `ask` rule wins over an `allow` rule, and where nobody can answer, as in
+`claude -p`, it refuses, so keep the whole block, never the `allow` rules alone. When the
+agent offers "don't ask again" with a rule that ends before the kit's folder, say no, for
+the same reason. The block was tried in Claude Code 2.1.341 on macOS before it had the
+rules for `--core-root` and `mutant_run.py`, and with them in 2.1.358 on Windows, with the
+home folder's path written out, its drive letter and forward slashes included: a plain call
+of a kit script ran there, and a call with `--core-root`, one of `mutant_run.py` and one of
+`probe_checker.py` were refused.
 
 These rules do not cover the Prior Art pack's script lines, which first change into the
 skill's folder and check it before uv starts: approve those by hand, or run a headless
