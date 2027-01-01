@@ -4,7 +4,7 @@ For a team whose services have one [team map](../../docs/working-as-a-team.md).
 
 | Skill | What it gives you |
 |---|---|
-| `team-progress` | the status of each task, changed by asking, and one page that shows all of them |
+| `team-progress` | the status of each task, changed by asking, and one page that shows all of them and since when an open one has its status |
 | `team-docs` | docs that the whole team shares, checked against the code, and a list of those that are out of date |
 
 Each change is one pull request, after your yes.

@@ -8,6 +8,9 @@ For questions about what already runs.
 | `flow-mapping` | a page that shows how one flow goes through the code, checked against the code |
 | `metric-validity-check` | whether a number, a score or a judge says anything about what users felt |
 
+`analyze-logs` reads a live system only after a yes, or where a rule of your project allows it. Without one it writes
+the queries into a file that a person runs.
+
 ## Flow mapping
 
 Invoke `lemmi-ai-kit-operations:flow-mapping` to document scenarios, callers, invariants
