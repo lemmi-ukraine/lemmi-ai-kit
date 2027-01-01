@@ -183,6 +183,11 @@ copy a skill script or a hook holds, since either imports only the standard libr
 by a bare name: Windows looks a bare name up in the current folder before PATH, and
 `tests/test_program_lookup.py` fails on a start it cannot prove resolved.
 
+**One more workflow starts when your pull request changes a lock file.** *Weekly* asks a public
+list for known holes in the pinned packages. It can be red because of something outside, and no
+merge waits for it by itself. What each line means is in `docs/working-on-the-kit.md`, "The weekly
+run".
+
 ### The commit hook
 
 Two optional hooks live in `.githooks/`, each a shell wrapper that runs a checker from

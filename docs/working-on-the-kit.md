@@ -25,7 +25,7 @@ What is below is the mechanics both of those stand on. Read the section your wor
 | work in a clone, an export or a worktree | [Git refs and clones](#git-refs-and-clones) |
 | try a skill or a build | [Running a skill's eval prompts](#running-a-skills-eval-prompts); for a skill that needs a team project, git and several replies, the text at the top of `tests/skill_trials.py` |
 | land patches, bump the version or release | [Versioning and releasing](#versioning-and-releasing), [Scanning before a push](#scanning-before-a-push) |
-| read the portability report, audit a drain or sync from upstream | [The portability report](#the-portability-report), [Running the landing audit here](#running-the-landing-audit-here), [Syncing from upstream](#syncing-from-upstream) |
+| read the portability report or the weekly run, audit a drain or sync from upstream | [The portability report](#the-portability-report), [The weekly run](#the-weekly-run), [Running the landing audit here](#running-the-landing-audit-here), [Syncing from upstream](#syncing-from-upstream) |
 
 ## Repository layout
 
@@ -1047,6 +1047,26 @@ A cell whose system or Python changes starts its count again. A cell that become
 job without the flag, and `tests/test_ci_gates_documented.py` then asks both contributor documents
 to name its command. Tell whoever merges the new job's name: a merge that waits for `checks` alone
 does not wait for the new gate.
+
+### The weekly run
+
+`.github/workflows/weekly.yaml` looks at what can go bad here with no change here. It starts every Tuesday, and in
+each pull request that changes one of the files its `paths:` name.
+
+| Job | It fails when | What then |
+|---|---|---|
+| `pins` | `HOLE`: [OSV](https://osv.dev), a public list, knows a hole in a version that a lock file pins | look the id up there, and raise the package to a version that repairs it: in `uv.lock` with `uv lock --upgrade-package <package>` (one that `pyproject.toml` pins is raised there first), in the lock beside `ts_symbols.py` as the opening of that script says. Where no version repairs it, decide whether the kit can do without the package |
+| `pins` | `NOT CHECKED`: something could not be read or asked, and the line says what. Or the step ran out of its time | an address that did not answer: start the failed job again. When that fails too, or the line names a file, run `uv run python -B tests/outside_pins.py` on your computer, and mend the file or teach the script the new form |
+
+No merge waits for it by itself, but read why it is red before you merge a pull request that started it. Started again,
+a run of the clock looks at the newest `main`, so it also shows whether a repair holds. A failed run of the clock
+reaches one person: GitHub
+[mails it](https://docs.github.com/en/actions/concepts/workflows-and-actions/notifications-for-workflow-runs) to whoever
+last changed the `cron` line or switched the workflow on again, when their settings send such mails. Nobody is told of a
+run that did not start, and in a public repository GitHub
+[stops the clock](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
+after 60 days without activity: look at its newest run before each release. A pull request brings its own copy of
+`tests/outside_pins.py`, so read a change to that file before you believe its green run.
 
 ## Git refs and clones
 

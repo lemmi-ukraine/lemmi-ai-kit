@@ -1,0 +1,122 @@
+"""Ask the outside about the pins that this repository holds, because they can go bad with no change here.
+
+    python3 -B tests/outside_pins.py
+
+- The packages of each lock file that git holds: does OSV, the public list of known holes (https://osv.dev), name one
+  for the pinned version? The lock beside a shipped script is the one whose packages run on a user's machine.
+
+Exit 0: nothing found. 1: a hole, one line each. 2: something could not be read or asked, which is no pass. Names and
+versions of public packages leave the machine, nothing else. `.github/workflows/weekly.yaml` runs it.
+"""
+
+import json
+import subprocess
+import tomllib
+import urllib.request
+from collections.abc import Iterator
+from functools import partial
+from http.client import HTTPException
+from pathlib import Path
+from typing import Any
+
+_ROOT = Path(__file__).resolve().parents[1]
+_OSV = "https://api.osv.dev/v1/querybatch"
+_PYPI = {"registry": "https://pypi.org/simple"}
+
+# At once, so that a run which its time limit ends shows how far it came.
+_say = partial(print, flush=True)
+
+
+def _ask(address: str, body: bytes | None = None) -> bytes:
+    """What an address answers; whatever goes wrong on the way is said with the address."""
+    headers = {"Content-Type": "application/json"} if body else {}
+    request = urllib.request.Request(address, body, headers)
+    try:
+        with urllib.request.urlopen(request, timeout=60) as answer:
+            text, end = answer.read(), answer.url
+    except (OSError, HTTPException) as error:
+        raise OSError(f"{address}: {error}") from error
+    if body and end != address:  # urllib follows a 302 and leaves the question behind
+        raise OSError(f"{address}: {end} answers in its place, with no question put")
+    return text
+
+
+def locks(root: Path) -> list[Path]:
+    """Every lock file that git holds, less the ones that are data of a test."""
+    done = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "-z", "--", "*.lock"],
+        capture_output=True,
+        check=True,
+        encoding="utf-8",
+    )
+    names = [name for name in done.stdout.split("\0") if name]
+    return [root / name for name in names if not name.startswith("tests/fixtures/")]
+
+
+def packages(lock: Path) -> list[tuple[str, str]]:
+    """Name and version of each package, from the one format of uv's lock files that there is today.
+
+    uv raises the number when an older uv could read the file wrongly
+    (https://docs.astral.sh/uv/concepts/resolution/#lockfile-versioning).
+    """
+    try:
+        held = tomllib.loads(lock.read_text(encoding="utf-8"))
+    except ValueError as error:
+        raise ValueError(f"{lock.name} is no TOML: {error}") from error
+    if held.get("version") != 1:
+        raise ValueError(
+            f"{lock.name} is in format {held.get('version')}, this script reads format 1"
+        )
+    pinned: list[tuple[str, str]] = []
+    for item in held.get("package", []):
+        source = item["source"]
+        if source == _PYPI:
+            pinned.append((item["name"], item["version"]))
+        elif not {"editable", "virtual"} & source.keys():  # the project itself
+            raise ValueError(
+                f"OSV cannot be asked about {item['name']} of {lock.name}: it comes from {source}"
+            )
+    return pinned
+
+
+def holes(root: Path, service: str = _OSV) -> Iterator[str]:
+    held = locks(root)
+    if not held:
+        raise ValueError("git holds no lock file here")
+    for lock in held:
+        where, pinned = lock.relative_to(root).as_posix(), packages(lock)
+        if not pinned:
+            raise ValueError(f"{where} pins no package")
+        queries = [
+            {"package": {"name": name, "ecosystem": "PyPI"}, "version": version}
+            for name, version in pinned
+        ]
+        body = json.dumps({"queries": queries}).encode()
+        # One answer for each question, in the same order: https://google.github.io/osv.dev/post-v1-querybatch/
+        answers: list[dict[str, Any]] = json.loads(_ask(service, body))["results"]
+        _say(f"asked about the {len(pinned)} packages of {where}")
+        for (name, version), answer in zip(pinned, answers, strict=True):
+            if known := [hole["id"] for hole in answer.get("vulns", [])]:
+                yield f"HOLE {where}: {name} {version}: {', '.join(known)}"
+            elif "next_page_token" in answer:
+                raise ValueError(
+                    f"{service} gave only a part of its answer about {name} {version}"
+                )
+
+
+def main(root: Path = _ROOT, service: str = _OSV) -> int:
+    found = unread = False
+    try:
+        for finding in holes(root, service):
+            _say(finding)
+            found = True
+    except Exception as error:  # an answer in a form that nobody foresaw is no pass
+        _say(f"NOT CHECKED holes: {type(error).__name__}: {error}")
+        unread = True
+    if not (found or unread):
+        _say("nothing found")
+    return 2 if unread else int(found)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

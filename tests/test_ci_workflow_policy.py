@@ -31,6 +31,8 @@ cancelled run. The job `checks` has a time limit, no longer than GitHub's own, a
 a shorter one. No checkout leaves the job's token behind. Each set-up step reads uv's one
 exact version from ci.yaml's `env:`, which no job or step sets again, and the package that
 builds the kit has one in `pyproject.toml`, where uv's never stands, nor in a `uv.toml`.
+A workflow that the clock starts also starts in each pull request that changes it or a script
+of `tests/` that it runs; it passes over no failure, and a hang in it ends as one.
 
 **What a check reads.** Parsed values only: a trigger key, a permissions mapping, an
 action reference and its commit, a command's words, an ecosystem name, a step's input, a
@@ -64,6 +66,8 @@ pin rule:
   and a `concurrency:` written inline or with a third key (`queue:`);
 - in ci.yaml: an event that no planted run stands for (`schedule:`), and an `env:` of a job or
   a step that is written inline or holds a quoted name;
+- in a workflow with `schedule:`: under `pull_request:` a filter other than `paths:`, and a
+  path there that begins with `!`;
 - an `if:` that is meant to leave a step out: the rule on conditions needs that case first.
 
 **What it reads wrong, unseen.** The step reader (`_parse_step`) reads a step's keys at the
@@ -107,6 +111,7 @@ from test_ci_gates_documented import (
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _WORKFLOWS = _REPO_ROOT / ".github" / "workflows"
 _CI = _WORKFLOWS / "ci.yaml"
+_WEEKLY = _WORKFLOWS / "weekly.yaml"
 _DEPENDABOT = _REPO_ROOT / ".github" / "dependabot.yml"
 _PYPROJECT = _REPO_ROOT / "pyproject.toml"
 _SAMPLE_DOC = _REPO_ROOT / "docs" / "sharing-usage-with-a-team.md"
@@ -1026,6 +1031,58 @@ def _docs_pin_findings(where: str, text: str) -> list[str]:
     ]
 
 
+def _clock_findings(where: str, text: str) -> list[str]:
+    """What the clock starts is tried in the change that brings it, ends by itself, and shows when it fails.
+
+    GitHub mails a run of the clock to whoever last changed its `cron` line, and that person can ask for failed runs
+    only (https://docs.github.com/en/actions/concepts/workflows-and-actions/notifications-for-workflow-runs). A run that
+    passes over a failure is green, and GitHub cancels a job at its limit, so each command fails at one of its own.
+
+    A script counts when a command names it as `tests/<name>.py`. Not seen: one started in another way, a command that
+    ends with 0 whatever it found, and an `if:` that leaves a job or a step out of the clock's run.
+    """
+    top = _mapping(text.splitlines(), where)
+    events = _mapping(_block(top, "on", where), f"{where} `on:`")
+    if "schedule" not in events:
+        return []
+    # No `pull_request:` is a filter that lets nothing through; one with no filter lets each change through.
+    asked: _Entries = {"paths": ("", [])}
+    if "pull_request" in events:
+        asked = _mapping(_block(events, "pull_request", where), where)
+    lines = _block(asked, "paths", where) if "paths" in asked else []
+    paths = [_value(line.strip().removeprefix("- ")) for line in lines]
+    if set(asked) - {"paths"} or any(path.startswith("!") for path in paths):
+        raise ValueError(
+            f"cannot read {where}: `pull_request:` filters by more than plain `paths:`"
+        )
+    jobs, steps = _job_keys(text, where), _job_steps(text, where)
+    commands = " ".join(_inline(step, "run") for _, step in steps)
+    findings = [
+        f"{where}: a change to `{path}` lands untried, because no pull request with it starts this workflow; name it "
+        "under `pull_request:`, `paths:`"
+        for path in (where, *re.findall(r"\btests/\S+\.py\b", commands))
+        if "paths" in asked and path not in paths
+    ]
+    findings += [
+        f"{where}: job `{job}` carries `continue-on-error`, on the job or on a step, so a failed run of the clock ends "
+        "green"
+        for job, entries in (*jobs.items(), *steps)
+        if "continue-on-error" in entries
+    ]
+    findings += [
+        f"{where}: job `{job}` has no `timeout-minutes`, so a hang goes on for GitHub's {_GITHUB_LIMIT} minutes"
+        for job, entries in jobs.items()
+        if not 0 < _minutes(entries, where) <= _GITHUB_LIMIT
+    ]
+    findings += [
+        f"{where}: `{_inline(step, 'run')}` of job `{job}` has no `timeout-minutes` below the job's, so a hang there "
+        "ends in a cancelled run and not in a failed one"
+        for job, step in steps
+        if "run" in step and not 0 < _minutes(step, where) < _minutes(jobs[job], where)
+    ]
+    return findings
+
+
 def _where(path: Path) -> str:
     return path.relative_to(_REPO_ROOT).as_posix()
 
@@ -1372,6 +1429,83 @@ _PLANTS: dict[str, _Plant] = {
         _condition_findings,
         ("in job `checks`", "is False in a run of `main`, while every step passes"),
     ),
+    "a-clock-whose-own-change-is-untried": _Plant(
+        _WEEKLY,
+        r"^      - \.github/workflows/weekly\.yaml\n",
+        "",
+        _clock_findings,
+        ("a change to `.github/workflows/weekly.yaml` lands untried",),
+    ),
+    "a-clock-whose-script-is-untried": _Plant(
+        _WEEKLY,
+        r"^      - tests/outside_pins\.py\n",
+        "",
+        _clock_findings,
+        ("a change to `tests/outside_pins.py` lands untried",),
+    ),
+    "a-clock-with-no-pull-request": _Plant(
+        _WEEKLY,
+        r"^  pull_request:\n(?:    .*\n)+",
+        "",
+        _clock_findings,
+        ("a change to `.github/workflows/weekly.yaml` lands untried",),
+    ),
+    "a-clock-with-its-script-taken-out-again": _Plant(
+        _WEEKLY,
+        r"^(      - tests/outside_pins\.py\n)",
+        '\\1      - "!tests/**"\n',
+        _clock_findings,
+        (),
+    ),
+    "a-clock-for-one-branch-only": _Plant(
+        _WEEKLY,
+        r"^(  pull_request:\n)",
+        "\\1    branches: [release]\n",
+        _clock_findings,
+        (),
+    ),
+    "a-clock-that-hides-a-failure": _Plant(
+        _WEEKLY,
+        r"^(    timeout-minutes: \d+\n)",
+        r"\1    continue-on-error: true\n",
+        _clock_findings,
+        ("job `pins` carries `continue-on-error`",),
+    ),
+    "a-clock-step-that-hides-a-failure": _Plant(
+        _WEEKLY,
+        r"^(        run: python3 .*\n)",
+        r"\1        continue-on-error: true\n",
+        _clock_findings,
+        ("job `pins` carries `continue-on-error`",),
+    ),
+    "a-clock-job-with-no-limit": _Plant(
+        _WEEKLY,
+        r"^    timeout-minutes: \d+\n",
+        "",
+        _clock_findings,
+        ("job `pins` has no `timeout-minutes`, so a hang goes on",),
+    ),
+    "a-clock-job-with-a-limit-above-githubs": _Plant(
+        _WEEKLY,
+        r"^(    timeout-minutes: )\d+$",
+        r"\g<1>361",
+        _clock_findings,
+        ("job `pins` has no `timeout-minutes`, so a hang goes on",),
+    ),
+    "a-clock-step-with-no-limit": _Plant(
+        _WEEKLY,
+        r"^        timeout-minutes: \d+\n(        run: python3 )",
+        r"\1",
+        _clock_findings,
+        ("`python3 -B tests/outside_pins.py` of job `pins`", "below the job's"),
+    ),
+    "a-clock-step-with-as-much-time-as-its-job": _Plant(
+        _WEEKLY,
+        r"(?s)^(    timeout-minutes: )(\d+)(\n.*?^        timeout-minutes: )\d+$",
+        r"\1\2\3\2",
+        _clock_findings,
+        ("`python3 -B tests/outside_pins.py` of job `pins`", "below the job's"),
+    ),
 }
 
 _WORKFLOW_CHECKS: dict[str, Callable[[str, str], list[str]]] = {
@@ -1380,6 +1514,7 @@ _WORKFLOW_CHECKS: dict[str, Callable[[str, str], list[str]]] = {
     "pins": _pin_findings,
     "locked-sync": _sync_findings,
     "credentials": _credential_findings,
+    "clock": _clock_findings,
 }
 
 # The rules of one file: another workflow may need other limits, or try the newest uv on purpose.
@@ -1423,6 +1558,16 @@ def test_the_reader_sees_pins_and_a_sync_in_the_live_workflows() -> None:
         read = [_inputs_of(action, text, where) for where, text in workflows]
         pinned = [uses for uses in pins if _is_use_of(action, uses)]
         assert sum(map(len, read)) == len(pinned) > 0, (action, read, pinned)
+
+
+def test_a_clock_that_each_pull_request_starts_names_no_path() -> None:
+    """With no filter under `pull_request:` every change is tried, so the rule asks for none."""
+    live = _WEEKLY.read_text(encoding="utf-8")
+    planted, count = re.subn(
+        r"(?m)^(  pull_request:\n)(?:    .*\n)+", r"\1", live, count=1
+    )
+    assert count == 1
+    assert _clock_findings(_where(_WEEKLY), planted) == []
 
 
 def test_dependabot_moves_every_pinned_ecosystem() -> None:

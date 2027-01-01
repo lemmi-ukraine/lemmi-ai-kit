@@ -1,0 +1,39 @@
+name: Weekly
+
+# What can go bad here with no change here: a hole that is found in a package which a lock file pins. So this starts
+# by the clock, and in each pull request that changes one of the files below, this one among them: what only a clock
+# starts would land untried. `pull_request`, never `pull_request_target`, and no secret: ci.yaml says why.
+#
+# It blocks no merge. And nothing here says `continue-on-error`: a run that passes over a failure ends green, and a
+# person can have GitHub mail them failed runs only. So each command has a limit of its own, too, below its job's: a
+# step at its limit fails, while GitHub cancels a job at its limit, and a cancelled run is no failed one.
+# tests/test_ci_workflow_policy.py holds this. How to read a red run: docs/working-on-the-kit.md, "The weekly run".
+on:
+  schedule:
+    # Tuesday morning, and not at a full hour, where GitHub's queue is longest.
+    - cron: "23 5 * * 2"
+  pull_request:
+    paths:
+      - .github/workflows/weekly.yaml
+      - tests/outside_pins.py
+      - "**.lock"
+
+permissions:
+  contents: read
+
+jobs:
+  pins:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The newest commit of `main`, and not the one that the run began with: a second attempt keeps that one, and
+          # would name a hole that is repaired by then.
+          ref: ${{ github.ref }}
+          persist-credentials: false
+
+      # The machine's own Python and nothing else from outside: the script needs the standard library only.
+      - name: Known holes in the pinned packages
+        timeout-minutes: 5
+        run: python3 -B tests/outside_pins.py

@@ -1,7 +1,7 @@
 version: 2
 
 updates:
-  # Actions are pinned to commit SHAs in ci.yaml, which is what stops a moved tag
+  # Actions are pinned to commit SHAs in the workflows, which is what stops a moved tag
   # running someone else's code -- and a pinned SHA never updates itself, including
   # when the pinned release turns out to have a vulnerability. Dependabot is the other
   # half of that trade: it opens a PR moving the SHA and says which release it is now.
