@@ -13,7 +13,7 @@
 ## 2027-01-01
 
 ### INFRA-MODIFIED: `spec-lists` names a case that a Non-Coverage row only mentions and no task cites
-- **What:** a sixth kind of note. Beside the reading of Non-Coverage that every finding keeps, a narrower one counts a cell in front of the reason only by the ids it opens with; a case that the first takes off the list and the second does not, and that no task cites, is named
+- **What:** a sixth kind of note. Beside the reading of Non-Coverage that every finding keeps, a narrower one counts a cell in front of the reason only by the ids it opens with; a case that the first takes off the list and the second does not, and that no task cites, is named. The note on owners says that a row may leave the cases out too
 - **Why:** the repair of 2026-12-31 stopped the case that a reason names as the cover from leaving the list, and left the same mention in front of the reason as it was
 - **Limits:** the same as in `CHANGELOG.md`, entry of this title
 - **Files:** `plugins/core/src/lemmi_ai_kit/spec_lists.py`, `tests/test_spec_lists.py`, `docs/working-on-the-kit.md`, both Core `plugin.json` files

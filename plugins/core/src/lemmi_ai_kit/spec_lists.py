@@ -172,11 +172,12 @@ UNOWNED_RE = re.compile(r"\s*\*\*Unowned cases(?![\s*:`\"]*(?i:none)\b)")
 # The column of Non-Coverage that gives the reason or names what covers a condition instead.
 REASON_RE = re.compile(r"\W*(?:why|reason|rationale|cover)", re.IGNORECASE)
 # What a cell opens with: ids of any kind, alone or in a list, up to the first other word, colon or
-# round bracket. A title that opens with a number ends it too: `<id> — 14 days overdue`.
+# round bracket. A title that opens with a number ends it too: `<id> — 14 days overdue`. The last
+# `*` is no `*+`, which Python before 3.11.5 misreads on a group (gh-106052).
 _LIST_WORD = r"(?:and|or|to|through)\b"
 OPENING_RE = re.compile(
     rf"(?:(?!\s[\u2013\u2014]\s*[0-9]+\s+(?!{_LIST_WORD})\w)"
-    rf"(?:[^\w:(]|{_LIST_WORD}|[A-Z]+-[0-9]+[a-z]?\b|[0-9]+\b))*+"
+    rf"(?:[^\w:(]|{_LIST_WORD}|[A-Z]+-[0-9]+[a-z]?\b|[0-9]+\b))*"
 )
 # An item of a list at the margin: one below another may speak of the cover too.
 ITEM_RE = re.compile(r"(?:[-*+]|[0-9]{1,9}[.)])\s")
@@ -914,7 +915,7 @@ def _left_to_owners(
     if theirs:
         subject = (
             f"no task cites any case of the owners of {names.all(theirs)}: right only when they "
-            "are outside this spec"
+            "are outside this spec or a Non-Coverage row leaves the cases out"
         )
         first = cases.cases[min(theirs)].line
         yield Remark(cases.path, first, "left-to-owners", subject)

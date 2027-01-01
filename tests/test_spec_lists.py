@@ -615,7 +615,7 @@ def test_an_owner_whose_cases_a_task_cites_is_no_way_out(
 
 OWNERS_NOTE = (
     "note: no task cites any case of the owners of {}: right only when they are outside "
-    "this spec"
+    "this spec or a Non-Coverage row leaves the cases out"
 )
 
 
@@ -881,8 +881,8 @@ def test_a_case_that_the_spec_gives_up_as_well_may_be_mentioned(
 def test_a_row_of_non_coverage_takes_no_case_from_its_owner(
     tmp_path: Path, condition: str
 ) -> None:
-    """Whether a case of an owner outside the spec needs a task is asked of the owner, not of a
-    row that mentions it. A number in front of another word is no case at all."""
+    """A mentioned case stays with its owner's others: either the owner is outside the spec or the
+    row leaves the case out. A number in front of another word is no case at all."""
     spec = owned(tmp_path, "archive team")
     row = f"| {condition} | Low | not worth the time | the librarian |"
     with (spec / "test-cases.md").open("a", encoding="utf-8", newline="\n") as cases:
