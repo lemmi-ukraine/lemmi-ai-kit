@@ -9,8 +9,8 @@ round that only fixes the Minors of a clean return). Notes under it
 say what the reader's brief adds (2a), when a peer's landing calls for the review again (2b), who
 each fresh agent is when the round changed a checker (2c), what a reader cannot show about a test,
 and what to leave when no test can run (2d), when rounds over a parser stop and how to close a class
-of its misses (2e), and who reads a text that sessions will obey, with the number of rounds a
-document gets (2f). Section 4 is a fourth rule of another kind: it says how a text that goes outward
+of its misses (2e), who reads a text that sessions will obey, with the number of rounds a
+document gets (2f), and the script that plants faults, with a file to copy (2g). Section 4 is a fourth rule of another kind: it says how a text that goes outward
 is written and read, so that it needs few rounds.
 A Small task closed by the first page of SKILL.md owes none of this: its fresh reader writes a new
 verdict after each fix, and after two rounds the open findings go to the person. A tiny change owes no
@@ -149,11 +149,8 @@ claims stands.
   mutant survived, re-plant the mutant against every test that names the case (observed once: the new
   tests caught 15 of the 16 testable mutants at once; the 16th survived because a second new test
   also named its case, and a stronger plant that renamed both tests was caught).
-  One script runs them, and it runs pytest only:
-  `uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/mutant_run.py" --defs <file> --project <dir>`.
-  The file is TOML: `[run]` holds `tests`, `new_tests`, `import_roots` and `probe_module`; each `[[mutant]]` holds
-  `id`, `file`, `old`, `new`, `reason`, and optionally `count`, `kind`, `expect_tests` and `expect_message`.
-  With another test runner, put each file back from a saved copy. A script that swaps the text back
+  One script runs them, `mutant_run.py`, and it runs pytest only: note 2g has its file, its command and what
+  its lines mean. With another test runner, put each file back from a saved copy. A script that swaps the text back
   cannot undo a deletion, because an empty text matches everywhere, nor two mutants applied together
   that share text (observed once each): so anchor each mutant in untouched text before and after its
   change, let mutants applied together share none of it, and first apply and undo each once, the tree
@@ -297,6 +294,63 @@ there, at least three Majors would have passed it, so give the second reader a n
 first again. Plan-critic's two runs, section 4's limit for outward texts and the
 consolidation critic's fidelity read (a promoted paragraph passes only when its read lists no changed
 claim) stay as they are.
+
+### 2g. The script that plants faults, and whether the new test would have caught the bug
+
+`mutant_run.py` copies the project, puts one fault after another into the copy, runs the pytest tests that you name and says
+which of them failed. It never writes into the project. You fixed a bug and wrote a test for it: save this file in your scratch
+folder, with your own names in it.
+
+```toml
+[run]
+tests = ["tests/test_bill.py::test_tax_is_added_once"]  # the test that came with the fix
+
+# The control, which every file needs: a fault so gross that the test has to notice it.
+[[mutant]]
+id = "control"
+kind = "plant"
+file = "garage/bill.py"
+old = "    return round(total, 2)"
+new = "    return -1"
+reason = "every bill is -1"
+
+# The bug itself: this file comes back as it stood before the fix, and your tests stay as they are.
+[[mutant]]
+id = "before-the-fix"
+file = "garage/bill.py"
+commit = "HEAD"  # while the fix is not committed; afterwards "HEAD~1", or "<id of the fix>~1"
+reason = "tax was added twice to the parts"
+```
+
+Run it in the project's folder. `<python>` is the one that runs the project's tests, such as `.venv/bin/python`, on Windows
+`.venv/Scripts/python.exe`. With a `uv.lock` in the project leave `--python` out: the script then builds an environment in the copy.
+
+```sh
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/mutant_run.py" --defs <file> --python <python>
+```
+
+| It says | It means |
+|---|---|
+| `mutant before-the-fix: killed by ...` | The test would have caught the bug, if the next line, `first message under before-the-fix`, shows the bug's own wrong result, such as `assert 144.0 == 120.0`. Read it: `assert 2 == 0` can be an old script that does not know a new option. |
+| `mutant before-the-fix: survived` | The test passes on the old file too. If the fix changed a second file, name that one and run again: the bug may lie there. Else the test does not hold the fix: mend the test. |
+| `mutant before-the-fix: killed, not for its reason`, and `failed at no assertion` | The test broke, which says nothing yet. Read the first message. A name, a field or a parameter that the old file does not have says nothing of the bug: give the fault as `old` and `new` text in today's file. Only when it is the very crash that you fixed, or a line of the test that could not take the wrong result apart, put its words into `expect_message` and run again. |
+| the same, and `older tests fail under before-the-fix too` | The old file does not fit today's code any more: give the fault as `old` and `new` text. If the fix changed those tests, list them under `new_tests` as well. |
+| `mutant before-the-fix: unusable: collection error` | The missing name again, at the test file's import. |
+| `plant control: not killed by ...` | These tests do not see even the gross fault. If one never reaches that line, name the others in the control's `expect_tests`. Else they import the project from elsewhere: under `[run]` add `import_roots = ["src"]`, the folder that holds your packages, or `["."]`. |
+| `baseline: ...`, and it is not green | The tests do not pass as they are, so mend that first. With `No module named pytest`, `--python` names another Python than the one that runs them. |
+| `error: ...` | Nothing was measured. The line names the field and the way out. |
+
+- **After a bug fix** use `commit`, and at once, because an old file ages. Three past fixes of this kit were tried: at the fix
+  itself each old file broke its new test; a week later one still did, one had moved, and one no longer fitted the code around it,
+  and its test failed for that alone. So later, or where the fix changed several files, put older tests of the same file beside the
+  new one and list the new one under `new_tests`: the older ones have to stay green. A fault that you want to keep for good is
+  written as `old` and `new` text.
+- **When a reader doubts a strict test,** write another version that is right too (another order, another name inside, the file
+  before a change that only tidied up) and give it `kind = "harmless"`, with the control in the same file. `green`: the test holds
+  what the code does. `red`: it holds how the code is written, so loosen it or say why it has to be so strict; or your version is
+  not harmless after all.
+- **In a round of fixes** list its tests under `new_tests` too: the report ends with each one that no fault failed. Keep the file,
+  because its faults run again at each new tip (2a). `--help` has every key.
 
 ## 3. Order the checks by cost: the long validation last, once, on frozen files
 

@@ -21,7 +21,8 @@ held here, and a fourth of another program that a repository can name:
   clone here. The other four, `mutant_run.py`,
   `memory_routing_join.py`, the check of the instruction files and the share of usage counts, ask for a
   list alone. There git fetches a folder that a sparse index holds as one entry, where its object is
-  missing, and the answer that they get so today stays.
+  missing, and the answer that they get so today stays. `mutant_run.py` also reads a file as it stood at a
+  commit that a person names, and fetches nothing for it (`test_mutant_run_versions.py`).
 - With `log.showSignature` on, `git log` and `git reflog show` check the signature of each commit, by the
   program that `gpg.program` names in the repository. Each place that writes one of the two has
   `--no-show-signature`.

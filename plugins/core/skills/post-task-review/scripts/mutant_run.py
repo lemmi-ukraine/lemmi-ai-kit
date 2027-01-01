@@ -41,18 +41,29 @@ this text and exits 0.
 
 THE DEFINITIONS FILE (TOML)
 ---------------------------
-    [run]       tests (node ids, required), new_tests (the round's new tests),
-                import_roots (folders of the copy put first on PYTHONPATH),
-                probe_module (a module that must import from inside the copy)
+    [run]       tests (node ids, required), new_tests (the round's new and
+                changed tests), import_roots (folders of the copy put first on
+                PYTHONPATH), probe_module (a module that must import from
+                inside the copy)
     [[mutant]]  id, file (relative, no ".."), old, new, reason (required);
-                count (how often `old` occurs, default 1); kind ("plant" on
-                exactly one table, none on the others); expect_tests (tests
-                that must fail) and expect_message (a text one of their
-                failures must contain)
+                commit, in place of `old`, `new` and `count`: the file comes
+                back as it stood at that commit (`HEAD~1`, an id), which is
+                the fault that really happened; count (how often `old`
+                occurs, default 1); kind ("plant" on exactly one table,
+                "harmless" on a version that is right too and must leave
+                every test green); expect_tests (tests that must fail) and
+                expect_message (a text one of their failures must contain)
+
+The old file comes out of the project's own repository before any run, with the
+line ends that git stores. Nothing is fetched: a commit that is not there (a
+shallow clone lacks the older ones), one that holds no such file, a file that a
+clone made with `--filter` lacks, and one that is the same as today's refuse
+the run, and the line says what to do.
 
 A key outside these, a missing required key, `old == new`, no plant or two, no
 mutant besides the plant, `expect_message` on the plant (only `expect_tests`
-judges a plant), a `file` that is absolute or holds "..", a `file` that is a
+judges a plant), either of the two on a harmless version, `commit` beside what
+it replaces, a `file` that is absolute or holds "..", a `file` that is a
 test file (the file part, before "::", of an entry of `tests` or
 `new_tests`, or a file named as pytest's defaults name them: `test_*.py`,
 `*_test.py`, `conftest.py`), or an entry of `tests`, `new_tests` or
@@ -109,6 +120,14 @@ and a temporary work folder, prints `error: interrupted` and exits 2; from
 the first of these signals on, all three are ignored, so a Ctrl-C while it
 cleans up does nothing.
 
+A fault from a commit is judged more strictly while it has no
+`expect_message`. Only a test that failed at an assertion counts (its message
+begins with `assert`, `AssertionError` or `Failed:`), because an old file often
+lacks a name that today's tests use. And where `new_tests` is given, a failed
+test outside it is an older one, which the old file passed in its time: then
+that file does not fit today's code any more, and nothing counts. Whether the
+first message is the bug's own, only a person can say.
+
 THE REPORT
 ----------
 Stdout carries every line but `error:`, which goes to stderr. A character of a
@@ -120,6 +139,8 @@ test id, a path or a message that a terminal acts on is printed as its escape
         run or the interpreter's set-up rewrote)
     removed: <path>
         a file a run left in the copy, removed before the next run
+    old version <id>: <file> as in commit <id of the commit>
+        one line for each `commit` in the definitions file
     provenance: <module> imported from <path>
         ends ", outside the copy" when it is, and no run follows
     logs: <folder>
@@ -137,6 +158,16 @@ test id, a path or a message that a terminal acts on is printed as its escape
         | unusable: <reason>
     mutant <id>: killed by <node id>[, ...] | survived
         | killed, not for its reason (failed: <node id>[, ...])
+    first message under <id>: <text>
+        behind the verdict on a fault from a commit under which a test
+        failed; cut after 200 characters
+    not counted under <id>, failed at no assertion: <node id>[, ...]
+        behind that line
+    older tests fail under <id> too, so the old file does not fit today's code,
+        or the fix changed these tests: <node id>[, ...]
+        the same
+    harmless <id>: green | unusable: <reason> | red, so a test depends on how
+        the code is written, or this version is not harmless: <node id>[, ...]
     mutant <id>: unusable: <reason>
         collection error | errors, not failures | old text found <found>
         times, expected <declared> | timed out after <limit> s | run
@@ -151,6 +182,7 @@ test id, a path or a message that a terminal acts on is printed as its escape
     new tests no mutant failed: <node id>[, ...]
         new_tests that no mutant but the plant failed
     summary: <k> killed, <s> survived, <u> unusable, exit <code>
+        with harmless versions "<g> of <n> harmless green, " before the exit
     error: <message>
         a refused file, work folder, option or argument, an unexpected
         error, or `interrupted`
@@ -158,30 +190,37 @@ test id, a path or a message that a terminal acts on is printed as its escape
 An unusable plant, or a blind one, stops the run before any other mutant.
 
 EXIT CODES
-    0  every mutant was killed, and the closing run was green
-    1  a mutant survived, or was killed not for its reason
+    0  every mutant was killed, every harmless version left the tests green,
+       and the closing run was green
+    1  a mutant survived, or was killed not for its reason, or a harmless
+       version turned a test red
     2  not measured: a refused file or option, a red or empty baseline, a
        plant that was blind or unusable, a module imported from outside the
        copy, any unusable mutant, a closing run that was not green, a stop
        by a signal, an unexpected error (one `error:` line with the last
        line of its traceback); 2 wins over 1
 
-Exit 0 checks a reason only where `expect_tests` or `expect_message` names
-one, and it can come with a `new tests no mutant failed` line. It can still
-be wrong when tests depend on their order, on chance or on file times, on
-state outside the copy that the closing run misses (a service, a `--python`
-environment, a process that left its session), or on the length of their
-temporary folder, whose path ends in the mutant's id. It can also be wrong
-when the mutant changes test code the runner does not know as such (a helper
-or data only the tests read), or leaves a file that no longer reads in a kind
-the runner does not read (any but `.py`, `.json` and `.toml`, and `.toml`
-where the test interpreter has no `tomllib`). A plant whose `expect_tests`
-were all skipped is accepted. A test with a skipped subtest counts as skipped:
-its kill is dropped. The tests can write wherever you can: pytest writes a
-run's JUnit report through a link that a test of that run left in place of
-the `junit` folder or of the report, the `--json` file goes through a link
-left in place of a folder above it, and when a test moves the work folder
-away, the lock stays in it.
+Exit 0 checks a reason only where `expect_tests` or `expect_message` names one,
+or the fault comes from a commit, and it can come with a `new tests no mutant
+failed` line. It can still be wrong when tests depend on their order, on chance
+or on file times, on state outside the copy that the closing run misses (a
+service, a `--python` environment, a process that left its session), or on the
+length of their temporary folder, whose path ends in the mutant's id. It can
+also be wrong when the mutant changes test code the runner does not know as
+such (a helper or data only the tests read), or leaves a file that no longer
+reads in a kind the runner does not read (any but `.py`, `.json` and `.toml`,
+and `.toml` where the test interpreter has no `tomllib`). A plant whose
+`expect_tests` were all skipped is accepted. A test with a skipped subtest
+counts as skipped: its kill is dropped. The tests can write wherever you can:
+pytest writes a run's JUnit report through a link that a test of that run left
+in place of the `junit` folder or of the report, the `--json` file goes through
+a link left in place of a folder above it, and when a test moves the work
+folder away, the lock stays in it.
+
+An old file that does not know a new option can fail a test's assertion on the
+exit code, and an `assert` of the program itself reads as one of the test: so
+read the first message. A harmless version is green too when no test loads its
+file: put the plant into the same file.
 
 Python 3.11 or later, standard library only.
 """
@@ -242,6 +281,15 @@ SURVIVED = "survived"
 UNUSABLE = "unusable"
 WEAK = "killed, not for its reason"
 PLANT_KIND = "plant"
+HARMLESS_KIND = "harmless"
+GREEN = "green"
+RED = "red"
+# What a table with `commit` does without: the whole file comes back.
+REPLACED = ("old", "new", "count")
+# How pytest's report begins the message of a failed assertion, whatever the style of its tracebacks: an
+# `assert`, an AssertionError, a check of pytest's own. Any other message begins with its error's name.
+ASSERTIONS = ("assert ", "AssertionError", "Failed: ")
+SHOWN_OF_A_MESSAGE = 200
 COLLECTION_FAILURE = "collection failure"
 NOT_GREEN = "only tests failed that were not green in the baseline"
 GIT = "git"
@@ -265,7 +313,7 @@ TOP_KEYS = frozenset({"run", "mutant"})
 RUN_KEYS = frozenset({"tests", "new_tests", "import_roots", "probe_module"})
 MUTANT_REQUIRED = ("id", "file", "old", "new", "reason")
 MUTANT_KEYS = frozenset(
-    {*MUTANT_REQUIRED, "count", "kind", "expect_tests", "expect_message"}
+    {*MUTANT_REQUIRED, "commit", "count", "kind", "expect_tests", "expect_message"}
 )
 PROVENANCE_CODE = (
     "import importlib, sys; print(importlib.import_module(sys.argv[1]).__file__)"
@@ -374,6 +422,8 @@ class Mutant:
     plant: bool
     expect_tests: tuple[str, ...]
     expect_message: str | None
+    commit: str | None
+    harmless: bool
 
 
 @dataclass(frozen=True)
@@ -416,6 +466,7 @@ class Verdict:
     kind: str
     text: str
     failed: tuple[str, ...] = ()
+    notes: tuple[str, ...] = ()  # lines behind the verdict's own
 
 
 # ------------------------------------------------------------------------ the definitions file
@@ -474,8 +525,14 @@ def read_mutant(path: Path, position: int, raw: object) -> Mutant:
     for name in table:
         if name not in MUTANT_KEYS:
             raise blame(path, who, name, "unknown key")
+    commit = text_field(path, who, table, "commit") if "commit" in table else None
+    for name in REPLACED:
+        if commit is not None and name in table:
+            problem = "does not go with commit, which puts the whole file back"
+            raise blame(path, who, name, problem)
     ident, file, old, new, reason = (
-        text_field(path, who, table, name) for name in MUTANT_REQUIRED
+        "" if commit and name in REPLACED else text_field(path, who, table, name)
+        for name in MUTANT_REQUIRED
     )
     if not ID_PATTERN.fullmatch(ident) or ident == BASELINE:
         raise blame(
@@ -486,14 +543,19 @@ def read_mutant(path: Path, position: int, raw: object) -> Mutant:
         )
     if unsafe_relative(file):
         raise blame(path, who, "file", "must be relative to the project, with no '..'")
-    if new == old:
+    if new == old and commit is None:
         raise blame(path, who, "new", "equals old, so the mutant changes nothing")
     count = table.get("count", 1)
     if not isinstance(count, int) or isinstance(count, bool) or count < 1:
         raise blame(path, who, "count", "must be an integer of 1 or more")
     kind = table.get("kind")
-    if kind is not None and kind != PLANT_KIND:
-        raise blame(path, who, "kind", f'must be "{PLANT_KIND}" or absent')
+    if kind not in (None, PLANT_KIND, HARMLESS_KIND):
+        problem = f'must be "{PLANT_KIND}", "{HARMLESS_KIND}" or absent'
+        raise blame(path, who, "kind", problem)
+    for name in ("expect_tests", "expect_message"):
+        if kind == HARMLESS_KIND and name in table:
+            problem = "a harmless version must leave every test green"
+            raise blame(path, who, name, problem)
     message = table.get("expect_message")
     if message is not None and (not isinstance(message, str) or not message):
         raise blame(path, who, "expect_message", "must be a non-empty string")
@@ -516,6 +578,8 @@ def read_mutant(path: Path, position: int, raw: object) -> Mutant:
         kind == PLANT_KIND,
         expect,
         message,
+        commit,
+        kind == HARMLESS_KIND,
     )
 
 
@@ -651,6 +715,66 @@ def state_of(project: Path) -> str:
     return (
         f"{commit} and {len(changed)} file(s) that differ from it: {shown}"
         f"{f', and {more} more' if more > 0 else ''}"
+    )
+
+
+def from_history(project: Path, commit: str, file: str) -> tuple[str, bytes]:
+    """The id of a commit, and a file as it stood there, out of the project's own repository. Nothing is
+    fetched: a file that the clone lacks git would get by itself, through a program that the repository's
+    settings can name, so the refusal says which command does it."""
+    instead = "give the fault as old and new"
+
+    def ask(*asked: str) -> tuple[int, bytes]:
+        try:
+            done = subprocess.run(
+                [
+                    find_program(GIT),
+                    "-c",
+                    "core.fsmonitor=",
+                    "-c",
+                    "help.autocorrect=0",  # an older git would take a near name for the transport `_`
+                    *asked,
+                ],
+                cwd=project,
+                # A git before 2.45 does not know the first variable. No git has a transport named `_`.
+                env={**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "_"},
+                capture_output=True,
+                check=False,
+                timeout=GIT_SECONDS,
+            )
+        except (FileNotFoundError, subprocess.TimeoutExpired):
+            problem = f"git gave no answer, so nothing says how {file} stood; {instead}"
+            raise Refusal(problem) from None
+        return done.returncode, done.stdout
+
+    name = f"{commit}^{{commit}}"
+    code, said = ask("rev-parse", "--verify", "--quiet", "--end-of-options", name)
+    if code != 0:
+        code, shallow = ask("rev-parse", "--is-shallow-repository")
+        if code != 0:
+            raise Refusal(
+                f"the project is no git repository, so nothing says how {file} stood; {instead}"
+            )
+        way = (
+            "the clone is shallow, so fetch more of its history first, as with `git fetch --deepen 100`"
+            if shallow.strip() == b"true"
+            else "give one that `git log` lists"
+        )
+        raise Refusal(f"{commit} names no commit that this repository holds; {way}")
+    found = said.decode("ascii").strip()
+    short = found[:12]
+    # `./` makes the name relative to the project, which can lie below the top of its repository.
+    code, entry = ask("ls-tree", "-z", found, "--", f"./{file}")
+    if code == 0 and b" blob " not in entry.partition(b"\t")[0]:
+        raise Refusal(f"{file} is no file of commit {short}; {instead}")
+    if code == 0:
+        code, held = ask("cat-file", "blob", f"{found}:./{file}")
+        if code == 0:
+            return found, held
+    fetch = shlex.join(["git", "cat-file", "-e", f"{short}:./{file}"])
+    raise Refusal(
+        f"this clone lacks {file} of commit {short}, and nothing is fetched here; "
+        f"run `{fetch}` in the project to fetch it"
     )
 
 
@@ -947,11 +1071,12 @@ class Runner:
         self.baseline_ids: list[str] = []
         self.skipped_ids: frozenset[str] = frozenset()
         self.project_key = ""
-        self.counts = {KILLED: 0, SURVIVED: 0, UNUSABLE: 0}
+        self.counts = {KILLED: 0, SURVIVED: 0, UNUSABLE: 0, GREEN: 0, RED: 0}
         self.fired: set[str] = set()
         self.kept: frozenset[str] = frozenset()
         self.state: dict[str, str] = {}
         self.seconds = 0.0  # what the last run took
+        self.versions: dict[str, bytes] = {}  # the old file of each `commit`
         self.lines = lines
 
     def say(self, line: str) -> None:
@@ -986,9 +1111,29 @@ class Runner:
             if mutant.file not in self.manifest:
                 problem = f"{mutant.file} is not in the copy"
                 raise self.refuse(f"mutant {mutant.id}", "file", problem)
+            if mutant.commit is not None:
+                self.take_old_version(project, mutant, mutant.commit)
         for root in self.defs.import_roots:
             if not (self.copy / root).is_dir():
                 raise self.refuse("[run]", "import_roots", f"{root} is no folder")
+
+    def take_old_version(self, project: Path, mutant: Mutant, commit: str) -> None:
+        """One that says the same as today's file is refused: nothing would be put back, and green tests
+        would read as tests that do not notice the bug."""
+        who = f"mutant {mutant.id}"
+        try:
+            found, held = from_history(project, commit, mutant.file)
+        except Refusal as exc:
+            raise self.refuse(who, "commit", str(exc)) from None
+        today = (self.pristine / mutant.file).read_bytes()
+        if held.replace(b"\r\n", b"\n") == today.replace(b"\r\n", b"\n"):
+            problem = (
+                f"{mutant.file} is the same in commit {found[:12]}, so nothing would be put back; name the "
+                "commit before the change (HEAD while the change is not committed, HEAD~1 right after)"
+            )
+            raise self.refuse(who, "commit", problem)
+        self.versions[mutant.id] = held
+        self.say(f"old version {mutant.id}: {mutant.file} as in commit {found[:12]}")
 
     def write_manifest(self) -> None:
         """The work folder's record: the project, each file's digest, and the paths the test
@@ -1235,14 +1380,16 @@ class Runner:
         if changed := self.settle():
             return Verdict(UNUSABLE, f"unusable: the copy changed: {changed}"), None
         path = self.copy / mutant.file
-        text = path.read_bytes().decode("utf-8")
-        found = text.count(mutant.old)
-        if found != mutant.count:
-            return Verdict(
-                UNUSABLE,
-                f"unusable: old text found {found} times, expected {mutant.count}",
-            ), None
-        planted = text.replace(mutant.old, mutant.new).encode("utf-8")
+        planted = self.versions.get(mutant.id)
+        if planted is None:
+            text = path.read_bytes().decode("utf-8")
+            found = text.count(mutant.old)
+            if found != mutant.count:
+                return Verdict(
+                    UNUSABLE,
+                    f"unusable: old text found {found} times, expected {mutant.count}",
+                ), None
+            planted = text.replace(mutant.old, mutant.new).encode("utf-8")
         # A new file first: a hard link a test left would carry the mutant out of the copy.
         if not self.put_back(mutant.file):
             return Verdict(UNUSABLE, "unusable: its folder leads out of the copy"), None
@@ -1293,16 +1440,51 @@ class Runner:
             self.say(f"plant {mutant.id}: {verdict.text}")
         return verdict.kind == KILLED and not missed
 
+    def judge_old_file(self, mutant: Mutant, failed: Sequence[Case]) -> Verdict:
+        """The verdict on a file from a commit under which these tests failed. One counts where it failed at
+        an assertion: an old file often lacks a name that today's tests use, and a test that trips over it
+        says nothing of the bug. Nothing counts when an older test fails as well: the file passed it in its
+        time, so it does not fit today's code. No program can tell either from a crash that was the bug, so
+        the lines behind the verdict show the first message."""
+
+        def names(cases: Sequence[Case]) -> str:
+            return ", ".join(dict.fromkeys(case.node for case in cases))
+
+        at = [case for case in failed if case.text.startswith(ASSERTIONS)]
+        killers = tuple(dict.fromkeys(case.node for case in at))
+        off = [case for case in failed if case.node not in killers]
+        new = selected(self.defs.new_tests, self.baseline_ids)
+        older = [case for case in failed if new and case.node not in new]
+        expected = selected(mutant.expect_tests, self.baseline_ids)
+        proof = at and not older and all(node in killers for node in expected)
+        line = (at if proof else older or off or failed)[0].text.partition("\n")[0]
+        cut = line[:SHOWN_OF_A_MESSAGE]
+        more = "..." if cut != line else ""
+        notes = [f"first message under {mutant.id}: {cut}{more}"]
+        if off:
+            said = f"not counted under {mutant.id}, failed at no assertion"
+            notes.append(f"{said}: {names(off)}")
+        if older:
+            said = (
+                f"older tests fail under {mutant.id} too, so the old file does not fit today's code, "
+                "or the fix changed these tests"
+            )
+            notes.append(f"{said}: {names(older)}")
+        if proof:
+            return Verdict(KILLED, f"killed by {names(at)}", killers, tuple(notes))
+        return Verdict(WEAK, f"{WEAK} (failed: {names(failed)})", (), tuple(notes))
+
     def other(self, mutant: Mutant) -> None:
         """Step 7: one mutant that is not the plant."""
         verdict, run = self.play(mutant)
         expected = selected(mutant.expect_tests, self.baseline_ids)
-        if verdict.kind == KILLED and run is not None and run.junit is not None:
+        cases = run.junit.cases if run is not None and run.junit is not None else ()
+        failed = [case for case in cases if case.node in verdict.failed]
+        if failed and mutant.commit is not None and mutant.expect_message is None:
+            verdict = self.judge_old_file(mutant, failed)
+        elif failed:
             reasoned = [
-                case
-                for case in run.junit.cases
-                if case.node in verdict.failed
-                and (not expected or case.node in expected)
+                case for case in failed if not expected or case.node in expected
             ]
             for_reason = all(node in verdict.failed for node in expected) and (
                 mutant.expect_message is None
@@ -1318,6 +1500,24 @@ class Runner:
             self.fired.update(verdict.failed)
         self.counts[SURVIVED if verdict.kind == WEAK else verdict.kind] += 1
         self.say(f"mutant {mutant.id}: {verdict.text}")
+        for note in verdict.notes:
+            self.say(note)
+
+    def must_stay_green(self, mutant: Mutant) -> None:
+        """Step 7 for a version that is right too. A test that fails on it depends on how the code is
+        written: no fault was noticed and none was missed, so it is neither a kill nor a survivor."""
+        verdict, _ = self.play(mutant)
+        kind, said = UNUSABLE, verdict.text
+        if verdict.kind == SURVIVED:
+            kind = said = GREEN
+        elif verdict.kind == KILLED:
+            kind = RED
+            said = (
+                "red, so a test depends on how the code is written, or this version is not harmless: "
+                f"{', '.join(verdict.failed)}"
+            )
+        self.counts[kind] += 1
+        self.say(f"harmless {mutant.id}: {said}")
 
     def measure(self) -> int:
         """Steps 4 to 8, after the copy and the interpreter are settled."""
@@ -1333,7 +1533,9 @@ class Runner:
         if not self.plant():
             return self.finish(EXIT_NOT_MEASURED)
         for mutant in self.defs.mutants:
-            if not mutant.plant:
+            if mutant.harmless:
+                self.must_stay_green(mutant)
+            elif not mutant.plant:
                 self.other(mutant)
         # The unchanged tests once more, judged as a mutant that changes nothing: it must survive.
         changed = self.settle()
@@ -1352,12 +1554,15 @@ class Runner:
             self.say(f"new tests no mutant failed: {', '.join(unfired)}")
         if self.counts[UNUSABLE]:
             return self.finish(EXIT_NOT_MEASURED)
-        return self.finish(EXIT_SURVIVOR if self.counts[SURVIVED] else EXIT_MEASURED_OK)
+        found = self.counts[SURVIVED] + self.counts[RED]
+        return self.finish(EXIT_SURVIVOR if found else EXIT_MEASURED_OK)
 
     def finish(self, code: int) -> int:
         counts = self.counts
+        right = sum(mutant.harmless for mutant in self.defs.mutants)
+        green = f"{counts[GREEN]} of {right} harmless green, " if right else ""
         self.say(
-            f"summary: {counts[KILLED]} killed, {counts[SURVIVED]} survived, {counts[UNUSABLE]} unusable, exit {code}"
+            f"summary: {counts[KILLED]} killed, {counts[SURVIVED]} survived, {counts[UNUSABLE]} unusable, {green}exit {code}"
         )
         return code
 

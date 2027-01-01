@@ -27,6 +27,7 @@ restored: <relative path>                       one line per file put back from 
 removed: <relative path>                        one line per file a run left in the copy that no manifest lists, removed
                                                 before the next pytest run (what the test interpreter's own set-up
                                                 made, its `.venv` too, is kept, a reused work folder too)
+old version <id>: <file> as in commit <id>      one line for each `commit` in the definitions file (test_mutant_run_versions.py)
 provenance: <module> imported from <path>       printed when probe_module is set; on a path outside the copy the
                                                 line ends ", outside the copy" and no run follows
 logs: <folder>                                  printed before the first run; ends " (removed at the end)" for a temporary
@@ -44,6 +45,11 @@ plant <id>: not killed by <node id>[, <node id>...]     the named tests the plan
 mutant <id>: killed by <node id>[, <node id>...]
 mutant <id>: survived
 mutant <id>: killed, not for its reason (failed: <node id>[, ...])
+first message under <id>: <text>                behind the verdict on a fault from a commit under which a test failed, and behind it, where it was so,
+                                                "not counted under <id>, failed at no assertion: <node id>[, ...]" and "older tests fail under <id>
+                                                too, so the old file does not fit today's code, or the fix changed these tests: <node id>[, ...]"
+harmless <id>: green                            a version that is right too; or "red, so a test depends on how the code is written, or
+                                                this version is not harmless: <node id>[, ...]", or "unusable: <reason>"
 mutant <id>: unusable: <reason>                 reasons as the spec words them: collection error | errors, not failures |
                                                 old text found <found> times, expected <declared> | timed out after <limit> s |
                                                 run stopped early (<n> of <m> tests) |
@@ -51,7 +57,7 @@ mutant <id>: unusable: <reason>                 reasons as the spec words them: 
                                                 the copy changed: <path>[, ...] | the mutated file is no longer valid Python
 closing: not green again, so no kill above stands: <why>      only when the unchanged tests, run once more at the end, are not green
 new tests no mutant failed: <node id>[, ...]    only when new_tests is set and some new test failed under no non-plant mutant
-summary: <k> killed, <s> survived, <u> unusable, exit <code>
+summary: <k> killed, <s> survived, <u> unusable, exit <code>      with harmless versions ", <g> of <n> harmless green" before the exit
 error: <message>                                one line on stderr for a refused definitions file, a refused --work, a
                                                 refused argument (an unknown option, a value that cannot be read) or an
                                                 unexpected exception, or `error: interrupted` after SIGTERM, SIGHUP or
