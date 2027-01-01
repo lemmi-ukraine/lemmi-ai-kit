@@ -24,7 +24,9 @@ dev = [
 ]
 
 [build-system]
-requires = ["hatchling"]
+# One exact version: each sync fetches this package to build the kit, and uv.lock does not hold it,
+# so a release of it could fail a sync with no change here.
+requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 
 # A wheel of this project would hold none of the kit's skills (they live in plugins/<pack>/skills/,

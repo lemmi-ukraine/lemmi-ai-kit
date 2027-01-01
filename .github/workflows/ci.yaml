@@ -18,9 +18,35 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the run of the push before it, which tests code nobody
+# will merge: on Windows such a run went on for about two hours. A run of `main` is never
+# cancelled, because the release standard and the portability report read the run of each commit
+# there (docs/working-on-the-kit.md). So each push to `main` gets a group of its own, by the
+# run's id: in a shared one GitHub drops a run that still waits when the next one comes, whatever
+# `cancel-in-progress` says. A pull request goes by its number, because two forks can use one
+# branch name. tests/test_ci_workflow_policy.py works both lines out for each event.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The version of uv for every job. uv fetches Python and runs each gate, and with no version
+# named the set-up action takes the newest, so a release of uv could turn a gate red with no
+# change here. The number also decides which patch of each Python uv can fetch, because a
+# release of uv has a fixed list of them. But uv fetches only what the machine lacks: a job
+# whose machine has the Python it asks for runs on that one, whatever its patch. Dependabot
+# moves the action's commit and not this number: raise it by hand when you take that pull
+# request. Never name it as `required-version` in pyproject.toml or a uv.toml: uv then refuses
+# every local run under another version.
+env:
+  UV_VERSION: "0.14.0"
+
 jobs:
   checks:
     runs-on: ubuntu-latest
+    # With no limit, a job that hangs holds its pull request for six hours, GitHub's default. This
+    # one is far above a good run, 22 minutes on average (CHANGELOG.md, 2026-12-27), because a
+    # limit close to the usual time cuts good runs: one had cut 20 of 64 Windows runs in a day.
+    timeout-minutes: 120
     env:
       # Every step below imports the package, and the package lives INSIDE the plugin
       # payload -- so without this, running the checks writes __pycache__ into the tree
@@ -39,10 +65,14 @@ jobs:
           # shallow clone it exits 2; the pytest cases that measure this checkout fail
           # with it.
           fetch-depth: 0
+          # The steps below run a pull request's own code. Left to itself, the checkout keeps
+          # the job's token where every later git command finds it, and no step needs it.
+          persist-credentials: false
 
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version: ${{ env.UV_VERSION }}
           enable-cache: true
 
       # `--locked`: a uv.lock that no longer matches pyproject.toml fails here, where a
@@ -59,7 +89,10 @@ jobs:
       - name: Type check (basedpyright)
         run: uv run basedpyright
 
+      # Less time than the job has: a step at its limit fails under its own name, while a job at
+      # its limit is cancelled, which is also how a run ends that a newer push replaced.
       - name: Tests (pytest)
+        timeout-minutes: 90
         run: uv run pytest
 
       # A FIFTH gate, and it is not covered by any of the four above. Its 500-line skill
@@ -133,10 +166,13 @@ jobs:
         with:
           # The full history, as in `checks`: publish-check's tests walk it.
           fetch-depth: 0
+          # No token left behind, as in `checks`.
+          persist-credentials: false
 
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version: ${{ env.UV_VERSION }}
           enable-cache: true
 
       # `--python` on both commands, never UV_PYTHON: the reason stands beside the report's own
@@ -172,10 +208,13 @@ jobs:
         with:
           # The full history, as in `checks`: publish-check's tests walk it.
           fetch-depth: 0
+          # No token left behind, as in `checks`.
+          persist-credentials: false
 
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version: ${{ env.UV_VERSION }}
           enable-cache: true
 
       # `--python` on both commands, never UV_PYTHON or the uv action's `python-version`

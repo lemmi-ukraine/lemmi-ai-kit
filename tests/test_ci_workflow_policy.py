@@ -21,10 +21,22 @@ neither the job nor a step of it carries `continue-on-error` or an `if:`, becaus
 skipped job or step fails no run, and it runs the suite on `checks`'s system with one
 other Python, which each of its uv commands names as a literal.
 
+The rules after those hold which run ends another, how long a hang lasts and which tools a
+run works with. A new push to a pull request cancels that request's older run, and no run
+ever cancels one of `main`. Expressions decide that, so the check works them out for planted
+runs (two of one pull request, one of another and of another workflow, two of `main`), and a
+wrong condition is red here before it lands. Each `if:` is worked out the same way: it may
+keep a step going after a failure, and may neither leave a step out nor start one in a
+cancelled run. The job `checks` has a time limit, no longer than GitHub's own, and its suite
+a shorter one. No checkout leaves the job's token behind. Each set-up step reads uv's one
+exact version from ci.yaml's `env:`, which no job or step sets again, and the package that
+builds the kit has one in `pyproject.toml`, where uv's never stands, nor in a `uv.toml`.
+
 **What a check reads.** Parsed values only: a trigger key, a permissions mapping, an
-action reference and its commit, a command's words, an ecosystem name. Of a pin's comment
-only the shape is read, `# v<digits>(.<digits>)*`, the form Dependabot writes when it moves
-a SHA; no comment's or document's wording is checked.
+action reference and its commit, a command's words, an ecosystem name, a step's input, a
+number of minutes, what an expression comes to. Of a pin's comment only the shape is read,
+`# v<digits>(.<digits>)*`, the form Dependabot writes when it moves a SHA; no comment's or
+document's wording is checked.
 
 **Why a hand-written reader.** As in `test_ci_gates_documented.py`, whose step reader this
 module reuses: PyYAML is not a dev dependency. The readers below understand the block
@@ -47,7 +59,12 @@ pin rule:
   `-p`; and a `strategy:`, `matrix:` or `include:` written inline or as an expression;
 - in the job `portability`: a matrix with a key besides `include`, and a `runs-on` that is
   an expression other than one matrix key;
-- in the job `newest-python`: a Python named by an expression, a matrix included.
+- in the job `newest-python`: a Python named by an expression, a matrix included;
+- an expression of another form than `_worked_out` lists, or with a name no planted run holds;
+  and a `concurrency:` written inline or with a third key (`queue:`);
+- in ci.yaml: an event that no planted run stands for (`schedule:`), and an `env:` of a job or
+  a step that is written inline or holds a quoted name;
+- an `if:` that is meant to leave a step out: the rule on conditions needs that case first.
 
 **What it reads wrong, unseen.** The step reader (`_parse_step`) reads a step's keys at the
 step's own indent and skips the lines further in, which hold a key's block (`with:`) but
@@ -55,7 +72,8 @@ also the rest of a value written across lines. So a `run:` continued on the next
 plain or quoted (`run: uv`, then `sync --dev` further in), is read as its first line: the
 sync check never sees that `uv sync`, nor the Python check a `uv` command that starts on a
 later line, and both pass. Keep each command on one line; whoever
-needs another form makes the step reader refuse such lines first.
+needs another form makes the step reader refuse such lines first. `_inline`, which the other
+checks read a value with, refuses them.
 
 **Each check is fired at a planted violation.** A plant in `_PLANTS` is the live file with
 one change that breaks one rule, made from the live text so that it follows the file, and
@@ -67,9 +85,12 @@ way, but each pattern is replaced everywhere it matches, so that renaming every 
 """
 
 import re
+import tomllib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from itertools import combinations
 from pathlib import Path
+from typing import NoReturn, TypeAlias
 
 import pytest
 from test_ci_gates_documented import (
@@ -87,6 +108,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 _WORKFLOWS = _REPO_ROOT / ".github" / "workflows"
 _CI = _WORKFLOWS / "ci.yaml"
 _DEPENDABOT = _REPO_ROOT / ".github" / "dependabot.yml"
+_PYPROJECT = _REPO_ROOT / "pyproject.toml"
 _SAMPLE_DOC = _REPO_ROOT / "docs" / "sharing-usage-with-a-team.md"
 
 # A floor on the scan surface, as `_GATE_FLOOR` is one on the gates: a glob that finds no
@@ -102,7 +124,8 @@ _READ_ONLY = {"contents": "read"}
 _PERMISSION_ALLOWLIST: dict[str, tuple[str, str]] = {}
 
 # Dependabot moves the pinned actions' SHAs and the dev tools' versions in uv.lock; a pin
-# nobody moves stays on a release nobody watches.
+# nobody moves stays on a release nobody watches. uv's own version in ci.yaml's `env:` is one
+# that it does not read: the comment there says when to raise it by hand.
 _ECOSYSTEMS = ("github-actions", "uv")
 
 _PIN = re.compile(
@@ -140,9 +163,31 @@ _NAMES_A_PYTHON = re.compile(
     r"^uv (?:sync|run)(?: --[\w-]+)* --python (?P<python>\d+\.\d+)(?: |$)"
 )
 
+# The two actions whose inputs a check reads, as a `uses:` names them before its commit.
+_CHECKOUT = "actions/checkout"
+_SETUP_UV = "astral-sh/setup-uv"
+_ONE_VERSION = re.compile(r"\d+\.\d+\.\d+")
+_ENV_NAME = re.compile(r"\benv\.([\w-]+)")
+_REQUIRED_UV = (
+    "`required-version` stops each local run under another uv; the version CI runs on stands "
+    "in the workflow's `env:`"
+)
+
+# The minutes after which GitHub ends a job on its own machines, so a longer limit is none
+# (https://docs.github.com/en/actions/reference/limits).
+_GITHUB_LIMIT = 360
+
+_EXPRESSION = re.compile(r"\$\{\{(?P<body>.*?)\}\}")
+# Whatever no form here holds (`<`, `[`, a comma) is a token of one character, so that
+# `_worked_out` refuses it and never passes over it.
+_TOKEN = re.compile(r"'(?:[^']|'')*'|&&|\|\||[!=]=|[\w.-]+|\S")
+_LITERALS: dict[str, bool | None] = {"true": True, "false": False, "null": None}
+
 # A mapping's keys, each with its inline value as written and the lines nested under it.
 _Entries = dict[str, tuple[str, list[str]]]
 _Permissions = dict[str, str] | str
+# What a name or an expression stands for; a mapping is a context, or a part of one.
+_Value: TypeAlias = "str | int | bool | None | Mapping[str, _Value]"
 
 
 def _value(raw: str) -> str:
@@ -410,7 +455,10 @@ def _matrix_cells(keys: _Entries, where: str) -> tuple[_Entries, list[_Entries]]
 
 def _inline(entries: _Entries, key: str) -> str:
     """A key's inline value, or empty when the key is absent."""
-    return _value(entries[key][0]) if key in entries else ""
+    raw, below = entries.get(key, ("", []))
+    if _value(raw) and below:
+        raise ValueError(f"cannot read `{key}: {raw}`, which goes on in the next lines")
+    return _value(raw)
 
 
 def _cell_text(cell: _Entries) -> str:
@@ -595,6 +643,361 @@ def _newest_python_findings(where: str, text: str, pinned: str) -> list[str]:
     return findings
 
 
+def _worked_out(
+    expression: str,
+    names: Mapping[str, _Value],
+    status: Mapping[str, bool] | None = None,
+) -> str | int | bool | None:
+    """What GitHub makes of an expression, in the forms this workflow needs.
+
+    Names, strings, `!`, `==` and `!=` between two strings, `&&`, `||` and brackets, and in an
+    `if:` the status functions. `&&` and `||` give back one of their operands, and a comparison
+    ignores letter case
+    (https://docs.github.com/en/actions/reference/workflows-and-actions/expressions). Any other
+    form raises, and so does a name that the planted run does not hold: GitHub reads a misspelt
+    name as null, which would pass here for an answer. GitHub publishes cases for such readers in
+    `expressions/testdata` of github.com/actions/languageservices: run them after a change here.
+    """
+    tokens = [*_TOKEN.findall(expression), ""]  # the empty one stands for the end
+
+    def refuse() -> NoReturn:
+        raise ValueError(f"cannot read the expression `{expression.strip()}`")
+
+    def take(token: str) -> bool:
+        if tokens[0] != token:
+            return False
+        tokens.pop(0)
+        return True
+
+    def either() -> _Value:
+        value = both()
+        while take("||"):
+            other = both()
+            value = value or other
+        return value
+
+    def both() -> _Value:
+        value = compared()
+        while take("&&"):
+            other = compared()
+            value = value and other
+        return value
+
+    def compared() -> _Value:
+        value = operand()
+        for sign, same in (("==", True), ("!=", False)):
+            if take(sign):
+                other = operand()
+                if not (isinstance(value, str) and isinstance(other, str)):
+                    refuse()
+                return (value.casefold() == other.casefold()) is same
+        return value
+
+    def operand() -> _Value:
+        if take("!"):
+            return not operand()
+        if take("("):
+            value = either()
+            if not take(")"):
+                refuse()
+            return value
+        word = tokens.pop(0)
+        if len(word) > 1 and word.startswith("'"):
+            return word[1:-1].replace("''", "'")
+        if word in _LITERALS:
+            return _LITERALS[word]
+        if status is not None and word in status:
+            if not (take("(") and take(")")):
+                refuse()
+            return status[word]
+        value = names
+        for part in word.split("."):
+            if value is None:
+                return None
+            if not isinstance(value, Mapping) or part not in value:
+                refuse()
+            value = value[part]
+        return value
+
+    value = either()
+    if tokens != [""] or isinstance(value, Mapping):
+        refuse()
+    return value
+
+
+def _bare(raw: str) -> str:
+    """The expression of a key that takes one with or without its `${{ }}`."""
+    whole = _EXPRESSION.fullmatch(raw)
+    return raw if whole is None else whole["body"]
+
+
+def _filled_in(raw: str, names: Mapping[str, _Value]) -> str:
+    """A key's text with each `${{ }}` in it worked out; null leaves nothing there."""
+
+    def text(match: re.Match[str]) -> str:
+        value = _worked_out(match["body"], names)
+        return "" if value is None else str(value)
+
+    return _EXPRESSION.sub(text, raw)
+
+
+@dataclass(frozen=True)
+class _Run:
+    what: str  # as a finding names it
+    github: Mapping[str, _Value]
+
+
+def _run_of(
+    what: str, run_id: int, pull_request: int | None = None, workflow: str = "CI"
+) -> _Run:
+    """A run that a push to that pull request starts, or to `main` when none is named.
+
+    Every pull request here comes from a branch of one name, as those of two forks can. A push to
+    `main` has no pull request, and GitHub answers null for each part of what is not there.
+    """
+    pushed = pull_request is None
+    return _Run(
+        what,
+        {
+            "workflow": workflow,
+            "run_id": str(run_id),
+            "event_name": "push" if pushed else "pull_request",
+            "ref": "refs/heads/main" if pushed else f"refs/pull/{pull_request}/merge",
+            "head_ref": "" if pushed else "patch-1",
+            "event": {"pull_request": None if pushed else {"number": pull_request}},
+        },
+    )
+
+
+_OLDER = _run_of("the older run of a pull request", 9001, 41)
+_NEWER = _run_of("the run of a pull request's newest push", 9002, 41)
+_OTHER = _run_of("a run of another pull request", 9003, 42)
+_SCAN = _run_of("that push's run of another workflow", 9004, 41, "Scan")
+_MAIN = _run_of("a run of `main`", 9005)
+_NEXT = _run_of("the run of the next push to `main`", 9006)
+
+# The states of a run, each by the status function that answers true in it alone.
+_STATES = {
+    "success": "while every step passes",
+    "failure": "after a step has failed",
+    "cancelled": "once it is cancelled",
+}
+
+
+def _status(state: str) -> dict[str, bool]:
+    """What each status function of an `if:` answers in a state; `always()` is true in all."""
+    return {name: name == state for name in _STATES} | {"always": True}
+
+
+def _job_keys(text: str, where: str) -> dict[str, _Entries]:
+    """Each job's own keys, by its id."""
+    jobs = _block(_mapping(text.splitlines(), where), "jobs", where)
+    return {
+        job: _mapping(lines, f"{where} job `{job}`")
+        for job, (_, lines) in _mapping(jobs, where).items()
+    }
+
+
+def _job_steps(text: str, where: str) -> list[tuple[str, _Entries]]:
+    """Each step of each job that has steps, with the job's id."""
+    return [
+        (job, step)
+        for job, keys in _job_keys(text, where).items()
+        if "steps" in keys
+        for step in _items(_block(keys, "steps", where), f"{where} job `{job}`")
+    ]
+
+
+def _is_use_of(action: str, uses: str) -> bool:
+    """Whether a `uses:` names the action; GitHub does not look at the letter case."""
+    return uses.casefold().startswith(f"{action}@")
+
+
+def _inputs_of(action: str, text: str, where: str) -> list[tuple[str, _Entries]]:
+    """The `with:` keys of each step that uses the action, with the id of its job."""
+    return [
+        (job, _mapping(_block(step, "with", where) if "with" in step else [], where))
+        for job, step in _job_steps(text, where)
+        if _is_use_of(action, _inline(step, "uses"))
+    ]
+
+
+def _credential_findings(where: str, text: str) -> list[str]:
+    return [
+        f"{where}: a checkout of job `{job}` leaves the job's token to the steps after it, "
+        "which run a pull request's own code; add `persist-credentials: false`"
+        for job, inputs in _inputs_of(_CHECKOUT, text, where)
+        if _inline(inputs, "persist-credentials").lower() != "false"
+    ]
+
+
+def _uv_version_findings(where: str, text: str) -> list[str]:
+    """Each set-up step reads uv's one exact version from the workflow's own `env:`.
+
+    A job or a step that sets the name again hides that version: GitHub takes the nearest one.
+    The names are compared without their letter case, as a Windows machine reads them.
+    """
+    top = _mapping(text.splitlines(), where)
+    shared = _mapping(_block(top, "env", where), where) if "env" in top else {}
+    names: dict[str, _Value] = {"env": {key: _inline(shared, key) for key in shared}}
+    findings: list[str] = []
+    read: set[str] = set()
+    for job, inputs in _inputs_of(_SETUP_UV, text, where):
+        raw = _inline(inputs, "version")
+        read.update(name.casefold() for name in _ENV_NAME.findall(raw))
+        if "${{" not in raw or _ONE_VERSION.fullmatch(_filled_in(raw, names)) is None:
+            findings.append(
+                f"{where}: job `{job}` sets uv up with `version: {raw}`; read one exact "
+                "version from the workflow's own `env:`, or a release of uv can turn a run "
+                "red with no change here"
+            )
+    findings += [
+        f"{where}: `{name}` of the workflow's own `env:` is set again in job `{job}`, so the "
+        "job can run on another uv"
+        for job, entries in (*_job_keys(text, where).items(), *_job_steps(text, where))
+        if "env" in entries
+        for name in _mapping(_block(entries, "env", f"{where} job `{job}`"), where)
+        if name.casefold() in read
+    ]
+    return findings
+
+
+def _builder_findings(where: str, text: str) -> list[str]:
+    """What builds the kit in each sync has one exact version, and uv's is never named here."""
+    project = tomllib.loads(text)
+    requires: list[str] = project["build-system"]["requires"]
+    findings = [
+        f"{where}: `{requirement}` names no one version, and uv.lock holds none for it, so a "
+        "release of it can fail a sync with no change here; write `<name>==<version>`"
+        for requirement in requires
+        if re.fullmatch(rf"[\w.-]+=={_ONE_VERSION.pattern}", requirement) is None
+    ]
+    if "required-version" in project.get("tool", {}).get("uv", {}):
+        findings.append(f"{where}: {_REQUIRED_UV}")
+    return findings
+
+
+def _uv_toml_findings(path: Path) -> list[str]:
+    """The same rule for a `uv.toml`, where there is one."""
+    settings = tomllib.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    return [f"{path.name}: {_REQUIRED_UV}"] if "required-version" in settings else []
+
+
+def _minutes(entries: _Entries, where: str) -> int:
+    """`timeout-minutes` as a number; 0 when the key is absent."""
+    raw = _inline(entries, "timeout-minutes") or "0"
+    if not raw.isdecimal():
+        raise ValueError(f"cannot read {where}: `timeout-minutes: {raw}`")
+    return int(raw)
+
+
+def _limit_findings(where: str, text: str) -> list[str]:
+    """The gate job ends a hang by itself, and its suite, the longest step, ends first.
+
+    A step at its limit fails under its own name. A job at its limit is cancelled, which is also
+    how a run ends that a newer push replaced.
+    """
+    job_where = f"{where} job `{_GATE_JOB}`"
+    suites = [
+        step
+        for job, step in _job_steps(text, where)
+        if job == _GATE_JOB and "pytest" in _inline(step, "run").split()
+    ]
+    if not suites:
+        return [f"{job_where} runs no pytest, so nothing was checked"]
+    limit = _minutes(_job_keys(text, where)[_GATE_JOB], job_where)
+    return [
+        f"{job_where} has a limit of {limit} minutes and its suite one of {minutes} (0: "
+        "none); give the job a limit and the suite a shorter one, neither above "
+        f"{_GITHUB_LIMIT}, where GitHub ends the job by itself"
+        for minutes in (_minutes(suite, job_where) for suite in suites)
+        if not 0 < minutes < limit <= _GITHUB_LIMIT
+    ]
+
+
+def _asked(where: str, text: str, *runs: _Run) -> tuple[_Run, ...]:
+    """The planted runs a rule works out, which have to stand for each event of `on:`.
+
+    An event counts by its name: another branch under `push:` is not seen.
+    """
+    events = [run.github["event_name"] for run in runs]
+    for trigger in _read_workflow(text, where).triggers:
+        if trigger not in events:
+            raise ValueError(
+                f"cannot read {where}: `on:` holds `{trigger}`, and no planted run stands for "
+                "it; plant two, as for `main`"
+            )
+    return runs
+
+
+def _concurrency_findings(where: str, text: str) -> list[str]:
+    """A new push to a pull request ends its older run, and nothing ends a run of `main`.
+
+    A shared group alone can end a run: GitHub drops the one that waits in it when the next one
+    comes, whatever `cancel-in-progress` says
+    (https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency).
+    So no two runs may share one but those of this workflow for one pull request.
+    """
+    runs = _asked(where, text, _NEWER, _SCAN, _OTHER, _MAIN, _NEXT)
+    top = _mapping(text.splitlines(), where)
+    keys = _mapping(_block(top, "concurrency", where), f"{where} `concurrency:`")
+    if set(keys) != {"group", "cancel-in-progress"}:
+        raise ValueError(f"cannot read {where}: `concurrency:` with {', '.join(keys)}")
+
+    def group(run: _Run) -> str:
+        return _filled_in(_inline(keys, "group"), {"github": run.github}).casefold()
+
+    def cancels(run: _Run) -> bool:
+        flag = _bare(_inline(keys, "cancel-in-progress"))
+        return _worked_out(flag, {"github": run.github}) is True
+
+    findings = [
+        f"{where}: {one.what} and {two.what} share the group `{group(one)}`, so one can end "
+        "the other"
+        for one, two in combinations(runs, 2)
+        if group(one) == group(two)
+    ]
+    if group(_OLDER) != group(_NEWER) or not cancels(_NEWER):
+        findings.append(f"{where}: {_OLDER.what} goes on after a new push to it")
+    if cancels(_MAIN):
+        findings.append(
+            f"{where}: {_MAIN.what} works out as one that cancels; only a pull request's does"
+        )
+    findings += [
+        f"{where}: job `{job}` has a `concurrency:` of its own, which can end a job of `main`"
+        for job, entries in _job_keys(text, where).items()
+        if "concurrency" in entries
+    ]
+    return findings
+
+
+def _holds(raw: str, run: _Run, state: str) -> bool:
+    """Whether an `if:` is true; GitHub adds `success()` to one that asks for no status."""
+    condition, status = _bare(raw), _status(state)
+    asks = not status.keys().isdisjoint(_TOKEN.findall(condition))
+    value = bool(_worked_out(condition, {"github": run.github}, status))
+    return value and (asks or status["success"])
+
+
+def _condition_findings(where: str, text: str) -> list[str]:
+    """An `if:` here only keeps a step going after a failure, in a run that is not cancelled.
+
+    One that is false for an event leaves its step or job out of that event's runs, and nothing
+    turns red. One that is true in a cancelled run keeps the run going that a push replaced.
+    """
+    runs = _asked(where, text, _NEWER, _MAIN)
+    return [
+        f"{where}: in job `{job}`, `if: {_inline(entries, 'if')}` is {held} in {run.what}, "
+        f"{when}; it has to be true until the run is cancelled, and false from then on"
+        for job, entries in (*_job_keys(text, where).items(), *_job_steps(text, where))
+        if "if" in entries
+        for run in runs
+        for state, when in _STATES.items()
+        if (held := _holds(_inline(entries, "if"), run, state))
+        is (state == "cancelled")
+    ]
+
+
 def _sample_uses(text: str) -> list[str]:
     """Every `uses:` value inside the document's fenced yaml blocks; no other line is read."""
     found: list[str] = []
@@ -725,6 +1128,250 @@ _PLANTS: dict[str, _Plant] = {
         _docs_pin_findings,
         ("sharing-usage-with-a-team.md", "actions/setup-python@v7"),
     ),
+    "a-checkout-that-keeps-the-token": _Plant(
+        _CI,
+        r"^          persist-credentials: false\n",
+        "",
+        _credential_findings,
+        ("a checkout of job `checks`", "`persist-credentials: false`"),
+    ),
+    "the-last-checkout-keeps-the-token": _Plant(
+        _CI,
+        r"(?s)\A(.*)^          persist-credentials: false\n",
+        r"\1",
+        _credential_findings,
+        ("a checkout of job `portability`",),
+    ),
+    "a-checkout-in-other-letters-keeps-the-token": _Plant(
+        _CI,
+        r"(?s)^(      - uses: )(?i:actions/checkout)(@.*?)^          persist-credentials: false\n",
+        r"\1Actions/Checkout\2",
+        _credential_findings,
+        ("a checkout of job `checks`",),
+    ),
+    "a-set-up-step-with-no-version": _Plant(
+        _CI,
+        r"^          version: \$\{\{ env\.UV_VERSION \}\}\n",
+        "",
+        _uv_version_findings,
+        ("job `checks` sets uv up with `version: `",),
+    ),
+    "the-last-set-up-step-with-no-version": _Plant(
+        _CI,
+        r"(?s)\A(.*)^          version: \$\{\{ env\.UV_VERSION \}\}\n",
+        r"\1",
+        _uv_version_findings,
+        ("job `portability` sets uv up with `version: `",),
+    ),
+    "a-set-up-step-with-its-own-version": _Plant(
+        _CI,
+        r"^(          version: )\$\{\{ env\.UV_VERSION \}\}$",
+        r'\g<1>"0.14.0"',
+        _uv_version_findings,
+        ("job `checks` sets uv up with `version: 0.14.0`",),
+    ),
+    "the-newest-uv-by-name": _Plant(
+        _CI,
+        r"^(  UV_VERSION: ).*$",
+        r"\1latest",
+        _uv_version_findings,
+        ("read one exact version",),
+    ),
+    "a-uv-before-its-release": _Plant(
+        _CI,
+        r"^(  UV_VERSION: ).*$",
+        r'\g<1>"0.14.0rc1"',
+        _uv_version_findings,
+        ("read one exact version",),
+    ),
+    "another-uv-in-one-job": _Plant(
+        _CI,
+        r"^(    env:\n)",
+        '\\1      UV_VERSION: "0.13.17"\n',
+        _uv_version_findings,
+        ("`UV_VERSION`", "is set again", "job `checks`"),
+    ),
+    "another-uv-in-other-letters": _Plant(
+        _CI,
+        r"(?s)\A(.*^    env:\n)",
+        '\\1      uv_version: "0.13.17"\n',
+        _uv_version_findings,
+        ("`uv_version`", "is set again", "job `portability`"),
+    ),
+    "another-uv-under-a-quoted-name": _Plant(
+        _CI,
+        r"^(    env:\n)",
+        '\\1      "UV_VERSION": "0.13.17"\n',
+        _uv_version_findings,
+        (),
+    ),
+    "another-uv-in-the-inline-env-of-a-step": _Plant(
+        _CI,
+        r"^(      - name: Install uv\n)",
+        "\\1        env: {UV_VERSION: latest}\n",
+        _uv_version_findings,
+        (),
+    ),
+    "a-builder-with-no-version": _Plant(
+        _PYPROJECT,
+        r'^(requires = \["hatchling)==[\d.]+',
+        r"\1",
+        _builder_findings,
+        ("pyproject.toml", "`hatchling` names no one version"),
+    ),
+    "a-second-builder-with-no-one-version": _Plant(
+        _PYPROJECT,
+        r'^(requires = \["hatchling==[\d.]+")',
+        r'\1, "hatch-vcs==0.5.0.*"',
+        _builder_findings,
+        ("`hatch-vcs==0.5.0.*` names no one version",),
+    ),
+    "a-uv-version-in-pyproject": _Plant(
+        _PYPROJECT,
+        r"^\[build-system\]$",
+        '[tool.uv]\nrequired-version = "==0.14.0"\n\n[build-system]',
+        _builder_findings,
+        ("pyproject.toml", "`required-version`"),
+    ),
+    "a-gate-job-with-no-limit": _Plant(
+        _CI,
+        r"^    timeout-minutes: \d+\n",
+        "",
+        _limit_findings,
+        ("has a limit of 0 minutes",),
+    ),
+    "a-gate-job-with-no-suite": _Plant(
+        _CI,
+        r"^(        run: uv run )pytest$",
+        r"\1ruff check .",
+        _limit_findings,
+        ("job `checks` runs no pytest, so nothing was checked",),
+    ),
+    "a-suite-with-no-limit": _Plant(
+        _CI,
+        r"^        timeout-minutes: \d+\n(        run: uv run pytest\n)",
+        r"\1",
+        _limit_findings,
+        ("its suite one of 0",),
+    ),
+    "a-suite-with-as-much-time-as-its-job": _Plant(
+        _CI,
+        r"(?s)^(    timeout-minutes: )\d+(\n.*?^        timeout-minutes: )(\d+)$",
+        r"\g<1>\3\2\3",
+        _limit_findings,
+        ("give the job a limit and the suite a shorter one",),
+    ),
+    "a-limit-with-a-fraction": _Plant(
+        _CI,
+        r"^(    timeout-minutes: \d+)$",
+        r"\1.5",
+        _limit_findings,
+        (),
+    ),
+    "the-cancel-condition-turned-round": _Plant(
+        _CI,
+        r"^(  cancel-in-progress: .*) == ",
+        r"\1 != ",
+        _concurrency_findings,
+        ("goes on after a new push", "works out as one that cancels"),
+    ),
+    "every-run-cancels": _Plant(
+        _CI,
+        r"^(  cancel-in-progress: ).*$",
+        r"\1true",
+        _concurrency_findings,
+        ("a run of `main` works out as one that cancels",),
+    ),
+    "one-group-for-main": _Plant(
+        _CI,
+        r"^(  group: ).*$",
+        r"\1${{ github.workflow }}-${{ github.ref }}",
+        _concurrency_findings,
+        ("a run of `main` and the run of the next push to `main` share the group",),
+    ),
+    "one-group-for-a-branch-name": _Plant(
+        _CI,
+        r"^(  group: .*)github\.event\.pull_request\.number",
+        r"\1github.head_ref",
+        _concurrency_findings,
+        ("newest push and a run of another pull request share the group",),
+    ),
+    "one-group-for-two-workflows": _Plant(
+        _CI,
+        r"^(  group: )\$\{\{ github\.workflow \}\}-",
+        r"\1",
+        _concurrency_findings,
+        ("newest push and that push's run of another workflow share the group",),
+    ),
+    "a-group-for-each-run": _Plant(
+        _CI,
+        r"^(  group: ).*$",
+        r"\1${{ github.workflow }}-${{ github.run_id }}",
+        _concurrency_findings,
+        ("goes on after a new push",),
+    ),
+    "a-group-of-one-job": _Plant(
+        _CI,
+        r"^(  checks:\n    runs-on: .*\n)",
+        "\\1    concurrency: suite\n",
+        _concurrency_findings,
+        ("job `checks` has a `concurrency:` of its own",),
+    ),
+    "a-queue-in-the-group": _Plant(
+        _CI, r"^(concurrency:\n)", "\\1  queue: max\n", _concurrency_findings, ()
+    ),
+    "no-concurrency": _Plant(
+        _CI, r"^concurrency:\n(?:  .*\n)+", "", _concurrency_findings, ()
+    ),
+    "a-group-for-an-event-with-no-planted-run": _Plant(
+        _CI,
+        r"^(  pull_request:\n)",
+        '\\1  schedule:\n    - cron: "17 4 * * 1"\n',
+        _concurrency_findings,
+        (),
+    ),
+    "a-condition-for-an-event-with-no-planted-run": _Plant(
+        _CI,
+        r"^(  pull_request:\n)",
+        "\\1  workflow_dispatch:\n",
+        _condition_findings,
+        (),
+    ),
+    "a-step-that-starts-in-a-cancelled-run": _Plant(
+        _CI,
+        r"^(        if: \$\{\{ )!cancelled\(\)",
+        r"\1always()",
+        _condition_findings,
+        ("in job `portability`", "is True", "once it is cancelled"),
+    ),
+    "a-step-left-out-after-a-failure": _Plant(
+        _CI,
+        r"^(        if: \$\{\{ )!cancelled\(\)",
+        r"\1github.event_name != ''",
+        _condition_findings,
+        ("is False", "after a step has failed"),
+    ),
+    "a-step-left-out-for-an-event": _Plant(
+        _CI,
+        r"^(        if: \$\{\{ !cancelled\(\))",
+        r"\1 && github.event_name == 'push'",
+        _condition_findings,
+        ("is False in the run of a pull request's newest push, while every step",),
+    ),
+    "a-condition-over-two-lines": _Plant(
+        _CI,
+        r"^(        if: \$\{\{ !cancelled\(\) \}\})$",
+        r"\1\n          && github.event_name == 'push'",
+        _condition_findings,
+        (),
+    ),
+    "a-job-left-out-for-an-event": _Plant(
+        _CI,
+        r"^(  checks:\n)",
+        "\\1    if: github.event_name == 'pull_request'\n",
+        _condition_findings,
+        ("in job `checks`", "is False in a run of `main`, while every step passes"),
+    ),
 }
 
 _WORKFLOW_CHECKS: dict[str, Callable[[str, str], list[str]]] = {
@@ -732,6 +1379,16 @@ _WORKFLOW_CHECKS: dict[str, Callable[[str, str], list[str]]] = {
     "permissions": _permission_findings,
     "pins": _pin_findings,
     "locked-sync": _sync_findings,
+    "credentials": _credential_findings,
+}
+
+# The rules of one file: another workflow may need other limits, or try the newest uv on purpose.
+_LIVE_CHECKS: dict[str, tuple[Path, Callable[[str, str], list[str]]]] = {
+    "uv-version": (_CI, _uv_version_findings),
+    "builder": (_PYPROJECT, _builder_findings),
+    "time-limits": (_CI, _limit_findings),
+    "concurrency": (_CI, _concurrency_findings),
+    "conditions": (_CI, _condition_findings),
 }
 
 
@@ -745,13 +1402,27 @@ def test_the_live_workflows_pass_each_check(name: str) -> None:
     assert not findings, "\n".join(findings)
 
 
+@pytest.mark.parametrize("name", list(_LIVE_CHECKS))
+def test_the_live_file_passes_its_own_check(name: str) -> None:
+    surface, check = _LIVE_CHECKS[name]
+    findings = check(_where(surface), surface.read_text(encoding="utf-8"))
+    assert not findings, "\n".join(findings)
+
+
 def test_the_reader_sees_pins_and_a_sync_in_the_live_workflows() -> None:
-    """The floor under the pin and sync checks: over no `uses:` and no sync, both pass blind."""
+    """The floor under the pin and sync checks: over no `uses:` and no sync, both pass blind.
+
+    The checks of a step's inputs find their steps another way: both ways find as many.
+    """
     workflows = _live_workflows()
     pins = [uses for where, text in workflows for uses in _uses_values(text, where)]
     syncs = [cmd for where, text in workflows for cmd in _sync_commands(text, where)]
     assert pins, f"read no `uses:` in {len(workflows)} workflow file(s)"
     assert syncs, f"read no `uv sync` step in {len(workflows)} workflow file(s)"
+    for action in (_CHECKOUT, _SETUP_UV):
+        read = [_inputs_of(action, text, where) for where, text in workflows]
+        pinned = [uses for uses in pins if _is_use_of(action, uses)]
+        assert sum(map(len, read)) == len(pinned) > 0, (action, read, pinned)
 
 
 def test_dependabot_moves_every_pinned_ecosystem() -> None:
@@ -868,12 +1539,97 @@ def test_a_shape_the_policy_reader_cannot_read_fails_loudly(workflow: str) -> No
         _read_workflow(workflow, "planted")
 
 
+@pytest.mark.parametrize(
+    ("expression", "value"),
+    [
+        ("'' || 'b'", "b"),
+        ("'a' && 'b'", "b"),
+        ("'' && 'b'", ""),
+        ("'a' || '' && ''", "a"),
+        ("('a' || '') && ''", ""),
+        ("'PUSH' == 'push' && 'b'", "b"),
+        ("'a' != 'b' && 'it''s'", "it's"),
+        ("!('a' != 'b')", False),
+        ("!cancelled() && github.event_name", "pull_request"),
+        ("github.event.pull_request.number || github.run_id", 41),
+        ("github.event.pull_request && github.ref", "refs/pull/41/merge"),
+    ],
+)
+def test_an_expression_is_worked_out_as_github_does(
+    expression: str, value: str | int | bool
+) -> None:
+    names: dict[str, _Value] = {"github": _NEWER.github}
+    assert _worked_out(expression, names, _status("success")) == value
+
+
+def test_what_an_event_does_not_have_is_null_and_leaves_no_text() -> None:
+    push: dict[str, _Value] = {"github": _MAIN.github}
+    assert _worked_out("github.event.pull_request.number", push) is None
+    assert _filled_in("a-${{ github.event.pull_request.number }}-b", push) == "a--b"
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "",
+        "'a' 'b'",
+        "('a'",
+        "'' == '",
+        "github.event.pull_request.number < 50",
+        "github.event.pull_request.number == '41'",
+        "contains(github.ref, 'main')",
+        "github.event_nam || 'push'",
+        "secrets.TOKEN",
+        "github.event",
+        "cancelled",
+        "github.ref }} == ${{ github.head_ref",
+    ],
+)
+def test_an_expression_the_reader_cannot_work_out_fails_loudly(expression: str) -> None:
+    with pytest.raises(ValueError, match="cannot read the expression"):
+        _worked_out(expression, {"github": _NEWER.github}, _status("success"))
+
+
+def test_a_status_function_is_read_in_a_condition_only() -> None:
+    """GitHub knows these functions in an `if:` alone, so a group that calls one is refused."""
+    with pytest.raises(ValueError, match="cannot read the expression"):
+        _filled_in("${{ cancelled() }}", {"github": _NEWER.github})
+
+
 def test_a_job_that_calls_a_reusable_workflow_is_held_to_the_pin_shape() -> None:
     """No live job calls one, so no plant reaches this branch of the pin check."""
     call = "owner/repo/.github/workflows/shared.yml@v1"
     workflow = f"{_ON}jobs:\n  call:\n    uses: {call}\n"
     findings = _pin_findings("planted", workflow)
     assert len(findings) == 1 and f"`{call}`" in findings[0], findings
+
+
+@pytest.mark.parametrize(("name", "found"), [("UV_VERSION", 1), ("X", 0)])
+def test_a_job_may_set_again_what_no_set_up_step_reads(name: str, found: int) -> None:
+    workflow = (
+        f'{_ON}env:\n  UV_VERSION: "0.14.0"\n  X: "1"\n'
+        f'jobs:\n  j:\n    env:\n      {name}: "0.13.17"\n    steps:\n'
+        f"      - uses: {_SETUP_UV}@{'0' * 40} # v1\n"
+        "        with:\n          version: ${{ env.UV_VERSION }}\n"
+    )
+    findings = _uv_version_findings("planted", workflow)
+    assert len(findings) == found, findings
+
+
+@pytest.mark.parametrize(("minutes", "found"), [(360, 0), (361, 1)])
+def test_a_job_limit_is_no_longer_than_githubs_own(minutes: int, found: int) -> None:
+    live = _CI.read_text(encoding="utf-8")
+    planted = re.sub(r"(?m)^(    timeout-minutes: )\d+$", rf"\g<1>{minutes}", live)
+    findings = _limit_findings(_where(_CI), planted)
+    assert len(findings) == found, findings
+
+
+def test_a_uv_toml_names_no_version_of_uv(tmp_path: Path) -> None:
+    """uv reads a `uv.toml` in place of `[tool.uv]`, so the rule of pyproject.toml holds there."""
+    planted = tmp_path / "uv.toml"
+    planted.write_text('required-version = "==0.14.0"\n', encoding="utf-8")
+    assert "`required-version`" in "\n".join(_uv_toml_findings(planted))
+    assert _uv_toml_findings(_PYPROJECT.with_name("uv.toml")) == []
 
 
 def test_the_report_cells_test_the_python_they_name() -> None:

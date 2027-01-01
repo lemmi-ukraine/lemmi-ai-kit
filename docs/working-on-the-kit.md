@@ -933,7 +933,12 @@ CI's gates run on Linux: the job `checks` with the Python that `.python-version`
 report until it met the second row of the table below. `tests/test_ci_workflow_policy.py` fails when
 a run could pass over it: `continue-on-error` or an `if:`, on the job or on a step, or a
 command that names no Python or the pinned one. A newer Python than the job's starts as a cell of the
-report, with no counted runs.
+report, with no counted runs. Every job works with the uv that `UV_VERSION` names at the top of the
+workflow, raised by hand as well. Each release of uv can fetch
+[a fixed list of Pythons](https://docs.astral.sh/uv/concepts/python-versions/#installing-a-python-version),
+so only a newer uv fetches a newer Python, or a newer patch of one. A job whose machine has the Python it
+asks for runs on [the machine's own](https://docs.astral.sh/uv/concepts/python-versions/#adjusting-python-version-preferences),
+whatever its patch: the `platform` line of its log, below, names the one that ran.
 
 The `portability` job in `.github/workflows/ci.yaml` runs the same suite on Windows and macOS with the
 pinned Python, on every pull request and every push to `main`. The job carries `continue-on-error`, so
@@ -967,7 +972,8 @@ Python. A search for the old command missed three starts that a project could st
 list in the spec's scope with each part's command; before the review, each start has a test or a
 line that names it out of scope.
 
-Read a run in two steps, with the run's id from `gh run list --workflow ci.yaml`:
+Read a run in two steps, with the run's id from `gh run list --workflow ci.yaml`. On a pull request take
+the newest run: a new push cancels the run of the push before it.
 
 ```bash
 gh run view <run id> --json conclusion,jobs -q '.conclusion, (.jobs[] | [.databaseId, .conclusion, .name] | @tsv)'
@@ -1005,8 +1011,10 @@ measured. A test that fails in such a run is the cell's own failure, because the
 in `checks`. Two kinds are named and left out: one that only the hosted image causes, and one that
 is gone in the next counted run with no change between them that touches it. Never run a cell again
 on a commit of `main`: a re-run, even of one job, makes the whole run a second attempt, and the run
-then no longer shows that the gates passed at the first. A pull request's run may be run again.
-Each cell is judged alone:
+then no longer shows that the gates passed at the first. Of a pull request, run only the newest run
+again: an older one would cancel it while it goes on. That follows from
+[GitHub's rule for runs of one group](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
+and was not tried. Each cell is judged alone:
 
 | What the cell shows | What happens to it |
 |---|---|
