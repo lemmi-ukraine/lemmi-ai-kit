@@ -879,7 +879,8 @@ def commit(root: Path) -> None:
 
 def close(folder: Path, *flags: str) -> list[str]:
     """The lines of `close_state.py --finished`, the last one cut after its answer; the line on the
-    list of open faults (test_close_state_faults.py) is checked to be there and left out."""
+    list of open faults (test_close_state_faults.py) is checked to be there and left out, as are the
+    lines on the checks (test_close_state_checks.py)."""
     done = subprocess.run(
         [
             sys.executable,
@@ -902,7 +903,7 @@ def close(folder: Path, *flags: str) -> list[str]:
     lines = done.stdout.splitlines()
     assert lines[-1].startswith("Safe to close: "), done.stdout
     assert lines[-2].startswith(("Faults: ", "Project step (")), done.stdout
-    lines = [line for line in lines if not line.startswith("Faults: ")]
+    lines = [line for line in lines if not line.startswith(("Faults: ", "Checks"))]
     answer = "no" if lines[-1].startswith("Safe to close: no - ") else "yes"
     return [*lines[:-1], answer]
 
@@ -1185,8 +1186,10 @@ sys.exit(close_state.main(sys.argv[1:]))
         timeout=120,
     )
     assert done.returncode == 0, (done.stdout, done.stderr)
-    size, reader, faults, last = done.stdout.splitlines()
+    size, *checks, reader, faults, last = done.stdout.splitlines()
     assert size.startswith("Size: could not measure: ")
+    # one on the missing checks; nothing shows that the changelog differs, so none is missed for it
+    assert [line[:8] for line in checks] == ["Checks: "] * (path == "src")
     assert reader == owed("not measured")
     assert faults.startswith("Faults: no list at "), done.stdout
     assert last.startswith("Safe to close: no - "), done.stdout

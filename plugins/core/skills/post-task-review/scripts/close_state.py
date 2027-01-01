@@ -304,6 +304,27 @@ owed and no report is there, else "finished". Any `Reader:` line but a pass or a
 reason "the fresh reader's pass is missing" before every other reason. What a change does, which no
 name shows, outranks this list on the first page of `post-task-review`; the script cannot see it.
 
+THE CHECKS AT A FINISHED TASK
+-----------------------------
+`--finished`, with a spec or without, also reads what the session noted of its checks with the neighbour
+`gate_run.py`, and which commands the repository's `AGENTS.md` marks as checks (`gate_run.marked`). Below
+the size's line stand, with several repositories each as `Checks (<name>): `,
+
+    Checks: passed: <command> (<last line of its output>; <when>)
+    Checks: passed before <path> and <n> more changed: <command>
+    Checks: FAILED: <command> (exit <n>, <when>)
+    Checks: no result: <command> (started <when>)
+    Checks: no record of <command>, <command> (AGENTS.md marks <m> of its <n> commands; the records
+        are the session's own)
+
+The newest run of a command counts. What the files held at its start is held against what they hold now,
+never their times: a commit, or a close in another worktree, makes no pass old; an edit of a file of the
+task does, also one during the run, while other changed files are only counted. No line makes the last
+one `no`. A check that failed on the files as they are, or has no result, puts the note "a recorded check
+failed or has no result" behind "finished". The session that reports wrote the records itself: they help
+against forgetting, not against deceit. The page `references/recording-checks.md` says what to do about
+each line.
+
 THE LIST OF OPEN FAULTS AT A FINISHED TASK
 ------------------------------------------
 `--finished`, with a spec or without, also reads the change's list of open faults,
@@ -2563,11 +2584,12 @@ def report_groups(args: argparse.Namespace, groups: list[Group]) -> int:
     faults, held = faults_state(
         size, listed_at, shown_place(listed_at, Path.cwd()), folders
     )
+    checks, red = check_state(size, slug)
     # they come before the reasons given before they existed
     reasons[:0] = [reason for reason in (missing_pass, held) if reason is not None]
     if finished is not None:
-        notes.insert(0, finished)
-    for line in [*size.lines, *reader, *faults, *project_step_lines(size)]:
+        notes[:0] = [finished, *red]
+    for line in [*size.lines, *checks, *reader, *faults, *project_step_lines(size)]:
         print(line)
     if reasons:
         print(f"Safe to close: no - {'; '.join(reasons)}; {'; '.join(notes)}")
@@ -2732,6 +2754,7 @@ def report(args: argparse.Namespace) -> int:
     faults, held = faults_state(
         size, listed_at, shown_place(listed_at, root), [root, *([kit] if kit else [])]
     )
+    checks, red = check_state(size, args.slug)
     # they come before the reasons given before they existed
     reasons[:0] = [reason for reason in (missing_pass, held) if reason is not None]
     notes = [
@@ -2750,8 +2773,8 @@ def report(args: argparse.Namespace) -> int:
             f"{len(ignored)} task path(s) git-ignored (kept on disk, never committed): {shown}",
         )
     if finished is not None:
-        notes.insert(0, finished)
-    for line in [*size.lines, *reader, *faults, *project_step_lines(size)]:
+        notes[:0] = [finished, *red]
+    for line in [*size.lines, *checks, *reader, *faults, *project_step_lines(size)]:
         print(line)
     if reasons:
         print(f"Safe to close: no - {'; '.join(reasons)}; {'; '.join(notes)}")
@@ -3710,6 +3733,35 @@ def faults_state(
     many = "s" if len(still) > 1 else ""
     held = f"{len(still)} open fault{many}" if faults_hold(folders) else None
     return [line, *readers], held
+
+
+def check_state(finish: Finished, slug: str) -> tuple[list[str], list[str]]:
+    """The `Checks:` lines of a finished task, those of each measured repository (`gate_run.lines_of`),
+    and the note for the last line when a recorded check failed on the files as they are or has no
+    result. What cannot be read is said and is no reason to lose the closing line."""
+    if not finish.checked:
+        return [], []
+    import gate_run  # the neighbour in this folder, which Python searches first
+
+    lines: list[str] = []
+    red = False
+    for folder, changed, paths, shown_as in finish.places:
+
+        def of_the_task(
+            path: str, changed: list[str] = changed, paths: list[str] = paths
+        ) -> bool:
+            return path in changed or any(names_path(path, each) for each in paths)
+
+        try:
+            found, bad = gate_run.lines_of(
+                folder, checks_place(folder, slug), changed, of_the_task
+            )
+        except Exception as exc:  # whatever a record holds, the closing line stays
+            found, bad = [f"could not be read: {exc or type(exc).__name__}"], False
+        name = f"Checks ({shown_as.rstrip('/')})" if shown_as else "Checks"
+        lines += [one_line(f"{name}: {line}") for line in found]
+        red = red or bad
+    return lines, ["a recorded check failed or has no result"] if red else []
 
 
 def stop_run(signum: int, frame: FrameType | None) -> None:

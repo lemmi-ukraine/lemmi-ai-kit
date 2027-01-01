@@ -84,6 +84,9 @@ for the ten steps in the report.
 - The same command prints `Faults: …`: whether the change has a list of the faults that somebody wrote down
   and nobody ended, and what stands open on it. It never makes the last line `no`, unless your `AGENTS.md`
   holds the line `Open faults: hold`.
+- The same command prints `Checks: …`: each check that the session recorded, whether your files are still those
+  it ran on, and each check that your `AGENTS.md` marks and nobody recorded. None of these lines makes the last
+  one `no`. To mark a command write `# lint`, `# type check` or `# tests` above it.
 - A small fix also corrects the tests, test cases and test plans it makes untrue. A project that keeps
   written cases outside `.specs/` says where, in one sentence of its `AGENTS.md`.
 - **The session retrospective and the lesson consolidation are a pack of their own.** On Codex and on Claude Code before 2.1.331

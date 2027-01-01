@@ -2,7 +2,7 @@
 commands `AGENTS.md` marks as checks.
 
 Each case runs the script as a session calls it, in a repository made for the case, and then reads the
-record. Every repository
+record. What the close makes of the records is tested in `test_close_state_checks.py`. Every repository
 here holds a `.ai/` of its own, or stands in a made-up team project: the kit's project is looked for
 upwards, and a folder above the tests' own must never get a record.
 """

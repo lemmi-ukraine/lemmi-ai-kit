@@ -114,8 +114,8 @@ def _without_note(
     """A call without `--finished` prints one line more, `Not checked: …`, above what it printed
     before. It is checked here, whole, and taken off, so that every test
     still compares the rest byte for byte; nothing is printed with exit 2, and so nothing is taken.
-    With `--finished` the one line `Faults: …` is taken off the same way: its cases stand in
-    test_close_state_faults.py."""
+    With `--finished` the one line `Faults: …` is taken off the same way, and so are the lines
+    `Checks: …`: their cases stand in test_close_state_faults.py and test_close_state_checks.py."""
     done.stdout = _without_note_text(done.stdout, flags)
     return done
 
@@ -127,7 +127,7 @@ def _without_note_text(stdout: str, flags: tuple[str, ...] | list[str]) -> str:
         faults = [line for line in lines if line.startswith("Faults: ")]
         assert len(faults) == 1, stdout
         lines.remove(faults[0])
-        return "".join(lines)
+        return "".join(line for line in lines if not line.startswith("Checks"))
     if not stdout:
         return stdout
     assert stdout.startswith(_NOT_CHECKED), stdout
@@ -5862,7 +5862,7 @@ def test_nfr03_the_script_imports_the_standard_library_and_its_neighbours_only()
 ):
     allowed = set(sys.stdlib_module_names) | {"__future__"}
     expected: list[tuple[Path, set[str]]] = [
-        (_SCRIPT, {"review_weight"}),
+        (_SCRIPT, {"review_weight", "gate_run"}),
         (_SCRIPT.with_name("gate_run.py"), {"review_weight", "close_state"}),
         (_SCRIPT.with_name("review_weight.py"), set()),
     ]

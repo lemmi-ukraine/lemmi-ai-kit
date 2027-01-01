@@ -82,6 +82,7 @@ republishes the number, `find <measured paths> -type f -newer <result file>` mus
 git operation that rewrites a file makes the result read stale, which costs only a re-run. For
 committed work, write `git rev-parse 'HEAD^{tree}'` beside the result and compare it with the tree
 now. On a mismatch re-run the gate, never re-read the saved result: it only confirms the old tree.
+For the checks of your own task a script compares the files for you: [recording-checks.md](recording-checks.md).
 
 A stopped run can hold a verdict too. Before you call one unfinished, read the `F` and `E` marks in
 its progress lines and name those tests: a run stopped at 69% had shown three failures at 21%, and

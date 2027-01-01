@@ -124,10 +124,15 @@ test id, a path or a message that a terminal acts on is printed as its escape
         ends ", outside the copy" when it is, and no run follows
     logs: <folder>
         one <label>.txt per run, with all that pytest printed
+    judged: commit <id>[ and <n> file(s) that differ from it: <path>[, ...]]
+        | no commit known (<why>)
+        the code that the verdicts are about; up to 10 paths, new files too
     run <label>: exit <code>, <n> tests, <s> s: <the pytest command line>
         exit 124: stopped at the limit
     baseline: green (<n> tests) | red: <node id>[, ...]
         | collected no test (pytest exit code <code>)
+    to come: <n> runs, about <time> in all
+        reckoned from the time of the baseline, with the closing run
     plant <id>: killed by <node id>[, ...] | not killed by <node id>[, ...]
         | unusable: <reason>
     mutant <id>: killed by <node id>[, ...] | survived
@@ -610,6 +615,49 @@ def git_files(project: Path) -> list[str] | None:
     return [name for name in done.stdout.decode("utf-8").split("\0") if name]
 
 
+def state_of(project: Path) -> str:
+    """The project's last commit and the files that differ from it, new ones too: without them nobody
+    can tell later which code a saved "9 killed" is about."""
+    said: list[str] = []
+    for asked in (
+        ("rev-parse", "--short=12", "--verify", "HEAD"),
+        ("status", "--porcelain", "-z", "--no-renames", "-uall", "--", "."),
+    ):
+        try:
+            done = subprocess.run(
+                [
+                    find_program(GIT),
+                    "--no-optional-locks",
+                    "-c",
+                    "core.fsmonitor=",
+                    *asked,
+                ],
+                cwd=project,
+                capture_output=True,
+                check=False,
+                timeout=GIT_SECONDS,
+            )
+        except (FileNotFoundError, subprocess.TimeoutExpired):
+            return "no commit known (git gave no answer)"
+        if done.returncode != 0:
+            return "no commit known (the project is no git repository with a commit)"
+        said.append(done.stdout.decode("utf-8", errors="surrogateescape"))
+    commit = f"commit {said[0].strip()}"
+    changed = [entry[3:] for entry in said[1].split("\0") if entry]
+    if not changed:
+        return commit
+    shown = ", ".join(changed[:NAMED_PATHS])
+    more = len(changed) - NAMED_PATHS
+    return (
+        f"{commit} and {len(changed)} file(s) that differ from it: {shown}"
+        f"{f', and {more} more' if more > 0 else ''}"
+    )
+
+
+def about(seconds: float) -> str:
+    return f"{seconds:.0f} s" if seconds < 90 else f"{seconds / 60:.0f} min"
+
+
 def uv_python(copy: Path, limit: float) -> str | None:
     """The interpreter of the copy's own environment, which `uv run --frozen` builds in the copy's
     `.venv`: the caller's UV_PROJECT_ENVIRONMENT and VIRTUAL_ENV are dropped, so uv writes nowhere
@@ -903,6 +951,7 @@ class Runner:
         self.fired: set[str] = set()
         self.kept: frozenset[str] = frozenset()
         self.state: dict[str, str] = {}
+        self.seconds = 0.0  # what the last run took
         self.lines = lines
 
     def say(self, line: str) -> None:
@@ -1122,13 +1171,13 @@ class Runner:
         log = self.work / "logs" / f"{label}.txt"
         started = time.monotonic()
         code = run_command(command, self.copy, self.env, self.limit, log)
-        seconds = time.monotonic() - started
+        self.seconds = time.monotonic() - started
         junit = None if code is None else read_junit(junit_file)
         run = Run(code, junit, last_line(log))
         tests_run = len(junit.cases) if junit else 0
         shown = TIMED_OUT_CODE if code is None else code
         self.say(
-            f"run {label}: exit {shown}, {tests_run} tests, {seconds:.2f} s: {shlex.join(command)}"
+            f"run {label}: exit {shown}, {tests_run} tests, {self.seconds:.2f} s: {shlex.join(command)}"
         )
         return run
 
@@ -1279,6 +1328,8 @@ class Runner:
         if not self.baseline():
             return self.finish(EXIT_NOT_MEASURED)
         self.check_selections()
+        runs = len(self.defs.mutants) + 1  # each mutant, then the unchanged tests again
+        self.say(f"to come: {runs} runs, about {about(runs * self.seconds)} in all")
         if not self.plant():
             return self.finish(EXIT_NOT_MEASURED)
         for mutant in self.defs.mutants:
@@ -1354,6 +1405,7 @@ def run(args: argparse.Namespace, lines: list[str]) -> int:
         runner.choose_interpreter(args.python)
         gone = " (removed at the end)" if temporary and not args.keep else ""
         runner.say(f"logs: {work / 'logs'}{gone}")
+        runner.say(f"judged: {state_of(project)}")
         code = runner.measure()
         if temporary and args.keep:
             print(f"work folder kept: {harmless(str(work))}", flush=True)

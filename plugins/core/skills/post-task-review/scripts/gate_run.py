@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Note which files a check ran on and how it ended.
+"""Note which files a check ran on and how it ended, for the lines `Checks: ...` of a close.
 
 WHY THIS EXISTS
 ---------------
@@ -7,7 +7,7 @@ WHY THIS EXISTS
 before the last change and a check that nobody started all read the same in a report. This script
 starts no check: the session runs each one itself. It calls the script before the check, which notes
 what the project's files hold, and behind it, which notes how the check ended, its last line and what
-changed meanwhile.
+changed meanwhile. `close_state.py --finished` compares the notes with the files as they are then.
 
 The session that reports writes the notes itself: they help against forgetting, not against deceit.
 
@@ -20,7 +20,8 @@ USAGE
 Both calls run in the repository that the check reads. `--output` is the file that the check writes to,
 and ties an `end` to its `start`. Nothing stands behind the check, no `| tail` and no `| tee`: `$?` would
 be the exit code of that program, and a failed check would be noted as passed. `end` prints the last
-line of a check that passed.
+line of a check that passed. The page `references/recording-checks.md` says when to record a check, and
+what the lines of the close mean.
 
 A record is one file, `.ai/tmp/checks/<slug>/<time>-<n>.json`, in the project where the reader's report of
 the task would lie (`close_state.checks_place`); a `.gitignore` beside it keeps git from listing it. It
@@ -44,7 +45,7 @@ import os
 import re
 import sys
 import time
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import NamedTuple
 
@@ -365,6 +366,105 @@ def belongs(ran: str, check: str) -> bool:
         any(word == each or each.startswith(f"{word}/") for each in left)
         for word in name_of(check)
     )
+
+
+# --- the lines of the close -----------------------------------------------------------------------
+
+
+def marks_line(found: Marked, ran: Iterable[str]) -> str:
+    """The last of the lines: which marked checks have no record."""
+    source = found.source or "AGENTS.md"
+    checks = [command for command, is_check in found.commands.items() if is_check]
+    if found.example:
+        return (
+            f"{source} still has the line `TODO(project)` above its commands, so none counts as "
+            "marked: take it out once they are the project's own"
+        )
+    if not checks:
+        return (
+            f"{source} marks no command as a check ({len(found.commands)} read): write `# lint`, "
+            "`# type check` or `# tests` above each that is one"
+        )
+    of = f"{len(checks)} of its {len(found.commands)} commands; the records are the session's own"
+    missing: dict[tuple[str, ...], str] = {}
+    for check in checks:
+        if not any(belongs(each, check) for each in ran):
+            missing.setdefault(name_of(check), check)
+    if missing:
+        return f"no record of {', '.join(missing.values())} ({source} marks {of})"
+    return f"every check that {source} marks stands above ({of})"
+
+
+def and_more(paths: Sequence[str]) -> str:
+    return paths[0] + (f" and {len(paths) - 1} more" if len(paths) > 1 else "")
+
+
+def lines_of(
+    top: Path, folder: Path, changed: Sequence[str], of_the_task: Callable[[str], bool]
+) -> tuple[list[str], bool]:
+    """What the close says of the checks in the repository `top`, whose records lie in `folder`, and
+    whether a recorded one failed on the files as they are or has no result. `changed` are the files
+    that the task changed."""
+    records, unread = read_records(folder)
+    ours = repository_name(top) if records else ""
+    runs: dict[str, list[Record]] = {}  # by command, the one that ran last at the end
+    for record in sorted(records.values(), key=lambda each: each.started):
+        if record.repository == ours:
+            runs[record.check] = [*runs.pop(record.check, []), record]
+    now: State = state_now(top) if runs else ("", {})
+    lines: list[str] = []
+    ran: list[str] = []
+    old: dict[str, str] = {}
+    holding: set[tuple[str, ...]] = set()
+    bad = False
+    for check, (*before, record) in runs.items():
+        when = time.strftime(
+            "%Y-%m-%d %H:%M", time.localtime(record.ended or record.started)
+        )
+        if record.exit is None:
+            bad = True
+            ran.append(check)
+            lines.append(f"no result: {check} (started {when})")
+            continue
+        then = (record.commit, record.files)
+        try:
+            since = {*changed_between(top, then, now), *record.during}
+        except review_weight.Unmeasured:  # its commit is gone
+            unread += 1
+            continue
+        ran.append(check)
+        own = sorted(filter(of_the_task, since))
+        others = len(since) - len(own)
+        beside = (
+            f"; since its start {others} file(s) outside the task changed"
+            if others
+            else ""
+        )
+        if record.exit:
+            bad = bad or not own
+            after = f", before {and_more(own)} changed" if own else ""
+            lines.append(f"FAILED{after}: {check} (exit {record.exit}, {when}){beside}")
+        elif own:
+            old[check] = f"passed before {and_more(own)} changed: {check}"
+        else:
+            holding.add(name_of(check))
+            red = any(
+                each.exit and not each.during and (each.commit, each.files) == then
+                for each in before
+            )
+            again = "; before that it failed on the same files" if red else ""
+            lines.append(
+                f"passed: {check} ({record.said or SILENT}; {when}){again}{beside}"
+            )
+    lines += [line for check, line in old.items() if name_of(check) not in holding]
+    if unread:
+        lines.append(f"{unread} record(s) of this task cannot be read")
+    if not all(map(left_out, changed)):
+        try:
+            lines.append(marks_line(marked(top), ran))
+        except review_weight.Unmeasured as exc:
+            lines.append(str(exc))
+    return lines, bad
 
 
 def main() -> int:

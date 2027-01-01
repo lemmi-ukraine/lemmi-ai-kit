@@ -31,8 +31,12 @@ provenance: <module> imported from <path>       printed when probe_module is set
                                                 line ends ", outside the copy" and no run follows
 logs: <folder>                                  printed before the first run; ends " (removed at the end)" for a temporary
                                                 work folder without --keep
+judged: commit <id>                             the project's last commit; with changed or new files the line goes on
+                                                " and <n> file(s) that differ from it: <path>[, <path>...]", ten of them named
+judged: no commit known (<why>)                 a project without a commit, or no git
 run <label>: exit <code>, <n> tests, <s> s: <the pytest command line>      one per pytest run; label is baseline, the plant id, a mutant id or closing
 baseline: green (<n> tests)
+to come: <n> runs, about <time> in all          behind a green baseline, from the time that it took
 baseline: red: <node id>[, <node id>...]
 baseline: collected no test (pytest exit code <code>)
 plant <id>: killed by <node id>[, <node id>...]
@@ -2271,6 +2275,65 @@ def test_the_output_names_the_logs_folder_and_says_when_it_goes(tmp_path: Path) 
     assert (logs / "M1.txt").is_file()
     removed = line_with(run_runner(fx, work=False), "logs:")
     assert removed.endswith("/logs (removed at the end)"), removed
+
+
+def test_the_report_names_the_commit_and_the_changed_files_that_it_judged(
+    tmp_path: Path,
+) -> None:
+    """Without them nobody can tell later which code a saved "9 killed" is about. Each run here ends at
+    its baseline, which collects no test."""
+    fx = build(tmp_path, [plant(), mutant("M1", "a", "b")], tests=["test_mod.py::gone"])
+
+    def judged(env: Mapping[str, str] | None = None) -> str:
+        return line_with(run_runner(fx, work=False, env=env), "judged: ")
+
+    def git(*args: str) -> str:
+        who = ("-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid")
+        command = ["git", *who, "-c", "commit.gpgsign=false", *args]
+        return subprocess.run(
+            command, cwd=fx.project, check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    no_commit = "the project is no git repository with a commit"
+    assert judged() == f"judged: no commit known ({no_commit})"
+    git("init", "-q")
+    git("add", "-A")
+    git("commit", "-q", "-m", "work")
+    commit = f"judged: commit {git('rev-parse', '--short=12', 'HEAD')}"
+    assert judged() == commit
+    (fx.project / "mod.py").write_text(MOD_SOURCE + "\n", encoding="utf-8")
+    (fx.project / "a new file.txt").write_text("x\n", encoding="utf-8")
+    both = "2 file(s) that differ from it: mod.py, a new file.txt"
+    assert judged() == f"{commit} and {both}"
+    for number in range(10, 20):
+        (fx.project / f"n{number}.txt").write_text("x\n", encoding="utf-8")
+    line = judged()
+    assert line.startswith(
+        f"{commit} and 12 file(s) that differ from it: mod.py, a new"
+    )
+    assert line.endswith(", n17.txt, and 2 more")
+    (tmp_path / "empty").mkdir()
+    nowhere = judged({"PATH": str(tmp_path / "empty")})
+    assert nowhere == "judged: no commit known (git gave no answer)"
+
+
+def test_the_runs_to_come_are_announced_with_the_time_they_take(tmp_path: Path) -> None:
+    """A job of 86 mutants took 34 minutes, and nothing said so before its end."""
+    fx = build(tmp_path, [plant(), mutant("M1", ADD_BODY, "return a + b + 1")])
+    report = run_runner(fx)
+    lines = report.out_lines
+    at = lines.index("baseline: green (2 tests)") + 1
+    said = re.fullmatch(r"to come: (\d+) runs, about (\d+) s in all", lines[at])
+    assert said is not None, report.stdout
+    assert int(said[1]) == sum(line.startswith("run ") for line in lines[at:]) == 3
+    assert abs(int(said[2]) - 3 * float(run_lines(report)[0]["secs"])) <= 1
+    spec = importlib.util.spec_from_file_location("mutant_run_for_its_times", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(sys.modules, spec.name, module)
+        spec.loader.exec_module(module)
+    assert [module.about(n) for n in (0.4, 89, 2040)] == ["0 s", "89 s", "34 min"]
 
 
 def test_a_py_file_that_was_never_valid_python_is_judged_by_its_tests(
