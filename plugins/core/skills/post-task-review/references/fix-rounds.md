@@ -352,6 +352,9 @@ uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/mutant_r
 - **Keep each file small.** Every test under `tests` runs again for every fault, so name only those that have to notice it. 17 faults
   took 13 to 18 minutes here while each ran all 14 tests. In small files, each with the control, a few faults and the one or two
   tests that have to notice them, they come to about eight, one file after the other. Several faults at once saved no more.
+- **Which faults to write.** Move the number at a boundary by one (`if at < 0` to `if at < 1`) before you turn a comparison round. In
+  eight finished changes of this kit a program planted 101 faults. The tests caught all 87 loud ones: a comparison turned round, a
+  word swapped, a condition negated. Of 11 numbers moved by one 5 passed, and two of those showed a missing test.
 - **In a round of fixes** list its tests under `new_tests` too: the report ends with each one that no fault failed. Keep the file,
   because its faults run again at each new tip (2a). `--help` has every key.
 
