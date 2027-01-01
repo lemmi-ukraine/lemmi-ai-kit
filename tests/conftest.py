@@ -1,4 +1,4 @@
-"""The git settings and the folder names the tests of this folder start with, and the count at the end of a run."""
+"""The environment and the folder names the tests of this folder start with, and the count at the end of a run."""
 
 from __future__ import annotations
 
@@ -27,6 +27,9 @@ os.environ["GIT_CONFIG_NOSYSTEM"] = "1"
 for _role in ("AUTHOR", "COMMITTER"):
     for _part in ("NAME", "EMAIL"):
         os.environ.pop(f"GIT_{_role}_{_part}", None)
+# Where a person moved Claude Code's configuration folder to: a script under test follows the variable past the home
+# folder that a test plants, and would read that person's own sessions.
+os.environ.pop("CLAUDE_CONFIG_DIR", None)
 
 _COUNT_PLUGIN = "collected-tests-count"
 

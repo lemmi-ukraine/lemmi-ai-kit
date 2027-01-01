@@ -601,7 +601,7 @@ def test_a_folder_that_is_not_a_checkout_is_not_checked_even_with_no_anchor_to_r
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The flag asked git a question, and a run git cannot answer says so whatever the
-    hand-offs hold -- here there is no hand-off at all."""
+    hand-offs hold -- here there is no hand-off at all, which the run names as well."""
     plain = _not_a_checkout(tmp_path, monkeypatch)
     assert not (plain / ".ai" / "handoffs").exists()
 
@@ -610,6 +610,10 @@ def test_a_folder_that_is_not_a_checkout_is_not_checked_even_with_no_anchor_to_r
     assert code == 2, out
     assert len(_lines(out, "NOT CHECKED")) == 1
     assert "--- handoffs: 0 finding(s), 0 file(s), " in out
+    assert out.splitlines()[-2:] == [
+        "nothing to check, not counted as passed: no hand-off note found in .ai/handoffs/",
+        "LINT NOT CHECKED (0 finding(s)): anchor resolution did not run",
+    ]
 
 
 def test_a_blocking_finding_still_exits_one_and_the_not_checked_line_is_still_printed(

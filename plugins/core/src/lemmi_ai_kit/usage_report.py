@@ -24,11 +24,12 @@ rows count; a session never measured reads not measured in the one window that h
 of its newest record. Every total counts a session once, by its newest row, however many slugs
 it has; a per-task cell counts it under each slug. Missing data reads not measured, never 0: per
 folder, the days before its first session record and the days after its last one
-that no finished sweep of that folder covered. The table prints ids, registry names, slugs,
-tool, program and Workflow-kind names, model keys, plugin versions, folder labels, counts and
-dates only: never a full path. When the records of `--project` are kept in another folder, its kit
-project (`workspace.usage_project`), a line before the parts names that folder relative to
-`--project`, since its ledger is not one the table reads.
+that no finished sweep of that folder covered. A record's key whose value has another shape than
+capture writes reads as 0, and Coverage prints how many there are. The table prints ids, registry
+names, slugs, tool, program and Workflow-kind names, model keys, plugin versions, folder labels,
+counts and dates only: never a full path. When the records of `--project` are kept in another
+folder, its kit project (`workspace.usage_project`), a line before the parts names that folder
+relative to `--project`, since its ledger is not one the table reads.
 
 The seven parts, each under its own `###` heading: Kit entities, Mandated skills, Never used,
 Unregistered names, Context tables, Tokens and Coverage.
@@ -161,9 +162,32 @@ def _mapping(value: object) -> dict[str, object]:
     return cast(dict[str, object], value) if isinstance(value, dict) else {}
 
 
-def _count(value: object) -> int:
-    """A counter, or 0 for anything else: a missing key reads as 0 uses, never an error."""
-    return value if type(value) is int and value >= 0 else 0
+class _Reader:
+    """Reads the value of a record's key. A missing key reads as 0 uses, never an error; so does
+    one whose value has another shape than capture writes, and `unread` counts those."""
+
+    def __init__(self) -> None:
+        self.unread = 0
+
+    def mapping(self, value: object) -> dict[str, object]:
+        """An object, or an empty one for anything else."""
+        if isinstance(value, dict):
+            return cast(dict[str, object], value)
+        self.unread += value is not None
+        return {}
+
+    def count(self, value: object) -> int:
+        """A counter, or 0 for anything else."""
+        if type(value) is int and value >= 0:
+            return value
+        self.unread += value is not None
+        return 0
+
+    def total(self, value: object) -> int:
+        """A counter, or the sum of an object of counters."""
+        if isinstance(value, dict):
+            return sum(map(self.count, cast(dict[str, object], value).values()))
+        return self.count(value)
 
 
 @dataclass
@@ -192,36 +216,39 @@ class Use:
         self.spans.extend(other.spans)
 
 
-def _leaf(value: object) -> Use:
-    leaf = _mapping(value)
+def _leaf(read: _Reader, value: object) -> Use:
+    leaf = read.mapping(value)
     return Use(
-        main=_count(leaf.get("main")),
-        agent=_count(leaf.get("agent")),
-        workflow=_count(leaf.get("workflow")),
-        errors=_count(leaf.get("errors")),
+        main=read.count(leaf.get("main")),
+        agent=read.count(leaf.get("agent")),
+        workflow=read.count(leaf.get("workflow")),
+        errors=read.count(leaf.get("errors")),
     )
 
 
-def _spans(value: object) -> list[tuple[int, int, int]]:
+def _spans(read: _Reader, value: object) -> list[tuple[int, int, int]]:
     spans: list[tuple[int, int, int]] = []
     if not isinstance(value, list):
+        read.unread += value is not None
         return spans
-    for item in cast(list[object], value):
+    items = cast(list[object], value)
+    for item in items:
         if isinstance(item, list) and len(cast(list[object], item)) == _SPAN_LENGTH:
-            calls, seconds, errors = (_count(part) for part in cast(list[object], item))
+            calls, seconds, errors = map(read.count, cast(list[object], item))
             spans.append((calls, seconds, errors))
+    read.unread += len(spans) < len(items)
     return spans
 
 
-def _skill_use(value: object) -> Use:
+def _skill_use(read: _Reader, value: object) -> Use:
     """A skill's loads: `operator`, `harness` and `model` are the main thread's."""
-    entry = _mapping(value)
-    loads = _mapping(entry.get("loads"))
-    spans = _spans(entry.get("spans"))
+    entry = read.mapping(value)
+    loads = read.mapping(entry.get("loads"))
+    spans = _spans(read, entry.get("spans"))
     return Use(
-        main=sum(_count(loads.get(source)) for source in _MAIN_SOURCES),
-        agent=_count(loads.get("agent")),
-        workflow=_count(loads.get("workflow")),
+        main=sum(read.count(loads.get(source)) for source in _MAIN_SOURCES),
+        agent=read.count(loads.get("agent")),
+        workflow=read.count(loads.get("workflow")),
         errors=sum(span[2] for span in spans),
         spans=spans,
     )
@@ -235,10 +262,11 @@ def _thread_use(thread: str, number: int) -> Use:
     )
 
 
-class _Uses:
+class _Uses(_Reader):
     """The uses of one `counts` object by key, nothing with no use or error kept."""
 
     def __init__(self) -> None:
+        super().__init__()
         self.by_key: dict[Key, Use] = {}
 
     def put(self, key: Key, use: Use) -> None:
@@ -247,50 +275,53 @@ class _Uses:
 
 
 def _put_command(uses: _Uses, command: str, value: object) -> None:
-    uses.put((COMMAND, command, ""), _leaf(value))
-    for target, leaf in _mapping(_mapping(value).get(_LINT_TARGETS)).items():
-        uses.put((TARGET, command, target), _leaf(leaf))
+    held = uses.mapping(value)
+    uses.put((COMMAND, command, ""), _leaf(uses, held))
+    for target, leaf in uses.mapping(held.get(_LINT_TARGETS)).items():
+        uses.put((TARGET, command, target), _leaf(uses, leaf))
 
 
 def _put_kit(uses: _Uses, counts: Mapping[str, object], registry: Registry) -> None:
     """Skills and commands by id; with no registry read, by name through this registry."""
-    for skill, value in _mapping(counts.get("skills")).items():
-        uses.put((SKILL, skill, ""), _skill_use(value))
-    for command, value in _mapping(counts.get("commands")).items():
+    for skill, value in uses.mapping(counts.get("skills")).items():
+        uses.put((SKILL, skill, ""), _skill_use(uses, value))
+    for command, value in uses.mapping(counts.get("commands")).items():
         _put_command(uses, command, value)
-    for name, value in _mapping(counts.get("skillsByName")).items():
+    for name, value in uses.mapping(counts.get("skillsByName")).items():
         hit = registry.lookup(name, "skill")
-        use = _skill_use(value)
+        use = _skill_use(uses, value)
         if hit is not None:
             uses.put((SKILL, hit.id, ""), use)
         else:
             uses.put((UNREGISTERED_SKILL, name, ""), Use(main=use.total))
-    for name, value in _mapping(counts.get("commandsByName")).items():
+    for name, value in uses.mapping(counts.get("commandsByName")).items():
         hit = registry.lookup(name, "command")
         if hit is not None:
             _put_command(uses, hit.id, value)
         else:
-            uses.put((UNREGISTERED_COMMAND, name, ""), Use(main=_leaf(value).total))
-    unregistered = _mapping(counts.get("unregistered"))
-    for name, number in _mapping(unregistered.get("skills")).items():
-        uses.put((UNREGISTERED_SKILL, name, ""), Use(main=_count(number)))
-    for name, number in _mapping(unregistered.get("commands")).items():
-        uses.put((UNREGISTERED_COMMAND, name, ""), Use(main=_count(number)))
+            use = _leaf(uses, value)
+            uses.put((UNREGISTERED_COMMAND, name, ""), Use(main=use.total))
+    unregistered = uses.mapping(counts.get("unregistered"))
+    for name, number in uses.mapping(unregistered.get("skills")).items():
+        uses.put((UNREGISTERED_SKILL, name, ""), Use(main=uses.count(number)))
+    for name, number in uses.mapping(unregistered.get("commands")).items():
+        uses.put((UNREGISTERED_COMMAND, name, ""), Use(main=uses.count(number)))
 
 
-def counts_uses(counts: Mapping[str, object], registry: Registry) -> dict[Key, Use]:
-    """Every use one `counts` object holds, by key. A key of an unexpected shape reads as 0."""
+def counts_uses(counts: Mapping[str, object], registry: Registry) -> _Uses:
+    """Every use one `counts` object holds, by key. A key of an unexpected shape reads as 0 and
+    is counted in `unread`; a name the table does not know adds nothing and is not."""
     uses = _Uses()
     _put_kit(uses, counts, registry)
-    tools = _mapping(counts.get("tools"))
+    tools = uses.mapping(counts.get("tools"))
     for thread in _THREADS:
-        for name, number in _mapping(tools.get(thread)).items():
-            uses.put((TOOL, name, ""), _thread_use(thread, _count(number)))
-    for name, value in _mapping(counts.get("programs")).items():
-        uses.put((PROGRAM, name, ""), _leaf(value))
-    for kind, value in _mapping(counts.get("workflows")).items():
-        uses.put((WORKFLOW, kind, ""), _leaf(value))
-    return uses.by_key
+        for name, number in uses.mapping(tools.get(thread)).items():
+            uses.put((TOOL, name, ""), _thread_use(thread, uses.count(number)))
+    for name, value in uses.mapping(counts.get("programs")).items():
+        uses.put((PROGRAM, name, ""), _leaf(uses, value))
+    for kind, value in uses.mapping(counts.get("workflows")).items():
+        uses.put((WORKFLOW, kind, ""), _leaf(uses, value))
+    return uses
 
 
 # --- what the folders hold ----------------------------------------------------------------------
@@ -476,6 +507,8 @@ class Row:
     counts: dict[str, object]
     not_counted: dict[str, object]
     exposure: tuple[str, ...]
+    # How many keys of `counts` the uses and the exposure read as 0 for their shape.
+    unread: int
 
 
 def _text(record: LedgerRecord, name: str) -> str:
@@ -500,11 +533,15 @@ def _in(
     return day is not None and day <= last and (first is None or day >= first)
 
 
-def _exposure_of(counts: Mapping[str, object]) -> tuple[str, ...]:
+def _exposure_of(read: _Reader, counts: Mapping[str, object]) -> tuple[str, ...]:
     exposure = counts.get("exposure")
     if not isinstance(exposure, list):
+        read.unread += exposure is not None
         return ()
-    return tuple(item for item in cast(list[object], exposure) if isinstance(item, str))
+    items = cast(list[object], exposure)
+    names = tuple(item for item in items if isinstance(item, str))
+    read.unread += len(names) < len(items)
+    return names
 
 
 # build_model builds rows twice (every row, and rows_until), so a ledger read placed here runs twice
@@ -515,6 +552,8 @@ def _row(
     folder: Folder, index: int, order: int, record: LedgerRecord, registry: Registry
 ) -> Row:
     counts = _mapping(record.get("counts"))
+    uses = counts_uses(counts, registry)
+    exposure = _exposure_of(uses, counts)
     return Row(
         folder=folder.label,
         session=_text(record, "session"),
@@ -523,10 +562,11 @@ def _row(
         at=_text(record, "at"),
         order=index * 1_000_000_000 + order,
         kit=_text(record, "kit"),
-        uses=counts_uses(counts, registry),
+        uses=uses.by_key,
         counts=counts,
         not_counted=_mapping(record.get("notCounted")),
-        exposure=_exposure_of(counts),
+        exposure=exposure,
+        unread=uses.unread,
     )
 
 
@@ -1578,15 +1618,26 @@ def _uses_table(model: Model) -> list[str]:
     return _table(header, [linked_row, unlinked_row, share_row])
 
 
+def _unread_keys(model: Model) -> int:
+    """How many keys read as 0 for their shape in the records the table reads uses from: those of
+    the window, and those up to `--until` of a task closed in it, whose loads Mandated skills
+    reads (`_loaded_by`). A record that is both counts once."""
+    closed = closure(model).closed
+    mandated = (row for row in model.rows_until.values() if row.slug in closed)
+    unread = {row.order: row.unread for row in (*model.rows.values(), *mandated)}
+    return sum(unread.values())
+
+
 def _not_counted_lines(model: Model) -> list[str]:
-    """The figures the sessions' counting left out, and the ledger lines skipped."""
+    """The figures the sessions' counting left out, the keys that could not be read (no line when
+    there are none), and the ledger lines skipped."""
     figures: dict[str, int] = {}
+    read = _Reader()
     for row in model.sessions.values():
         for name, value in row.not_counted.items():
             # `unknownTypes` is an object of counts by type; every other figure is a count.
-            parts = _mapping(value)
-            number = sum(_count(part) for part in parts.values()) + _count(value)
-            figures[name] = figures.get(name, 0) + number
+            figures[name] = figures.get(name, 0) + read.total(value)
+    unread = read.unread + _unread_keys(model)
     unmapped = figures.pop("unmappedNames", 0)
     shown = ", ".join(
         f"{name} {figures[name]}" for name in sorted(figures) if figures[name]
@@ -1604,6 +1655,14 @@ def _not_counted_lines(model: Model) -> list[str]:
     return [
         f"- records not counted in the sessions' transcripts: {shown or 'none'}",
         f"- names unmapped: {unmapped}",
+        *(
+            [
+                "- keys that could not be read in the sessions' records, each counted as 0: "
+                f"{unread}"
+            ]
+            if unread
+            else []
+        ),
         f"- ledger lines not counted: malformed {malformed}, of an unknown version "
         f"{version}, of an unknown shape {shape}",
     ]
@@ -1793,21 +1852,22 @@ def _diagnostics(model: Model) -> list[str]:
 
 def _measured_lines(model: Model) -> list[str]:
     """The uses by task and the not-counted figures; with no data for any day of the window,
-    each reads not measured, never 0. The ledger lines skipped are counted either way."""
-    ledger_line = _not_counted_lines(model)[-1]
+    each reads not measured, never 0. The keys that could not be read, which a record from before
+    the window can hold, and the ledger lines skipped are counted either way."""
+    not_counted = _not_counted_lines(model)
     if _whole_window_unmeasured(model):
         return [
             f"- uses with and without a task: {NOT_MEASURED}",
             f"- records not counted in the sessions' transcripts: {NOT_MEASURED}",
             f"- names unmapped: {NOT_MEASURED}",
-            ledger_line,
+            *not_counted[2:],
         ]
     return [
         "- uses with and without a task, each session counted once:",
         "",
         *_uses_table(model),
         "",
-        *_not_counted_lines(model),
+        *not_counted,
     ]
 
 

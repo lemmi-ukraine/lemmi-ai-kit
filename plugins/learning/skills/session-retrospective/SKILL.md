@@ -79,7 +79,7 @@ uv tool run --python "~=3.11" python -B -E "${KIT_CORE_PLUGIN_ROOT}/skills/task-
 
 - **`<session-dir>` is derived from the working directory — omit it (as above).** Start in the
   project root, the directory Claude Code was launched in: the extractor finds THIS project's dir
-  under `~/.claude/projects/<encoded>`. Claude Code names that dir after the project's absolute
+  under `~/.claude/projects/<encoded>`, or in `projects/` of `CLAUDE_CONFIG_DIR` when that is set. Claude Code names that dir after the project's absolute
   path with every character but an ASCII letter or digit replaced by `-` (most punctuation unmeasured), so it is
   machine-specific (drive letter, username, clone location) — **never hardcode one engineer's session dir.** The home
   directory, a subdirectory or a launch directory with no dir of its own is refused with exit 1:

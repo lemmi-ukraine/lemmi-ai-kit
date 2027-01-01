@@ -149,12 +149,12 @@ Each of these was true of what it examined. The gap is between that and what it 
   once, so a needle that drifted onto a different construct "applies" and the mutant survives for
   the wrong reason.
 - **A lint's pass is its summary line, not the word PASSED.** The kit's hand-off lint covers a
-  folder and prints `--- handoffs: N finding(s), M file(s), K under v3 ---` and then `LINT PASSED`,
-  and it prints PASSED over zero files as well: pointed at an empty project folder it reads
-  `--- handoffs: 0 finding(s), 0 file(s), 0 under v3 ---` and exits 0. A pass is 0 findings, M equal
+  folder and prints `--- handoffs: N finding(s), M file(s), K under v3 ---` and then `LINT PASSED`.
+  Over no file, as in an empty project folder, it ends in `NOTHING TO CHECK` and still exits 0, so
+  exit 0 alone is no pass either. A pass is 0 findings, M equal
   to the number of files you meant to lint, and K equal to the notes you wrote on the newest form: a
-  note that lost the label on its first line is held to five sections only, and passes. (The ledger lints take one file, print no count, and refuse a
-  missing file with an error.)
+  note that lost the label on its first line is held to five sections only, and passes. (The ledger lints take one file, print no count, end in
+  `NOTHING TO CHECK` for a file without an entry, and refuse a missing file with an error.)
 
 ## More ways a figure, a population or a set stood in for the whole
 

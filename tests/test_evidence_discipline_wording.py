@@ -4,7 +4,7 @@ Only the tests that assert something provable remain: they run a command, parse 
 
 What each remaining test asserts:
 
-* `test_the_lint_passes_over_zero_files`: The reference says the hand-off lint prints PASSED over zero files; this is that, measured.
+* `test_the_lint_over_zero_files_has_nothing_to_check`: The reference says the hand-off lint ends in NOTHING TO CHECK over no file and exits 0; this is that, measured.
 * `test_the_summary_line_counts_the_files_it_linted`: Control for the test above: with one note in the folder M is 1 whatever the findings are, so M is the number the reference tells the reader to compare with the files meant.
 """
 
@@ -34,14 +34,15 @@ def _lint_handoffs(
     return code, capsys.readouterr().out.splitlines()
 
 
-def test_the_lint_passes_over_zero_files(
+def test_the_lint_over_zero_files_has_nothing_to_check(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The reference says the hand-off lint prints PASSED over zero files; this is that, measured."""
+    """The reference says the hand-off lint ends in NOTHING TO CHECK over no file and exits 0; this
+    is that, measured."""
     code, lines = _lint_handoffs(tmp_path, capsys)
     assert code == 0, lines
     assert _summary(lines) == ("0", "0"), lines
-    assert lines[-1].startswith("LINT PASSED"), lines
+    assert lines[-1].startswith("NOTHING TO CHECK"), lines
 
 
 def test_the_summary_line_counts_the_files_it_linted(

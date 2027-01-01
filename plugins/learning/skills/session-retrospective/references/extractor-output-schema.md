@@ -597,7 +597,11 @@ is the root, so reads in the other are `outsideRoot`.
 
 - `readme`: a `Read` of a `README.md` inside the root, other than the root's own.
 - `skill`: a `Read` of a `SKILL.md`, or of a file under `skills/<name>/references/`, inside the root
-  or under the plugin cache (`~/.claude/plugins`).
+  or under the plugin cache (`~/.claude/plugins`). Where `CLAUDE_CONFIG_DIR` is set, Claude Code
+  keeps its plugins in that folder ([variables](https://code.claude.com/docs/en/env-vars)), and the
+  count does not look there: a skill read from them counts as `outsideRoot`, and a shell read of
+  one is not counted, so a 0 here is then no sign that no skill was read. `skillFiles` counts both
+  reads of a `SKILL.md`.
 - `rule`: a `Read` of a file under `.claude/rules/` inside the root.
 - `outsideRoot`: a `Read` of a file of one of those shapes anywhere else, such as another clone's
   README or a skill in another home's plugin cache. It is never a home read.
@@ -1219,7 +1223,8 @@ session's `.ai/tmp/task-learnings/<SESSION-ID>/`; the digest's header names the 
   content, re-evaluate that scope and state it honestly rather than claiming "redacted" generically.
   (c) Root detection
   differs per script: this extractor reads the working directory, which must be the project root
-  with a session folder of its own under `~/.claude/projects/`, while the kit's `lint` command
+  with a session folder of its own under `~/.claude/projects/` (in `projects/` of
+  `CLAUDE_CONFIG_DIR` when that is set), while the kit's `lint` command
   looks for `.ai` + `.git` — so an install must create `.ai/` **before** the first lint run, and a
-  repo never opened in Claude Code has no `~/.claude/projects/<encoded>` dir, so the extractor
+  repo never opened in Claude Code has no such `<encoded>` dir, so the extractor
   refuses it (exit 1) and asks for the session dir.

@@ -20,7 +20,7 @@ import os
 import random
 import re
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
@@ -861,6 +861,143 @@ def test_tc_82_coverage_prints_each_denominator_as_its_own_number(
     assert "- names unmapped: 4" in coverage
     assert _row(coverage, "with a task")[1:3] == ["60", "10"]
     assert _row(coverage, UNATTRIBUTED)[1:3] == ["40", "30"]
+
+
+_UNREAD = "- keys that could not be read in the sessions' records, each counted as 0: "
+
+
+def _unread(lines: Sequence[str]) -> list[str]:
+    """The number of Coverage's line on keys that could not be read; empty with no such line."""
+    return [
+        line.removeprefix(_UNREAD)
+        for line in _part(lines, "Coverage")
+        if "could not be read" in line
+    ]
+
+
+def _each_key_in_another_shape(
+    counts: Mapping[str, object],
+) -> Iterator[tuple[str, dict[str, object]]]:
+    """Each key of `counts`, at any depth, by its path, with a copy of `counts` in which its value
+    alone has another shape: a list in place of a count, and a count in place of anything else."""
+    for key, value in counts.items():
+        yield key, {**counts, key: [3] if isinstance(value, int) else 3}
+        if isinstance(value, dict):
+            held = cast(dict[str, object], value)
+            for path, planted in _each_key_in_another_shape(held):
+                yield f"{key} > {path}", {**counts, key: planted}
+
+
+def test_each_key_whose_value_the_table_cannot_read_is_counted_and_not_only_read_as_0(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A later kit, or a teammate's, can write a key in another shape. The ledger takes it, the
+    table reads no use there, and without the number a skill in it looks like one nobody used.
+    `readable` holds a key of each kind that the table reads from `counts`. Each of them, planted
+    alone in another shape, reads 1, and so do three shapes that are nearer to the right one. The
+    controls have no such line: `readable` with two keys that the table reads no use from, and a
+    record with no key at all."""
+    folder = _project(tmp_path)
+    x, lint = _id("orchestrate"), _id("lint")
+    once = {"main": 1}
+    sources = ("operator", "harness", "model", "agent", "workflow")
+    readable: dict[str, object] = {
+        "skills": {x: {"loads": dict.fromkeys(sources, 1), "spans": [[3, 60, 1]]}},
+        "skillsByName": {"orchestrate": {"loads": {"operator": 1}}},
+        "commands": {lint: {**once, "targets": {"learnings": once}}},
+        "commandsByName": {"lint": once, "zz-command": once},
+        "unregistered": {"skills": {"zz-skill": 1}, "commands": {"zz-command": 1}},
+        "tools": {"main": {"Bash": 1}, "agent": {"Read": 1}, "workflow": {"Read": 1}},
+        "programs": {"git": {**once, "agent": 1, "workflow": 1, "errors": 1}},
+        "workflows": {"review": once},
+        "exposure": [x],
+    }
+    tokens = {"review": {**once, "tokens": {"input": 5}}}
+    unused: dict[str, object] = {"registry": "read", "workflows": tokens}
+    nearer: dict[str, dict[str, object]] = {
+        "a load is an object": {"skills": {x: {"loads": {"operator": {"n": 3}}}}},
+        "spans holds counts": {"skills": {x: {"spans": [3, 60, 1]}}},
+        "exposure holds counts": {"exposure": [3]},
+    }
+
+    controls: list[tuple[dict[str, object], dict[str, object]]] = [
+        ({**readable, **unused}, {"unknownShapes": 2, "unknownTypes": {"zz": 2}}),
+        ({}, {"unknownTypes": {}}),
+    ]
+    for counts, not_counted in controls:
+        _ledger(folder, _rec(_sid(1), "a-task", counts=counts, not_counted=not_counted))
+        assert _unread(_table(capsys, folder)) == []
+    for label, counts in (*_each_key_in_another_shape(readable), *nearer.items()):
+        _ledger(folder, _rec(_sid(1), "a-task", counts=counts))
+        assert _unread(_table(capsys, folder)) == ["1"], label
+    for label, planted in {
+        "a figure is a list": {"unknownShapes": [2]},
+        "a type's figure is an object": {"unknownTypes": {"zz": {"n": 2}}},
+    }.items():
+        _ledger(folder, _rec(_sid(1), "a-task", not_counted=planted))
+        assert _unread(_table(capsys, folder)) == ["1"], label
+
+
+def test_the_keys_that_could_not_be_read_are_those_of_every_record_the_window_counts(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Two keys of one record, one of a session's older record under another task, whose uses the
+    per-task cells read, one of a session with no task, and none of a task that was closed before
+    the window. Beside them stands a use that reads."""
+    folder = _project(tmp_path)
+    x = _id("orchestrate")
+    unread = {"skills": {x: 3}}
+    _ledger(
+        folder,
+        _rec(_sid(1), "a-task", counts={**unread, "tools": {"main": 3}}),
+        _rec(_sid(2), "a-task", counts=unread),
+        _rec(_sid(2), "b-task", counts=_skill(x, main=2), at="2027-01-08T13:00:00Z"),
+        _rec(_sid(3), "c-task", counts=unread, day="2027-01-03"),
+        _rec(_sid(4), UNATTRIBUTED, event="sweep", counts=unread),
+    )
+
+    lines = _table(capsys, folder)
+
+    assert _unread(lines) == ["4"]
+    assert _row(_part(lines, "Kit entities"), x)[2] == "2"
+
+
+def test_a_key_of_an_older_record_that_the_mandated_part_reads_as_0_is_counted_too(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Mandated skills reads a task closed in the window by its records of any date up to
+    `--until`, those of a session that the window does not count among them. Here such a record
+    holds the skill's load in another shape: the rate says 0 of 1, and Coverage says that one key
+    could not be read. So it is for a session that ran before the window, for one that a later
+    record dates after it, and where no record at all is dated in the window and the other figures
+    read not measured, as after a close that recorded an older session only. The same key of a
+    task with no close adds nothing, since no part reads it."""
+    folder = _project(tmp_path)
+    review = _id("post-task-review")
+    unread = {"skills": {review: 3}}
+    close = _rec(_sid(2), "a-task")
+
+    def older(number: int, slug: str, counts: Mapping[str, object]) -> LedgerRecord:
+        day = "2027-01-02"
+        return _rec(_sid(number), slug, event="handoff", day=day, counts=counts)
+
+    def read(*records: LedgerRecord) -> tuple[str, list[str]]:
+        _ledger(folder, *records)
+        lines = _table(capsys, folder)
+        return _row(_part(lines, "Mandated skills"), review)[2], _unread(lines)
+
+    loaded = _skill(review, main=1)
+    assert read(older(1, "a-task", loaded), close) == ("1 of 1 closed tasks", [])
+    planted = (older(1, "a-task", unread), older(3, "b-task", unread))
+    assert read(*planted, close) == ("0 of 1 closed tasks", ["1"])
+    within = _rec(_sid(1), "a-task", event="handoff", counts=unread)
+    later = _rec(_sid(1), "a-task", event="handoff", day="2027-01-20", counts=loaded)
+    assert read(within, later, close) == ("0 of 1 closed tasks", ["1"])
+    ran = "2027-01-05T12:00:00Z"
+    alone = _rec(_sid(1), "a-task", day="2027-01-02", at=ran, counts=unread)
+    assert read(alone) == ("0 of 1 closed tasks", ["1"])
+    coverage = _part(_table(capsys, folder), "Coverage")
+    assert "- names unmapped: not measured" in coverage
 
 
 def test_a_hand_edited_record_of_any_shape_the_table_cannot_use_is_counted(

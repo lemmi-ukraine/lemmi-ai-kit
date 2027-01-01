@@ -14,7 +14,9 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
 - `lint` — validate the project's `.ai/` pipeline data files; its `learnings` target reads
   the learnings store, the legacy buffer `.ai/learnings.md` and the files of `.ai/learnings/`,
   of the kit project as `learnings-file` resolves it (a `kit project:` note on stderr when that
-  is not `--project`; exit 2 when the kit project cannot be resolved).
+  is not `--project`; exit 2 when the kit project cannot be resolved). A target that finds no
+  hand-off, or no entry in its log or store, ends in `NOTHING TO CHECK` with exit 0, never in
+  `LINT PASSED`, and `lint all` names each such part above its verdict.
   Its `instructions` target measures the instruction file Codex loads at the project root (its
   `AGENTS.override.md`, else `AGENTS.md`) against the byte budget, `project_doc_max_bytes` from
   `.codex/config.toml` or 32,768, and reports the bytes of the global one in `$CODEX_HOME` or
@@ -474,6 +476,8 @@ def _build_parser() -> argparse.ArgumentParser:
             "reads --project. The 'changelog' target also asks git when AGENTS.md or "
             "CLAUDE.md changed and notes each such day without a heading in the log, over the "
             "log's last four weeks or from --since; such a note never fails. "
+            "A target that finds no hand-off, or no entry in its log or store, ends in NOTHING "
+            "TO CHECK, exit 0; 'all' names each such part above its verdict. "
             "The 'body' target, never part of 'all', reads "
             "a pull request's text before it is posted. The 'blocks' target, never part of "
             "'all', checks the kit's marked blocks in AGENTS.md and CLAUDE.md before a "
@@ -1757,6 +1761,9 @@ class _LintRun:
     not_checked: tuple[str, ...] = ()
     # False when the target found no file at all, so that `lint all` can say it read nothing.
     read: bool = True
+    # What was not found, or why nothing could be, when the target read no entry and no hand-off
+    # and has no finding.
+    nothing: str = ""
 
 
 _ANCHORS_NOT_CHECKED = "anchor resolution did not run"
@@ -1791,9 +1798,16 @@ def _lint_handoffs(root: Path, named: str | None, resolve_anchors: bool) -> _Lin
     failing = _report_lint(
         "handoffs", findings, note=f"{scanned} file(s), {judged} under v{newest}"
     )
+    nothing = ""
+    if not scanned:
+        # A folder that cannot be listed reads as an empty one above.
+        unlisted = checks.handoff_listing_problem(root)
+        nothing = unlisted or "no hand-off note found in .ai/handoffs/"
     if resolver is not None and _report_anchor_run(resolver):
-        return _LintRun(failing, (_ANCHORS_NOT_CHECKED,), read=scanned > 0)
-    return _LintRun(failing, read=scanned > 0)
+        return _LintRun(
+            failing, (_ANCHORS_NOT_CHECKED,), read=scanned > 0, nothing=nothing
+        )
+    return _LintRun(failing, read=scanned > 0, nothing=nothing)
 
 
 def _store_file(named: str, root: Path, store: checks.LearningsStore) -> str:
@@ -1879,7 +1893,11 @@ def _lint_learnings(
     if inventory_only:
         print(f"--- learnings: {entries} entries in {len(texts)} file(s) ---")
     if not unreadable:
-        return _LintRun(failing, read=bool(store.texts))
+        # Decided on the number that the count line prints, so that the two never disagree.
+        nothing = f"no entry found in {only or f'{legacy} or {folder}'}"
+        if failing or entries:
+            nothing = ""
+        return _LintRun(failing, read=bool(store.texts), nothing=nothing)
     parts = ", ".join(where for where, _ in unreadable)
     return _LintRun(failing, (f"the learnings store was not read in full ({parts})",))
 
@@ -2171,7 +2189,8 @@ def _cmd_lint(args: argparse.Namespace) -> int:
             print(checks.ascii_safe(note), file=sys.stderr)
     total = 0
     not_checked: tuple[str, ...] = ()
-    read_any = False
+    nothing: tuple[str, ...] = ()
+    read_any = checked_any = False
     for name in targets:
         if name == "handoffs":
             if inventory_only:
@@ -2191,11 +2210,13 @@ def _cmd_lint(args: argparse.Namespace) -> int:
             run = _lint_data_file(root, name, target != "all", since, inventory_only)
         total += run.failing
         not_checked += run.not_checked
+        nothing += (run.nothing,) if run.nothing else ()
         read_any = read_any or run.read
+        checked_any = checked_any or (run.read and not run.nothing)
     # An inventory leaves two targets out, so it cannot say that the project holds nothing.
     if target == "all" and not read_any and not inventory_only:
         not_checked += (f"no file to check in {root}",)
-    return _lint_exit(total, not_checked, inventory_only)
+    return _lint_exit(total, not_checked, inventory_only, nothing, checked_any)
 
 
 def _lint_blocks(root: Path) -> int:
@@ -2439,15 +2460,34 @@ def _lint_data_file(
     findings = checks.lint_file(name, text, where, since)
     if name == "changelog":
         findings += checks.rules_change_notes(root, text, where, since)
-    return _LintRun(_report_lint(name, findings))
+    failing = _report_lint(name, findings)
+    if failing or checks.holds_an_entry(text):
+        return _LintRun(failing)
+    return _LintRun(failing, nothing=f"no entry found in {where}")
 
 
-def _lint_exit(failing: int, not_checked: tuple[str, ...], inventory_only: bool) -> int:
+def _lint_exit(
+    failing: int,
+    not_checked: tuple[str, ...],
+    inventory_only: bool,
+    nothing: tuple[str, ...],
+    checked_any: bool,
+) -> int:
     """The one exit order of `lint`, its inventory included: failing 1, then not checked 2,
     then clean 0. A finding that fails the run is a fact, a check that could not run is an
     unknown, and neither is allowed to read as the other. The NOT CHECKED line names every
     check that did not run; an inventory has no finding, so it exits 2 or 0 and prints no
-    lint verdict."""
+    lint verdict.
+
+    `nothing` is what each target with nothing to check did not find. An empty project is
+    allowed, so it changes no exit, but it is no pass: when no target checked anything it is
+    the verdict, and beside one that did it is named on a line of its own above the verdict."""
+    if nothing and not inventory_only:
+        missing = "; ".join(nothing)
+        if failing == 0 and not not_checked and not checked_any:
+            print(checks.ascii_safe(f"NOTHING TO CHECK: {missing}"))
+            return 0
+        print(checks.ascii_safe(f"nothing to check, not counted as passed: {missing}"))
     if failing == 0 and not_checked:
         verdict = "INVENTORY NOT CHECKED" if inventory_only else "LINT NOT CHECKED"
         counted = "" if inventory_only else " (0 finding(s))"
