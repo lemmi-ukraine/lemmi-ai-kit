@@ -70,9 +70,9 @@ The existing tests could not catch it because their clean fixture was the litera
 `"all findings redacted"` — a trivial non-match exercising no boundary. **There was a positive
 control and no resembling negative one.**
 
-> Applies to every redactor, linter and detector — including the ones inside our own measurement
-> instruments. This one had been corrupting the retrospective's evidence base for an unknown number
-> of runs while reporting success.
+**The repair of a checker is a fact about the language or the tool,** never a name out of the case that
+was reported. That case and a close twin of it become fixtures, and the old and the new output are
+compared on a project that did not report it.
 
 Whatever real text holds (links, code spans, tables) belongs in a text checker's clean fixture. A check
 for drive-letter paths, `[A-Za-z]:[\\/]`, passed a probe whose clean fixtures held no link, then refused
@@ -97,6 +97,8 @@ not to the pattern's. In a redaction's test, search the output for any three-cha
 planted value: 17 of 20 once stayed while all whole-value tests passed. Fire every shape of the
 program's longest list of token forms at each place that prints text somebody else wrote, and when a
 filter is given a new word shape, fire its known positives again with the new leading form in front.
+Shapes times places is a grid: write both lists down once, have a program build one small case for each
+pair, and name each wrong cell. A pair that makes no sense stands there too, with the reason.
 
 **When a whole class gets past a checker, read its clean examples before its failing ones.** A clean
 example records what somebody once decided should be silent, so it can hold the miss itself: a planted
@@ -217,10 +219,7 @@ one test meant to catch it, assert it FAILS) used LF triple-quoted anchors again
 
 Nothing was wrong with the fixes or the tests. Normalising both sides took it to **9/9**.
 
-This is the CRLF trap arriving through a **verification** tool rather than an editing one, and that
-is what makes it dangerous: the output was a plausible verdict *about your own work* ("four fixes
-unproven") rather than an obvious tool error. The three passing cases proved the harness *could*
-work, which is exactly the evidence that made the four skips look real.
+The output was a plausible verdict about the work ("four fixes unproven") and no error of the tool.
 
 > **Assert that every anchor resolves BEFORE running any case.** That is the shape to build in from
 > the start, and it would have caught this immediately.
@@ -544,6 +543,11 @@ shares the guard's blind spots, and a clean run over that table proves neither h
   random probe, name the state that would refute the claim and show that the generator reaches it,
   by a run on a script made wrong on purpose that must count some: one that only damaged rows
   reported 0, and one more kind of damage gave 7 in 4,000.
+- **Change each saved case by program in ways that mean nothing, and expect the old verdict:** other line
+  ends, a paragraph wrapped anew, an unrelated section above, padded table columns, a list indented by one
+  level. That gives many new cases and asks for no new answer. A verdict that moves was right by accident,
+  or the tool wants a form that its help has to name: over two gates of this kit 8 of 52 such runs moved,
+  each from a yes to a refusal (2027-01-01).
 - **Run a new refusal over the project's own valid files, and a new tool over a real project, before
   a reader sees it.** A matcher that ignored spaces refused 88 of 400 real commits, because "reports
   entry" holds `sentry`; a test runner passed 33 tests and two readers and failed every project
