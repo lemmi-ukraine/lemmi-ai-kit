@@ -6217,10 +6217,15 @@ def test_tc19_a_named_path_that_never_counts_still_shows_its_kind(
         ),
         ("uv.lock", "uv.lock", "dependency files: uv.lock"),
         ("tests/test_a.py", "tests/test_a.py", "only tests"),
+        (
+            "tests/conftest.py",
+            "tests/conftest.py",
+            "settings of a check: tests/conftest.py",
+        ),
         (".ai/handoffs/note.md", ".ai/handoffs/note.md", None),
         ("tasks/login/note.md", "tasks/login", None),
     ],
-    ids=["rules", "lock", "test", "hand-off", "folder"],
+    ids=["rules", "lock", "test", "conftest", "hand-off", "folder"],
 )
 def test_tc19_a_push_takes_no_owed_reader_away_from_a_name_that_never_counts(
     tmp_path: Path, path: str, named: str, expected: str | None

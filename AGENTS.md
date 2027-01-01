@@ -9,11 +9,12 @@ so none is counted here, and `tests/test_ci_gates_documented.py` fails if one go
 
 ```bash
 uv sync --dev
+# CI gates: lint, format check, type check
 uv run ruff check .
 uv run ruff format --check .
 uv run basedpyright
 
-# ALWAYS pass --basetemp, your own folder outside any repository: write its real
+# CI gate: the tests. ALWAYS pass --basetemp, your own folder outside any repository: write its real
 # path for <scratch>. Bare `pytest` and `ruff format --check .` trip on an
 # unreadable .pytest-tmp/: ruff exits 2 printing "already formatted", a false
 # pass. Say which invocation you ran. CI runs bare `uv run pytest`.
@@ -25,7 +26,7 @@ uv run pytest -q --basetemp <scratch>/pt
 # A branch that stands on another, not merged one names it: `affected_tests.py <branch below>`. Else the lower branch's files count as yours.
 PYTHONDONTWRITEBYTECODE=1 uv run pytest -q -n <half your cores> --dist loadfile --basetemp <scratch>/pt $(uv run python -B tests/affected_tests.py)
 
-# The skill audit: an ordinary edit can cross its 500-line SKILL.md cap with every
+# CI gate: the skill audit. An ordinary edit can cross its 500-line SKILL.md cap with every
 # gate above green.
 uv run python -B -m lemmi_ai_kit audit-skills --fail-on major
 
@@ -40,14 +41,14 @@ uv run python -B -m lemmi_ai_kit audit-skills --fail-on major
 # Claude Code 2.1.358 even reads the folder itself, later edits included, and not the copy it makes.
 uv run python -B -m lemmi_ai_kit publish-check
 
-# This repository's own ledgers under .ai/, with the exit codes above. An ERROR you
+# CI gates: this repository's own ledgers under .ai/, with the exit codes above. An ERROR you
 # did not cause is its author's to fix: report it, do not edit the entry. One about a date
 # heading can name the heading below the wrong one.
 uv run python -B -m lemmi_ai_kit lint changelog
 uv run python -B -m lemmi_ai_kit lint hypotheses
 uv run python -B -m lemmi_ai_kit lint learnings
 
-# CI's job `newest-python`: the suite again, on the newest Python. Here, run it on the tests of the files
+# CI gate, its job `newest-python`: the suite again, on the newest Python. Here, run it on the tests of the files
 # you changed, in an environment of its own: without the variable it rebuilds .venv on that Python.
 UV_PROJECT_ENVIRONMENT=<scratch>/venv-newest uv run --locked --python 3.15 pytest -q --basetemp <scratch>/pt <test files>
 ```

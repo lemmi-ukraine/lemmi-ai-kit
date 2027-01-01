@@ -264,8 +264,9 @@ checkout has no `.ai/` of its own (none, or one that holds working folders only,
 a start record); the slug must then match `[a-z0-9][a-z0-9-]{0,50}`, so that the stem of a
 lessons file, `<YYYY-MM-DD>-<topic>` with a topic of up to 40 characters, is one too. A reader
 is owed by names and size (`review_weight.py`, "who gets a second reader"): a changed path of the list,
-a test in a test folder and a settings file whose only change is its version line left out (a test
-outside one is tried as a secrets, migration, hook, pipeline, dependency or prompt file), a file in a folder that a
+a test in a test folder, `conftest.py` excepted, and a settings file whose only change is its version line
+left out (a test outside one is tried as a secrets, migration, hook, pipeline, dependency, check settings or
+prompt file), a file in a folder that a
 line `Prompt folders: …` of the repository's `AGENTS.md` names (one git ignores too), more than 100
 lines outside tests, only tests changed, or a size that could not be measured. The last line of the
 report that starts at the margin with `Verdict:`, `Waiting for:` or `Waived:`, outside a fenced
@@ -3155,11 +3156,7 @@ def named_size(
         if files != place.paths:
             raise
     tests = [path for path in files if review_weight.TEST_FILE.search(path)]
-    tried = [
-        path
-        for path in files
-        if path not in tests or not review_weight.TEST_FOLDER.search(path)
-    ]
+    tried = [path for path in files if review_weight.tried_by_name(path)]
     # No path that differs: the age of the report reads the task paths as given (`reader_needs`).
     ignored = size.ignored if size else ()
     return review_weight.Size(

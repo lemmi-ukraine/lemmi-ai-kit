@@ -84,6 +84,7 @@ _WALL_LIMITS = {
     "tests/test_plan_board.py": 1,
     "tests/test_progress_page.py": 1,
     "tests/test_review_core.py": 3,
+    "tests/test_review_core_test_changes.py": 1,
     "tests/test_scaffold_foreign_seeds.py": 2,
     "tests/test_scaffold_report.py": 1,
     "tests/test_secret_forms.py": 3,
