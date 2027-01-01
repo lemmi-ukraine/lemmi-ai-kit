@@ -883,6 +883,7 @@ note = [
     "Local override, 2027-01-02 (a required check always starts): section 3 of references/tests-by-area.md says that a check which a merge waits for has no filter on paths at its trigger, compares the change with its paths first and ends green with a line that says so when there is nothing to do. Re-apply on the next sync.",
     "Local override, 2027-01-02 (the report names places and says a fact once): the Output Format of references/full-review.md asks for at most three places with path and line beside what the person has to do, joins the sections on findings and on fixes, keeps of the checks only what the closing lines do not say, points from the rows of steps 7 to 9 to their sections, and gathers what has nothing to say in one line, `Nothing under:`. Re-apply on the next sync.",
     "Local override, 2027-01-02 (how the result is seen): the Output Format of references/full-review.md has a line of its own on how the person sees the result themselves, and on what still runs with the way to stop it. Re-apply on the next sync.",
+    "Local override, 2027-01-02 (the code around a call to a model): step 7c-extra of references/full-review.md starts for changed code of a call to a model too, and leads from there to references/prompt-review.md. Re-apply on the next sync.",
 ]
 
 [[skills]]
