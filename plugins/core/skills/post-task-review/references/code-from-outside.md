@@ -53,7 +53,7 @@ measured these bounds. A line under Project rules can set others.
   ([pip](https://pip.pypa.io/en/stable/cli/pip_install/)). uv stops at the first index that has the name
   ([uv](https://docs.astral.sh/uv/concepts/indexes/)). In npm a scope, `@your-team/<name>`, points to one registry
   ([npm](https://docs.npmjs.com/cli/v12/using-npm/scope/)).
-- **An installer that an address hands out** (`curl … | sh`, `irm … | iex`) is a program that nobody has seen yet. Take the address from the
+- **An installer that an address hands out** (a download that goes straight into a shell) is a program that nobody has seen yet. Take the address from the
   maker's own page, save the file, read what it fetches and changes, and only then run the saved file.
 - **A fork or a git address is named by its full commit,** never by a branch or a tag. See that the commit stands on a branch of that very
   repository. GitHub asks the same of an action: "verify it is from the action's repository and not a repository fork"
