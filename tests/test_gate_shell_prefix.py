@@ -53,6 +53,7 @@ from types import ModuleType, SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from reader_timing import CountedReads
 from test_kit_project import team_layout
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -6161,6 +6162,40 @@ def test_a_long_run_of_introducing_words_is_judged_in_linear_time(
     assert elapsed < _IN_PROCESS_BOUND, (
         f"{name}: {elapsed:.2f}s for {len(command)} characters"
     )
+
+
+def _cut_at_each_word(words: list[str]) -> list[str]:
+    """The plant: the reader that the walk by index replaced."""
+    while words[0] in ("!", "&", "("):
+        words = words[1:]
+    return words
+
+
+@pytest.mark.parametrize(
+    ("opening", "word", "powershell"),
+    [
+        ((), "!", False),
+        (("command",), "-p", False),
+        ((), "&", True),
+        ((), "(", True),
+    ],
+    ids=["negations", "options", "call operators", "bare parentheses"],
+)
+def test_the_words_that_introduce_a_command_are_taken_a_fixed_number_of_times(
+    opening: tuple[str, ...], word: str, powershell: bool
+) -> None:
+    """Counted and not timed, so the limit is the same on a full computer: three times for a word, where a reader that
+    cuts the list at each word takes half the square of their number. The test above times the whole guard."""
+    count, rest = 2_000, ["cd", "/x"]
+    words = CountedReads([*opening, *[word] * count, *rest])
+
+    assert _hook()._skip_prefixes(words, powershell) == rest
+    assert words.reads <= 3 * count + 6, words.reads
+
+    if not opening:
+        plant = CountedReads([*[word] * count, *rest])
+        assert _cut_at_each_word(plant) == rest
+        assert plant.reads > count * count / 2, plant.reads
 
 
 def test_a_line_of_sixty_kilobytes_is_judged_in_full_and_not_guessed_at(

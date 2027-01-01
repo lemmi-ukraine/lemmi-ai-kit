@@ -1,4 +1,4 @@
-"""`reader_timing`, the report-only check that times a reader at n and at 2n.
+"""`reader_timing`: the report-only check that times a reader at n and at 2n, and the count of a list's reads.
 
 Every case but one drives it with a clock the case advances by hand, so it times nothing and
 cannot flake on a busy machine. The one that uses the real clock asks only that a wait of 50 ms is
@@ -26,6 +26,7 @@ from contextlib import contextmanager
 
 import pytest
 from reader_timing import (
+    CountedReads,
     DoublingResult,
     QuadraticGrowthWarning,
     measure_doubling,
@@ -238,3 +239,39 @@ def test_a_line_is_printed_when_the_ratio_does_not_warn(
         report_doubling("a linear reader", DoublingResult(1.0, 2.0, 2.0), BOUND_SECONDS)
 
     assert "a linear reader" in capsys.readouterr().out
+
+
+# --- the reads of a list, counted ------------------------------------------------------------
+
+
+_TAKES: dict[str, tuple[Callable[[CountedReads], object], int]] = {
+    "by place": (lambda words: words[0] + words[-1], 2),
+    "a cut": (lambda words: words[1:3], 2),
+    "a cut of a cut": (lambda words: words[3:][1:], 3),
+    "a loop": (lambda words: [word.upper() for word in words], 5),
+    "joined": (lambda words: " ".join(words), 5),
+    "a cut, then gone through": (lambda words: [*words[2:], "end"], 6),
+    "its length": (lambda words: len(words), 0),
+}
+
+
+@pytest.mark.parametrize("way", _TAKES)
+def test_each_way_to_take_items_from_the_list_is_counted(way: str) -> None:
+    given = ["a", "b", "c", "d", "e"]
+    take, reads = _TAKES[way]
+    words = CountedReads(given)
+
+    taken = take(words)
+
+    assert words.reads == reads
+    assert taken == take(CountedReads(given))
+    assert list(words) == given
+
+
+def test_a_reader_that_cuts_the_list_at_each_word_costs_the_square() -> None:
+    words = CountedReads(["!"] * 1000)
+    rest: list[str] = words
+    while rest:
+        rest = rest[1:]
+
+    assert words.reads == sum(range(1000))

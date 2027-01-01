@@ -623,7 +623,8 @@ Traps met in this repository's own suite; each cost a red run or a false green.
   skipped and the run stayed green, so compare the count of skips. A test that clears the environment or
   `PATH` can pass here and fail on CI, whose uv keeps its Pythons elsewhere: run it once with no
   `UV_PYTHON_INSTALL_DIR` and another Python first on `PATH`. A test that has to know the person's home
-  reads `PERSONS_HOME`. A pack's test file that you run by its path gets none of this.
+  reads `PERSONS_HOME`. What a test does to the environment is put back after it. A pack's test file that
+  you run by its path gets none of this.
 - In CI's job `checks` a skip for a reason that `_SKIPS_IN_CHECKS` in `tests/conftest.py` does not hold
   turns the run red, because a test that stops for want of a program left that job green. The list goes
   by the reason's words: a test for Windows alone says so with the words that are there. A skip inside a
@@ -737,7 +738,9 @@ These are the ways a mutation run or a planted control here read as proof while 
   the Mac kept awake: both commands stand in
   [sleep, reboots and power loss](../plugins/orchestration/skills/orchestrate/references/limit-recovery.md#sleep-reboots-and-power-loss),
   and `caffeinate -i -w <pid>` keeps it awake for a run already going.
-- A test that hangs ends after 20 minutes and is named (`timeout` in `pyproject.toml`): on Linux and
+- A test that takes longer than five minutes prints its stack into the log and goes on
+  (`faulthandler_timeout` in `pyproject.toml`), so a run that seems to hang says where it stands.
+- A test that hangs ends after 20 minutes and is named (`timeout`, in the same place): on Linux and
   macOS it fails and the run goes on. On Windows its process ends, and with it the run; side by side the
   test is tried once more before that. A program that it had started goes on there and holds the run's
   folder: end it, or the next run that is given that folder fails at its start. A limit for the whole run

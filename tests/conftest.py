@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -169,6 +170,20 @@ def pytest_sessionstart(session: pytest.Session) -> None:
     home = made.mktemp("home")
     for name in ("HOME", "USERPROFILE"):  # the second is the one that counts on Windows
         os.environ[name] = str(home)
+
+
+@pytest.fixture(autouse=True)
+def _environment_put_back() -> Iterator[None]:  # pyright: ignore[reportUnusedFunction]
+    """What a test does to the environment past `monkeypatch`, itself or through the code it calls, ends with it: the
+    order of the tests decides nothing. A variable that a fixture of the module or the session sets stays as long as
+    that fixture, because pytest builds those first."""
+    before = dict(os.environ)
+    yield
+    for name in os.environ.keys() - before.keys():
+        del os.environ[name]
+    for name, value in before.items():
+        if os.environ.get(name) != value:
+            os.environ[name] = value
 
 
 def _stop_inside_a_repository(config: pytest.Config) -> None:

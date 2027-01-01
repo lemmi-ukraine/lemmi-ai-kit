@@ -108,7 +108,7 @@ def test_home(tmp_path) -> None:
     assert Path(told) == Path.home()
     assert os.environ["PERSONS_HOME"] == os.environ["GIVEN"]
     for name in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME"):
-        assert name not in os.environ, name
+        assert os.environ.get(name) is None, name
 """
 
 
@@ -190,6 +190,45 @@ def test_a_uv_that_fails_stops_no_run_and_sets_nothing(tmp_path: Path) -> None:
     assert run.code == 0, run.tail()
     # On Windows uv's folders do not move with the home, so nobody asks.
     assert asked.exists() is (os.name != "nt")
+
+
+# --- what a test leaves behind --------------------------------------------------------------
+
+_LEAVES = """\
+import os
+
+import pytest
+
+
+@pytest.fixture(scope="module")
+def shared():
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("OF_THE_MODULE", "1")
+        yield
+
+
+def test_leaves(shared) -> None:
+    os.environ["NEW"] = "left"
+    os.environ["CHANGED"] = "left"
+    del os.environ["TAKEN"]
+
+
+def test_finds_nothing_of_it() -> None:
+    assert os.environ.get("NEW") is None
+    assert os.environ["CHANGED"] == os.environ["TAKEN"] == "as given"
+    assert os.environ["OF_THE_MODULE"] == "1", "a fixture of the module lasts until it ends"
+"""
+
+
+@_BOTH_WAYS
+def test_each_test_finds_the_environment_as_the_one_before_it_did(
+    tmp_path: Path, way: tuple[str, ...]
+) -> None:
+    given: dict[str, str] = dict.fromkeys(("CHANGED", "TAKEN"), "as given")
+
+    run = _run(tmp_path, {"test_it.py": _LEAVES}, *way, env=given)
+
+    assert run.code == 0, run.tail()
 
 
 # --- where the run's folder lies ------------------------------------------------------------
@@ -280,6 +319,19 @@ def test_a_test_that_hangs_ends_and_is_named(
         assert 1 <= len(failed) <= 2, run.tail()
 
 
+_SLOW = "import time\n\n\ndef test_slow() -> None:\n    time.sleep(4)\n"
+
+
+@_BOTH_WAYS
+def test_a_slow_test_shows_where_it_stands_and_goes_on(
+    tmp_path: Path, way: tuple[str, ...]
+) -> None:
+    run = _run(tmp_path, {"test_it.py": _SLOW}, *way, "-o", "faulthandler_timeout=1")
+
+    assert run.code == 0, run.tail()
+    assert run.holding("test_it.py", "line 5", "test_slow"), run.tail()
+
+
 def _limits(text: str) -> list[float]:
     """Each `timeout=` of a Python text that is a number, or a name that the text binds to one."""
     tree = ast.parse(text)
@@ -306,6 +358,15 @@ def _limits(text: str) -> list[float]:
     return [float(value) for value in values if isinstance(value, int | float)]
 
 
+def _setting(name: str) -> float:
+    settings = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    return float(settings["tool"]["pytest"]["ini_options"][name])
+
+
+def test_the_kit_shows_a_slow_test_long_before_it_ends_it() -> None:
+    assert 0 < _setting("faulthandler_timeout") <= _setting("timeout") / 2
+
+
 @pytest.mark.whole_surface
 def test_the_limit_for_each_test_lies_above_every_limit_inside_one() -> None:
     """The inner one has to speak first: it says what the test waited for."""
@@ -313,8 +374,7 @@ def test_the_limit_for_each_test_lies_above_every_limit_inside_one() -> None:
         7.0,
         2.5,
     ]
-    settings = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    limit = float(settings["tool"]["pytest"]["ini_options"]["timeout"])
+    limit = _setting("timeout")
 
     files = [*(_ROOT / "tests").glob("*.py"), *_ROOT.glob("plugins/**/test_*.py")]
     inside = [

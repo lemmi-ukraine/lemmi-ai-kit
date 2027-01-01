@@ -33,6 +33,9 @@ Usage, in a test that already holds an absolute bound on the reader:
         return lambda: read(content)
 
     report_doubling("read on this input", measure_doubling(prepare, n), bound_s)
+
+Where the reader's input is a list, its work can be counted in place of timed: `CountedReads` counts the items that the
+reader takes. That number is the same on every machine, so a test may hold it with a limit and fail.
 """
 
 from __future__ import annotations
@@ -40,8 +43,8 @@ from __future__ import annotations
 import math
 import time
 import warnings
-from collections.abc import Callable
-from typing import NamedTuple
+from collections.abc import Callable, Iterable, Iterator
+from typing import NamedTuple, SupportsIndex, overload
 
 # Measured on 2026-12-25 on one busy macOS machine, inside pytest, alone and up to 40 runs side by
 # side: 284 readings of linear readers read 1.79 to 2.26, and 284 of the same readers with a
@@ -108,3 +111,37 @@ def report_doubling(label: str, result: DoublingResult, bound_s: float) -> None:
     print(line)
     if result.ratio >= RATIO_THRESHOLD:
         warnings.warn(line, QuadraticGrowthWarning, stacklevel=2)
+
+
+class CountedReads(list[str]):
+    """A list that counts the items a reader takes from it: one by its place, one for each step through the list, and
+    for a cut as many as it holds. The reads of a cut, and of a cut of that, count with those of the list.
+
+    Not counted: what Python takes from a list without asking it, as `words + [x]`, `words == other` and `x in words`
+    do, and the work that a reader does on an item once it has it.
+    """
+
+    def __init__(self, items: Iterable[str], count: list[int] | None = None) -> None:
+        super().__init__(items)
+        self._count = [0] if count is None else count  # shared with each cut
+
+    @property
+    def reads(self) -> int:
+        return self._count[0]
+
+    @overload
+    def __getitem__(self, at: SupportsIndex, /) -> str: ...
+    @overload
+    def __getitem__(self, at: slice, /) -> list[str]: ...
+    def __getitem__(self, at: SupportsIndex | slice, /) -> str | list[str]:
+        if not isinstance(at, slice):
+            self._count[0] += 1
+            return super().__getitem__(at)
+        cut = super().__getitem__(at)
+        self._count[0] += len(cut)
+        return CountedReads(cut, self._count)
+
+    def __iter__(self) -> Iterator[str]:
+        for item in super().__iter__():
+            self._count[0] += 1
+            yield item

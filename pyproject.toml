@@ -105,6 +105,9 @@ tmp_path_retention_policy = "failed"
 # it fails and the run goes on, on Windows its process ends. Twice the longest limit inside a test, which has to speak
 # first, and six times the longest test on a full computer: a limit near the usual time cuts good runs.
 timeout = 1200
+# Long before that, and the test goes on: pytest prints the stack of each thread of a test that takes longer than this, so
+# the log of a run says where it stands.
+faulthandler_timeout = 300
 # Setting norecursedirs replaces pytest's default list, so the defaults stay beside the
 # fixtures: a fixture's own test_*.py is sample code, never one of the kit's tests.
 norecursedirs = [
