@@ -64,6 +64,9 @@ folder by command: one re-measure's folder kept 2 of the 19 files its record lis
 supersedes a recorded run, append its summary to the durable evidence file in the step that runs
 it, before any document cites its commit, and check each figure a shipped document cites against
 that file, never against a hand-off's restatement or a scratchpad log.
+`uv run python -B tests/run_context.py --runs <n> -- <program> [<argument> ...]` prints what a record of
+times needs beside its figures: the computer, its load before and after, and of the runs their number,
+median, least and most, and each one that failed.
 
 **Diagrams.** GitHub draws a README's Mermaid diagram at the page width and lays its zoom buttons
 over the corners: keep a row to about three boxes, leave the bottom-right corner empty, and look at
