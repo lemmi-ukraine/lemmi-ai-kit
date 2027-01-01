@@ -5997,7 +5997,7 @@ def test_tc17_each_report_that_is_no_pass_is_a_no(
 )
 def test_tc17_the_last_verdict_counts(tmp_path: Path, lines: list[str]) -> None:
     root = _hook_change(tmp_path)
-    _report(root, *lines, age=100)
+    _report(root, "hooks.json: read.", *lines, age=100)
     reader, last = _reader(_finished(root))
     assert reader == f"Reader: pass ({_REPORT})"
     assert last.startswith("Safe to close: yes - finished; "), last
@@ -6040,7 +6040,7 @@ def test_tc17_any_changed_file_after_the_report_makes_it_old(
     _lines(root, "hooks/hooks.json", 11)
     _commit_all(root)
     _age_tree(root, 200)
-    _report(root, "Verdict: pass", age=-100)
+    _report(root, "hooks.json: read.", "Verdict: pass", age=-100)
     assert _reader(_finished(root, "--base", base))[0] == f"Reader: pass ({_REPORT})"
     named = _five_edits(root, edit)
     reader, last = _reader(_finished(root, "--base", base))
@@ -6489,7 +6489,7 @@ def test_tc21_a_linked_worktree_keeps_the_report_in_the_main_checkout(
     report = (root / _REPORT).resolve()
     reader, _ = _reader(done)
     assert reader is not None and reader.endswith(f"no report at {report}"), reader
-    _report(root, "Verdict: pass", age=100)
+    _report(root, "hooks.json: read.", "Verdict: pass", age=100)
     assert _reader(_finished(tree))[0] == f"Reader: pass ({report})"
     status = subprocess.run(
         ["git", "status", "--porcelain"],
@@ -6541,7 +6541,7 @@ def test_a_listed_services_report_lies_where_the_kit_keeps_its_files(
         plant_kit_folder(orders, held)
     _git(orders, "config", "user.name", "fixture")
     _git(orders, "config", "user.email", "fixture@example.invalid")
-    _git(orders, "commit", "-q", "--allow-empty", "-m", "base")
+    _commit_all(orders, "base")
     _lines(orders, "hooks/hooks.json", 3)
     _git(orders, "add", "--", "hooks")
     _git(orders, "commit", "-q", "-m", "work")
@@ -6551,7 +6551,7 @@ def test_a_listed_services_report_lies_where_the_kit_keeps_its_files(
 
     reader, _ = _reader(_run(orders, *flags))
     assert reader is not None and reader.endswith(f"no report at {shown}"), reader
-    _report(place, "Verdict: pass", age=100)
+    _report(place, "hooks.json: read.", "Verdict: pass", age=100)
     assert _reader(_run(orders, *flags))[0] == f"Reader: pass ({shown})"
 
 
@@ -6710,7 +6710,7 @@ def _stale_pass_then_edit(
 ) -> tuple[str | None, str | None]:
     """The `Reader:` line of a report that passed before `edited` changed, and after."""
     _age_tree(root, 200)
-    _report(root, "Verdict: pass", age=-100)
+    _report(root, f"{edited}: read.", "Verdict: pass", age=-100)
     flags = ("--paths", *paths, "--no-fetch", "--finished")
     before = _reader(_run(root, *flags))[0]
     _lines(root, edited, 1, start=100)
@@ -6781,7 +6781,7 @@ def test_tc17_with_no_change_against_the_base_the_task_paths_are_read(
     _commit_all(root)
     _push_to_main(root)
     _age_tree(root, 200)
-    _report(root, "Verdict: pass", age=-100)
+    _report(root, "src/app.py: read.", "Verdict: pass", age=-100)
     flags = ("--paths", "src", "--no-fetch", "--finished")
     assert _reader(_run(root, *flags))[0] == f"Reader: pass ({_REPORT})"
     _lines(root, "src/app.py", 1, start=100)
@@ -6854,7 +6854,7 @@ def test_tc17_a_named_file_changed_back_after_the_report_makes_it_old(
     _lines(root, "hooks/hooks.json", 3)
     _commit_all(root)
     _age_tree(root, 200)
-    _report(root, "Verdict: pass", age=-100)
+    _report(root, "src/a.py: read.", "Verdict: pass", age=-100)
     flags = ("--paths", "src/a.py", "hooks/hooks.json", "--no-fetch", "--finished")
     assert _reader(_run(root, *flags))[0] == f"Reader: pass ({_REPORT})"
     (root / "src/a.py").write_text(original, encoding="utf-8", newline="\n")
@@ -6876,7 +6876,7 @@ def test_tc17_a_file_in_a_named_folder_is_aged_only_when_it_differs(
     _lines(root, "src/a.py", 2)
     _commit_all(root)
     _age_tree(root, 200)
-    _report(root, "Verdict: pass", age=-100)
+    _report(root, "src/a.py: read.", "Verdict: pass", age=-100)
     os.utime(root / "src/b.py")  # as a branch switch gives an unchanged file a new time
     reader, _ = _reader(_run(root, "--paths", "src", "--no-fetch", "--finished"))
     assert reader == f"Reader: pass ({_REPORT})"
@@ -7108,7 +7108,7 @@ def test_tc17_the_report_is_no_change_of_its_own_where_git_sees_it(
     itself never, so a pass can still count."""
     root = _hook_change(tmp_path)
     (root / ".git" / "info" / "exclude").write_text("", encoding="utf-8")
-    _report(root, "Verdict: pass", age=100)
+    _report(root, "hooks.json: read.", "Verdict: pass", age=100)
     reader, last = _reader(_finished(root))
     assert reader == f"Reader: pass ({_REPORT})"
     assert last.startswith("Safe to close: no - "), (
@@ -7176,10 +7176,15 @@ def test_tc17_a_verdict_below_the_pass_that_does_not_count_makes_it_none(
 @pytest.mark.parametrize(
     "lines",
     [
-        ["The hook read.", "Verdict: pass"],
-        ["The hook read.", "Verdict: pass", "", "The form asks for Verdict: open too."],
-        ["The hook read.", "Verdict: pass", "", "**The verdict is above.**"],
-        ["The hook read.", "Verdict: pass", "", "| Verdict: open | the form |"],
+        ["hooks.json read.", "Verdict: pass"],
+        [
+            "hooks.json read.",
+            "Verdict: pass",
+            "",
+            "The form asks for Verdict: open too.",
+        ],
+        ["hooks.json read.", "Verdict: pass", "", "**The verdict is above.**"],
+        ["hooks.json read.", "Verdict: pass", "", "| Verdict: open | the form |"],
     ],
     ids=["plain", "words-after", "names-the-verdict", "table-cell"],
 )

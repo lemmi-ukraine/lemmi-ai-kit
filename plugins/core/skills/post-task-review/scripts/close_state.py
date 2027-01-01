@@ -294,6 +294,7 @@ One line stands below the size's:
     Reader: owed (<kind>: <path> | <n> lines | only tests | not measured) by a fresh agent, no report at <report>
     Reader: owed (<why>, or what the change does) by <who>, the review is not written yet (<report>)
     Reader: pass (<report>)
+    Reader: pass (<report>), but the report names none of the changed files: what was read?
     Reader: open - <the words of the verdict> (<report>)
     Reader: no verdict in <report>
     Reader: no verdict in <report>: write the verdict as the last line, at the start of a line
@@ -304,6 +305,16 @@ The first note of the last line is "finished, no reader owed by names and size" 
 owed and no report is there, else "finished". Any `Reader:` line but a pass or a waiver puts the
 reason "the fresh reader's pass is missing" before every other reason. What a change does, which no
 name shows, outranks this list on the first page of `post-task-review`; the script cannot see it.
+
+The list is tried on the task paths, so a file that the session forgot to name would owe nobody a reader.
+Above the reader's line stands, for each measured repository with such files,
+
+    Not in --paths, changed since <commit>: <file> (<kind>), <file> (<kind>) and <n> more. Whose are they?
+        If they are this task's, name them and run this again
+
+It names changed files, committed since the base or not, that the list knows by a kind and no task path
+names, and it only asks: in a checkout that several sessions share they are often another one's. Without
+`--base` a long branch brings its earlier tasks along, and the line says so. It changes nothing else.
 
 THE CHECKS AT A FINISHED TASK
 -----------------------------
@@ -2591,7 +2602,7 @@ def report_groups(args: argparse.Namespace, groups: list[Group]) -> int:
     reasons[:0] = [reason for reason in (missing_pass, held) if reason is not None]
     if finished is not None:
         notes[:0] = [finished, *red]
-    for line in [*size.lines, *checks, *reader, *faults, *project_step_lines(size)]:
+    for line in [*size.lines, *checks, *size.beside, *reader, *faults, *project_step_lines(size)]:
         print(line)
     if reasons:
         print(f"Safe to close: no - {'; '.join(reasons)}; {'; '.join(notes)}")
@@ -2776,7 +2787,7 @@ def report(args: argparse.Namespace) -> int:
         )
     if finished is not None:
         notes[:0] = [finished, *red]
-    for line in [*size.lines, *checks, *reader, *faults, *project_step_lines(size)]:
+    for line in [*size.lines, *checks, *size.beside, *reader, *faults, *project_step_lines(size)]:
         print(line)
     if reasons:
         print(f"Safe to close: no - {'; '.join(reasons)}; {'; '.join(notes)}")
@@ -2917,7 +2928,8 @@ class Finished:
     owed by names and size (None for none), whether a spec takes the size and the reader away,
     each changed path, as the lines name it and where it lies, for the age of the reader's report,
     and each measured place with its changed files and its task paths from its top and the name the
-    lines give it, for the project's settings (`settings_lines`). Without `--finished` only the line
+    lines give it, for the project's settings (`settings_lines`); and the question on changed files that
+    no task path names (`beside_the_paths`). Without `--finished` only the line
     `Not checked: …`, and nothing else is checked."""
 
     def __init__(
@@ -2936,6 +2948,7 @@ class Finished:
         self.spec = spec
         self.changed = list(changed)
         self.places = list(places)
+        self.beside: list[str] = []
 
 
 def size_lines(
@@ -2996,8 +3009,62 @@ def size_lines(
             f"give --paths that leave {them} out"
         )
     else:
-        return measured_size(review_weight, slug, families, places, looked)
+        based: dict[int, str] = {}
+        found = measured_size(review_weight, slug, families, places, looked, based)
+        known = {path for _, path in found.changed}
+        found.beside = beside_the_paths(review_weight, slug, places, looked, based, known)
+        return found
     return reader_needs(review_weight, places, {}, line, unknown=True)
+
+
+def beside_the_paths(
+    review_weight: ModuleType,
+    slug: str,
+    places: list[Place],
+    looked: list[Path],
+    based: dict[int, str],
+    known: set[Path],
+) -> list[str]:
+    """For each measured place the question on its changed files that the reader's list knows by a kind
+    and that are not `known`, neither in the task paths nor a team's file, which has a line of its own;
+    the weightiest kind first. It asks and decides nothing: whose a file is cannot be seen here, and
+    where git cannot tell there is no line. `based` holds the base of each place that the size was
+    measured from, by `id`; git is asked for the others."""
+    weight = [kind for kind, _ in review_weight.READER_KINDS]
+    lines: list[str] = []
+    for place in places:
+        if not place.pathspecs:
+            continue
+        try:
+            base = based.get(id(place)) or review_weight.size_base(
+                place.folder, place.given, slug, looked
+            )[0]
+            committed = {*review_weight.diff_paths(place.folder, base, "HEAD")}
+            changed = {*committed, *review_weight.status_paths(place.folder)}
+            prompts = review_weight.prompt_folders(place.folder)
+        except review_weight.Unmeasured:
+            continue
+        found = sorted(
+            (weight.index(kind), path)
+            for path in changed
+            if place.folder / path not in known
+            and review_weight.tried_by_name(path)
+            and (kind := review_weight.reader_kind(path, prompts)) is not None
+        )
+        if not found:
+            continue
+        named = f"{place.name}/" if len(places) > 1 or place.role != TOP else ""
+        shown = ", ".join(f"{named}{path} ({weight[kind]})" for kind, path in found[:3])
+        more = f" and {len(found) - 3} more" if len(found) > 3 else ""
+        whose = "Whose is it? If it is this task's, name it and run this again"
+        if len(found) > 1:
+            whose = "Whose are they? If they are this task's, name them and run this again"
+        earlier = place.given is None and any(path in committed for _, path in found)
+        hint = "; for earlier work give --base <commit before this task>" if earlier else ""
+        lines.append(
+            one_line(f"Not in --paths, changed since {base[:8]}: {shown}{more}. {whose}{hint}")
+        )
+    return lines
 
 
 # What `measured_size` found in each place for the reader (`reader_needs`), by `id` of the place:
@@ -3019,9 +3086,11 @@ def measured_size(
     families: list[list[Place]],
     places: list[Place],
     looked: list[Path],
+    based: dict[int, str],
 ) -> Finished:
     """The `Size:` line of `size_lines` once nothing stops it before measuring, with what the reader
-    needs (`reader_needs`): each place in the first row of the table that fits it, then the first
+    needs (`reader_needs`), and in `based` the base of each place it was measured from
+    (`beside_the_paths`): each place in the first row of the table that fits it, then the first
     one that cannot be measured, else the first "no change" that is `said`, else the sum. A place
     whose task paths name only files that never count asks git nothing for its size; the reader's
     list is still tried on it (`named_size`), where nothing differs from its base by hand it is
@@ -3046,6 +3115,7 @@ def measured_size(
                     if place.given is not None:
                         given = review_weight.commit_of(place.folder, place.given)
                         bases.append(given)
+                        based[id(place)] = given
                     named_files = named_size(review_weight, place, slug, looked)
                     seen[id(place)] = (named_files, prompts)
                     teams[id(place)] = team_changes(review_weight, place, slug, looked)
@@ -3060,6 +3130,7 @@ def measured_size(
                 base, against = review_weight.size_base(
                     place.folder, place.given, slug, looked
                 )
+                based[id(place)] = base
                 size = review_weight.measure(place.folder, base, place.pathspecs)
                 # A team's file changed outside the task paths still counts for the settings.
                 teams[id(place)] = review_weight.team_file_changes(place.folder, base)
@@ -3576,7 +3647,8 @@ def reader_state(
     letter case once stripped of spaces and Markdown signs (`LATER_MARKS`): then there is no
     verdict. A waiver counts only with words of a person, not the form's
     `<…>`, and a real day; a pass counts only when the report is newer than every changed file and
-    every file `--paths` names. A report that is there counts where no reader is owed too; one that
+    every file `--paths` names, and its line says so when the report names none of them, whatever
+    folder or letter case. A report that is there counts where no reader is owed too; one that
     is no regular file is not read."""
     if not finish.checked:
         return [], None, None
@@ -3619,7 +3691,11 @@ def reader_state(
             name = max(newer)[1]
             line = f"Reader: the report is older than the last change ({name})"
             return [line], NO_PASS, "finished"
-        return [f"Reader: pass ({shown})"], None, "finished"
+        line = f"Reader: pass ({shown})"
+        names = {path.name.lower() for _, path in finish.changed}
+        if names and not any(name in text.lower() for name in names):
+            line += ", but the report names none of the changed files: what was read?"
+        return [line], None, "finished"
     if opened := OPEN.fullmatch(last):
         return [f"Reader: open - {opened[1].strip()} ({shown})"], NO_PASS, "finished"
     if waiting := WAITING.fullmatch(last):

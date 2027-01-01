@@ -1457,7 +1457,8 @@ def passed_before(report: Path, *changed_files: Path) -> None:
     then = time.time() - 100
     for path in changed_files:
         os.utime(path, (then - 100, then - 100))
-    write(report, "Verdict: pass\n")
+    names = ", ".join(path.name for path in changed_files)
+    write(report, f"{names}: read.\nVerdict: pass\n")
     os.utime(report, (then, then))
 
 
