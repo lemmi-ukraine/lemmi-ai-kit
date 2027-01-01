@@ -302,8 +302,9 @@ read files or a repository the package did not write.
   call carries (`tests/test_remind_readme_reads.py` has both).
   Each place in a shipped Python file that starts git has `-c core.fsmonitor=`, in that spelling:
   `tests/test_git_file_monitor.py` finds the places, and one without it goes into a list there with its
-  reason. The fetch is off in the calls of the hooks, in `git_objects.py` and in `service_index.py`. It
-  stays on in the others: most of them compare with an older version, which a partial clone has to fetch.
+  reason. The fetch is off in the calls of the hooks, in `git_objects.py`, in `service_index.py` and where
+  `mutant_run.py` reads an old version. It stays on in the others: most of them compare with an older
+  version, which a partial clone has to fetch.
   Filters and hooks stay on, since in a person's own checkout they are that person's.
 - **A script that runs git in a repository it was not started in drops `GIT_DIR`, `GIT_WORK_TREE`,
   `GIT_COMMON_DIR` and `GIT_INDEX_FILE`:** `git commit -a`, `git commit -- <path>` and any commit in
@@ -686,7 +687,7 @@ These are the ways a mutation run or a planted control here read as proof while 
   first and stop with an error on a red baseline, or every mutant reads as killed (one such copy had
   61 red tests, and 17 "killed" verdicts were thrown away). The shipped runner does both:
   `plugins/core/skills/post-task-review/scripts/mutant_run.py` copies the project it is given and
-  exits 2 on a red or empty baseline; `references/fix-rounds.md` there, section 2a, shows the call.
+  exits 2 on a red or empty baseline; `references/fix-rounds.md` there, section 2g, shows the call.
 - uv keeps the installed editable build while `pyproject.toml` and the lock are unchanged, so a
   mutant of the build hook looks harmless: sync a fresh copy or pass `--reinstall-package`.
 - For each argument a function passes on unchanged (a path, a scan, a derived list), write a fixture

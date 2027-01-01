@@ -1203,8 +1203,15 @@ def test_bytes_that_are_not_utf_8_are_not_readable(
         (b"---\nstatus: rea\x00dy\nservices:\n---\n", 2),
         (b"# A brief\n\nabout\x00\n", 3),
         ("---\nstatus: ready\nservices:\n---\n".encode("utf-16-le"), 1),
+        ("---\nstatus: ready\nservices:\n---\n".encode("utf-16-be"), 1),
     ],
-    ids=["in the text", "in the header", "a brief", "UTF-16 in plain letters"],
+    ids=[
+        "in the text",
+        "in the header",
+        "a brief",
+        "UTF-16 in plain letters",
+        "UTF-16 the other way round",
+    ],
 )
 def test_a_nul_is_not_readable_and_is_called_what_it_is(
     tmp_path: Path, content: bytes, line: int
