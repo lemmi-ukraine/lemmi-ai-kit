@@ -197,7 +197,7 @@ def test_a_clean_tree_prints_its_denominator_and_points_at_base(tmp_path: Path) 
         in lines
     )
     assert any("--base" in line for line in lines)
-    assert run.result.returncode == 0
+    assert run.result.returncode == 2
 
 
 def test_numstat_counts_match_git_and_untracked_files_count_their_lines(
@@ -814,6 +814,7 @@ def test_a_folder_the_account_may_not_enter_ends_no_run(tmp_path: Path) -> None:
     _write(repo / "closed" / "test_it.py", "alpha(1)\n")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-q", "-m", "closed")
+    _write(repo / "src" / "app.py", "def alpha(x, y):\n    return x\n")
     (repo / "closed").chmod(0)
     try:
         plain = _run(repo)
@@ -842,6 +843,7 @@ def test_twelve_closed_folders_are_named_and_all_are_counted(tmp_path: Path) -> 
         _write(repo / folder / "x.py", "alpha(1)\n")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-q", "-m", "folders")
+    _write(repo / "src" / "app.py", "def alpha(x, y):\n    return x\n")
     named = ", ".join(f"{folder}/" for folder in folders[:12])
     for count, rest in ((12, ""), (13, ", ..."), (14, ", ...")):
         for folder in folders[:count]:
@@ -1085,18 +1087,18 @@ def test_a_planned_path_in_a_folder_that_is_not_there_is_not_called_closed(
 def test_nothing_differs_is_said_only_of_what_the_account_may_open(
     tmp_path: Path,
 ) -> None:
-    """The note on `--base` stays, and claims nothing about the closed folder. A plan that names only
+    """The line on `--base` stays, and claims nothing about the closed folder. A plan that names only
     that folder is told of it once, not that its paths may be wrong. The open tree is the control. A
-    second closed folder, whose name the first one's name starts, is named as well."""
+    second closed folder, whose name the first one's name starts, is named as well: git shows its file
+    as deleted, so beside the plan something does differ and the run goes on."""
     repo = _base_repo(tmp_path / "repo")
     _write(repo / "docsets" / "more.md", "more\n")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-q", "-m", "docsets")
     plan = str(_plan_file(tmp_path, "docs/guide.md"))
+    nothing = "NOT CHECKED: nothing to compare: nothing differs from HEAD"
     before = _run(repo)
-    assert any(
-        x.startswith("NOTE: nothing differs from HEAD; if") for x in before.lines
-    )
+    assert any(x.startswith(f"{nothing}; if") for x in before.lines)
     for folder in ("docs", "docsets"):
         (repo / folder).chmod(0)
     try:
@@ -1105,12 +1107,13 @@ def test_nothing_differs_is_said_only_of_what_the_account_may_open(
     finally:
         for folder in ("docs", "docsets"):
             (repo / folder).chmod(0o755)
-    seen = "differs from HEAD in what this account may open; if the work is already"
-    for run in (whole, planned):
-        told = _not_checked(run)
-        assert len(told) == 1 and told[0].endswith(": docs/, docsets/"), run.lines
-        notes = [x for x in run.lines if x.startswith("NOTE: nothing ")]
-        assert len(notes) == 1 and seen in notes[0], notes
+    seen = " in what this account may open; if the work is already"
+    shut, told = _not_checked(whole)
+    assert shut.endswith(": docs/, docsets/"), whole.lines
+    assert told.startswith(f"{nothing}{seen}"), told
+    assert [x.endswith(": docs/, docsets/") for x in _not_checked(planned)] == [True]
+    notes = [x for x in planned.lines if x.startswith("NOTE: nothing ")]
+    assert len(notes) == 1 and f"differs from HEAD{seen}" in notes[0], notes
 
 
 @_needs_a_closed_path
@@ -1231,6 +1234,7 @@ def test_a_commands_file_this_account_may_not_open_is_not_checked_and_ends_no_ru
     _git(repo, "rm", "-q", "--cached", "AGENTS.md")
     _git(repo, "commit", "-q", "-m", "untracked")
     (repo / "AGENTS.md").rename(repo / name)
+    _write(repo / "src" / "app.py", "def alpha(x, y):\n    return x\n")
     (repo / name).chmod(0)
     try:
         run = _run(repo)
@@ -2243,7 +2247,8 @@ def test_committed_work_under_its_plan_without_base_is_not_checked(
     run = _run(repo, "--plan", plan)
     assert run.result.returncode == 2, run.result.stdout
     assert any(
-        line.startswith("NOT CHECKED: plan") and "--base" in line for line in run.lines
+        line.startswith("NOT CHECKED: nothing to compare") and "--base" in line
+        for line in run.lines
     ), run.result.stdout
     based = _run(repo, "--plan", plan, "--base", "HEAD~1")
     assert based.result.returncode == 0, based.result.stdout
@@ -4539,6 +4544,7 @@ def test_a_repository_in_a_git_ignored_folder_is_named_as_not_read(
     empty = _run(root)
     assert empty.result.returncode == 2, empty.lines
     assert _told(empty) == ["NOT CHECKED svc-a/, svc-b/, svc-in/deep/"], empty.lines
+    assert len(_not_checked(empty)) == 2, "and that there is nothing to compare"
     given = _run(root, "--roots", "svc-in/deep/src/app.py")
     assert given.result.returncode == 2, given.result.stderr
     held = _run(root, "--plan", str(_plan_file(tmp_path, "svc-a/")))
@@ -4558,7 +4564,7 @@ def test_a_repository_git_lists_as_one_changed_path_is_not_checked(
     _git(root, "-c", "protocol.file.allow=always", "submodule", "add", str(lib), "sub")
     _git(root, "commit", "-q", "-m", "submodule")
     clean = _run(root)
-    assert (clean.result.returncode, _told(clean)) == (0, []), clean.lines
+    assert (clean.result.returncode, _told(clean)) == (2, []), clean.lines
     _write(root / "sub" / "src" / "app.py", "x = 1\n")
     _base_repo(root / "other")
     inner = f"{root.as_posix()}/sub/tests/test_app.py"
@@ -4623,13 +4629,186 @@ def test_a_link_adds_no_definition_and_no_assertion(tmp_path: Path) -> None:
     assert kinds == ["MOVED?"], f"control: a copy does add the line: {copied.lines}"
 
 
-# --- a change that the working tree is not: --tip -----------------------------------------------
-
-
 def _commit(repo: Path, message: str) -> str:
     _git(repo, "add", "-A")
     _git(repo, "commit", "-q", "-m", message)
     return _git(repo, "rev-parse", "HEAD").strip()
+
+
+# --- where the work began, when nobody says it ---------------------------------------------------
+
+_TEST_ALPHA = "from app import alpha\n\n\ndef test_alpha():\n    assert alpha(1) == 1\n"
+_TEST_BETA = "\n\ndef test_beta():\n    assert beta() == 1\n"
+_NOT_KNOWN = (
+    "; where HEAD left the default branch of origin is not known, so committed work is not in this "
+    "list: pass --base <commit before the work>"
+)
+
+
+def _clone(source: Path, name: str, *options: str) -> Path:
+    """As people have a project: git knows the default branch of `origin`."""
+    settings = ("user.name=t", "user.email=t@example.com", "commit.gpgsign=false")
+    own = [x for each in (*settings, "core.autocrlf=false") for x in ("-c", each)]
+    _git(source.parent, "clone", "-q", *own, *options, source.as_uri(), name)
+    return source.parent / name
+
+
+def _cloned(tmp_path: Path, branch: str = "main") -> Path:
+    seed = _base_repo(tmp_path / "seed")
+    _write(seed / "tests" / "test_app.py", _TEST_ALPHA + _TEST_BETA)
+    _commit(seed, "a test")
+    _git(seed, "branch", "-M", branch)
+    return _clone(seed, "repo")
+
+
+@pytest.mark.parametrize("all_committed", [True, False])
+def test_committed_and_uncommitted_work_are_read_together(
+    tmp_path: Path, all_committed: bool
+) -> None:
+    """Held against its own last commit, the first was a change of no file and the second one of two:
+    the test that went with a commit stood nowhere. What others did on the default branch meanwhile
+    is no part of it."""
+    repo = _cloned(tmp_path)
+    began = _git(repo, "rev-parse", "HEAD").strip()
+    _git(repo, "switch", "-q", "-c", "work")
+    _write(repo / "tests" / "test_app.py", _TEST_ALPHA)
+    _commit(repo, "a test less")
+    _write(repo / "src" / "app.py", "def alpha(x):\n    return x + 1\n")
+    _write(repo / "src" / "fresh.py", "FRESH = 1\n")
+    if all_committed:
+        _commit(repo, "the rest")
+    _write(tmp_path / "seed" / "src" / "later.py", "LATER = 1\n")
+    _commit(tmp_path / "seed", "later on main")
+    _git(repo, "fetch", "-q")
+    run = _run(repo)
+    assert run.result.returncode == 0, run.lines
+    assert run.lines[0] == f"review_core: base={began[:7]}, where HEAD left origin/main"
+    assert _listed(run) == {"tests/test_app.py", "src/app.py", "src/fresh.py"}
+    removed = [
+        x for x in _section(run, 7) if x.startswith("REMOVED\ttests/test_app.py")
+    ]
+    assert len(removed) == 1, run.lines
+
+
+@pytest.mark.parametrize(
+    "place", ["linked", "detached", "another name", "the default branch itself"]
+)
+def test_where_head_left_the_default_branch_is_found(
+    tmp_path: Path, place: str
+) -> None:
+    """In a linked work tree, on no branch at all, where the default branch is not called main, and
+    for work on that branch that nobody pushed."""
+    branch = "develop" if place == "another name" else "main"
+    repo = _cloned(tmp_path, branch)
+    began = _git(repo, "rev-parse", "HEAD").strip()
+    if place == "linked":
+        _git(repo, "worktree", "add", "-q", "../tree", "-b", "work")
+        repo = tmp_path / "tree"
+    elif place == "detached":
+        _git(repo, "switch", "-q", "--detach")
+    elif place == "another name":
+        _git(repo, "switch", "-q", "-c", "work")
+    _write(repo / "src" / "done.py", "DONE = 1\n")
+    _commit(repo, "done")
+    run = _run(repo)
+    assert (run.result.returncode, _listed(run)) == (0, {"src/done.py"}), run.lines
+    want = f"review_core: base={began[:7]}, where HEAD left origin/{branch}"
+    assert run.lines[0] == want
+
+
+def _start_not_known(tmp_path: Path, why: str) -> Path:
+    if why == "no origin":
+        return _base_repo(tmp_path / "repo")
+    repo = _cloned(tmp_path)
+    if why == "no default branch":
+        _git(repo, "remote", "set-head", "origin", "-d")
+    elif why == "no commit in common":
+        _git(repo, "checkout", "-q", "--orphan", "other")
+        _commit(repo, "a history of its own")
+    else:  # a shallow clone of a branch that left main one commit ago
+        seed = tmp_path / "seed"
+        _write(seed / "src" / "later.py", "LATER = 1\n")
+        _commit(seed, "later on main")
+        _git(seed, "switch", "-q", "-c", "side", "HEAD~1")
+        _write(seed / "src" / "side.py", "SIDE = 1\n")
+        _commit(seed, "side")
+        _git(seed, "switch", "-q", "main")
+        repo = _clone(seed, "shallow", "--depth", "1", "--no-single-branch")
+        _git(repo, "switch", "-q", "side")
+    return repo
+
+
+@pytest.mark.parametrize(
+    "why",
+    ["no origin", "no default branch", "no commit in common", "a shallow clone"],
+)
+def test_where_the_start_is_not_known_the_first_line_says_what_is_left_out(
+    tmp_path: Path, why: str
+) -> None:
+    repo = _start_not_known(tmp_path, why)
+    _write(repo / "src" / "done.py", "DONE = 1\n")
+    head = _commit(repo, "done")
+    committed = _run(repo)
+    assert committed.lines[0] == f"review_core: base=HEAD ({head[:7]}){_NOT_KNOWN}"
+    assert committed.result.returncode == 2, committed.lines
+    assert len(_not_checked(committed)) == 1, committed.lines
+    _write(repo / "src" / "open.py", "OPEN = 1\n")
+    edited = _run(repo)
+    assert edited.lines[0] == committed.lines[0]
+    assert (edited.result.returncode, _listed(edited)) == (0, {"src/open.py"})
+
+
+def test_work_on_another_branch_needs_its_start_by_hand(tmp_path: Path) -> None:
+    """Without it the list is longer, never shorter, and the first line names the commit it is from."""
+    repo = _cloned(tmp_path)
+    for branch in ("lower", "upper"):
+        _git(repo, "switch", "-q", "-c", branch)
+        _write(repo / "src" / f"{branch}.py", f"{branch.upper()} = 1\n")
+        _commit(repo, branch)
+    assert _listed(_run(repo)) == {"src/lower.py", "src/upper.py"}
+    lower = _git(repo, "rev-parse", "lower").strip()
+    run = _run(repo, "--base", "lower")
+    assert _listed(run) == {"src/upper.py"}, run.lines
+    assert run.lines[0] == f"review_core: base=lower ({lower[:7]})"
+
+
+@pytest.mark.parametrize("plan", [[], ["src/app.py"]])
+def test_with_nothing_to_compare_the_run_stops_and_says_what_to_give(
+    tmp_path: Path, plan: list[str]
+) -> None:
+    """Seven sections over no file ended with exit 0, which reads as a clean review."""
+    repo = _base_repo(tmp_path / "repo")
+    flags = ["--plan", str(_plan_file(tmp_path, *plan))] if plan else []
+    run = _run(repo, *flags)
+    assert run.result.returncode == 2, run.lines
+    assert [x for x in run.lines if x.startswith("== ")] == [
+        "== 1. Changed files ==",
+        "== Summary ==",
+    ]
+    assert _not_checked(run) == [
+        "NOT CHECKED: nothing to compare: nothing differs from HEAD; if the work is already "
+        "committed, pass --base <commit before the work>; if it is in a commit this working tree "
+        "does not hold (built with a private index, or on a branch not checked out), pass --tip "
+        "<that commit> and --base <its parent>; before a change is made, --symbol <name> lists who "
+        "reads that name"
+    ]
+    _write(repo / "src" / "other.py", "OTHER = 1\n")
+    after = _run(repo, *flags)
+    assert any(x.startswith("== 7. ") for x in after.lines), "control: one file differs"
+
+
+def test_before_a_change_a_given_name_lists_its_readers(tmp_path: Path) -> None:
+    """The review asks for that list before the change is made, when nothing differs yet."""
+    run = _run(_base_repo(tmp_path / "repo"), "--symbol", "alpha")
+    assert (run.result.returncode, _not_checked(run)) == (0, []), run.lines
+    note = [x for x in _section(run, 1) if x.startswith("NOTE: nothing differs from ")]
+    assert len(note) == 1 and "--base <commit before the work>" in note[0], run.lines
+    lines = _section(run, 3)
+    assert any(x.startswith("alpha (given): ") for x in lines), lines
+    assert any(x.startswith("  UNKNOWN\tsrc/user.py\t") for x in lines), lines
+
+
+# --- a change that the working tree is not: --tip -----------------------------------------------
 
 
 def _peer(repo: Path) -> None:
@@ -4782,6 +4961,24 @@ def test_a_plan_with_a_tip_covers_the_files_of_that_change(tmp_path: Path) -> No
     assert _listed(run) == {"src/ours.py"}, run.lines
     assert run.result.returncode == 0, run.lines
     assert any("outside the plan: 1 changed path(s)" in x for x in run.lines)
+
+
+def test_a_tip_alone_starts_at_head_and_an_empty_base_is_none(tmp_path: Path) -> None:
+    """Where HEAD left the default branch says nothing about a commit that is not checked out. A base
+    that an unset variable left empty is a mistake, not a wish for HEAD."""
+    repo = _cloned(tmp_path)
+    _git(repo, "switch", "-q", "-c", "work")
+    _write(repo / "src" / "ours.py", "OURS = 1\n")
+    head = _commit(repo, "ours")
+
+    alone = _run(repo, "--tip", "HEAD")
+    empty = _run(repo, "--tip", "HEAD", "--base", "")
+
+    assert alone.result.returncode == 2, alone.lines
+    assert alone.lines[0].startswith(f"review_core: base={head} ({head[:7]}) tip=HEAD ")
+    assert "nothing to compare" in _not_checked(alone)[0], alone.lines
+    assert empty.result.returncode == 2, empty.lines
+    assert "base ref '' does not resolve" in _not_checked(empty)[0], empty.lines
 
 
 @pytest.mark.parametrize("tip", ["no-such-name", "HEAD:src/app.py", ""])

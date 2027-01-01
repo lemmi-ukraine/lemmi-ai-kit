@@ -208,7 +208,9 @@ session picks for itself becomes the default.
    removed in the task paths outside tests since the branch left the default branch (work committed before
    `start` counts), and from 300 lines on prints `Size: … more than a small task` above the last line: the
    same number as in section 2, but text files count here, and the line ends `Owed: the full closing
-   review`. `Size: could not measure: …` names what is missing and what to give, most often `--base <commit
+   review`. A file that the change itself marks as binary in `.gitattributes` counts its lines; one that was
+   marked before, such as a generated file, counts none. `Size: could not measure: …` names what is
+   missing and what to give, most often `--base <commit
    before the work>`, and owes the same. Work of the task that is already on the default branch counts only
    when a start record holds this worktree: with no record anywhere, no `Size:` line says that it was not
    measured, so give `--base <commit before the work>` then. When every task path names a file that never

@@ -1025,11 +1025,12 @@ def test_no_test_path_changed_prints_the_census_and_no_rows(tmp_path: Path) -> N
 
 
 def test_a_clean_tree_prints_a_census_of_nothing(tmp_path: Path) -> None:
+    """With a name given by hand, the one way in which the run comes this far over no change."""
     repo = tmp_path / "repo"
     _init(repo)
     _write(repo / "tests" / "test_a.py", "def test_a():\n    assert True\n")
     _commit(repo)
-    run = _run(repo)
+    run = _run(repo, "--symbol", "test_a")
     assert run.result.returncode == 0
     assert any(
         line.startswith("census: 0 of 0 changed path(s)") for line in _section(run, 7)

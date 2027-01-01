@@ -18,7 +18,11 @@ USAGE (from anywhere inside the repository)
         [--symbol NAME ...] [--roots PATH ...] [--matrix FILE] [--max-symbols N] [--tests PATH ...]
         [--assertion TOKEN ...] [--max-rows N]
 
-    --base REF       compare the working tree with REF instead of HEAD, to review committed work
+    --base REF       compare the working tree with REF. Without it the base is the commit where HEAD left the
+                     default branch of `origin`, so that committed and uncommitted work are read together, or
+                     HEAD where that commit is not known: the first line says which. Give it when the branch
+                     stands on another one, such as `dev`, or holds earlier tasks, and when the default
+                     branch holds the work already
     --tip REF        review the change from the base to this commit or tree and nothing of the working
                      tree: a range of commits (`--base A --tip B`), or a tree id that `git write-tree`
                      printed for a private index or an export (base: HEAD). For a commit the change
@@ -80,7 +84,8 @@ USAGE (from anywhere inside the repository)
                      checkout is not listed
     --symbol NAME    add a name to the dependents search (a flag, a key, a message: anything the
                      definition patterns cannot derive); repeatable, matched as a fixed string in every
-                     file, and the way to list the readers of a name the diff adds
+                     file, and the way to list the readers of a name the diff adds, or of one that you are
+                     about to change, while nothing differs yet
     --roots PATH     limit the dependents search to these paths (default: the whole repository);
                      it narrows where names are searched, not which are derived (a plan limits those).
                      Git takes a `..` out by the text. Where a link before it leads elsewhere on
@@ -106,7 +111,8 @@ USAGE (from anywhere inside the repository)
                      counted as NOT CHECKED
 
 OUTPUT: a header, seven numbered sections (changed files, diff stat, dependents, line endings, lint
-and format scope, documentation matrix, test changes), then one summary line. Each section ends
+and format scope, documentation matrix, test changes), then one summary line. With nothing to
+compare and no --symbol it stops behind section 1. Each section ends
 with the limit of its own instrument. Section 3 reads a signature from the line that opens its
 parentheses, so a parameter changed on a continuation line still labels its definition
 "signature changed". Section 4 also counts the letter pairs that a wrong encoding leaves in a
@@ -129,7 +135,8 @@ task changed.
 EXIT CODES
     0  every section ran; what it found is printed for the review to judge
     2  something could not be measured (a NOT CHECKED line says what): not a git work tree, an
-       unresolvable base, an unreadable plan or matrix, a plan that covers none of the changed paths,
+       unresolvable base, nothing to compare (but with --symbol), an unreadable plan or matrix, a plan
+       that covers none of the changed paths,
        or only those it forbids or mentions (unless it holds a path relative to the root and none of its
        paths names a tracked file: they are git-ignored or not there yet; a line that names no path is
        no such path, and neither is one the plan forbids), a plan whose
@@ -2501,7 +2508,7 @@ class _Parser(argparse.ArgumentParser):
 
 def _parse(argv: list[str] | None) -> argparse.Namespace:
     parser = _Parser(description="Print the post-task review's mechanical checks.")
-    parser.add_argument("--base", default="HEAD", action=_Once)
+    parser.add_argument("--base", action=_Once)
     parser.add_argument("--tip", action=_Once)
     parser.add_argument("--plan", action=_Once)
     parser.add_argument("--symbol", action="append", default=[])
@@ -2533,6 +2540,18 @@ def _one_id(root: Path, name: str, kind: str) -> str | None:
         f"{name}^{{{kind}}}",
     )
     return _git(root, *asked, ok=(0, 1, 128)).decode().strip() or None
+
+
+def _where_head_left(root: Path) -> tuple[str, str] | None:
+    """The commit where HEAD left the default branch of `origin`, and that branch, as
+    `review_weight.size_base` finds them; None where git does not know the branch, or HEAD shares no
+    commit with it, as in a shallow clone."""
+    asked = ("for-each-ref", "--format=%(symref)", "refs/remotes/origin/HEAD")
+    branch = _git(root, *asked, ok=(0, 128)).decode("utf-8", "replace").strip()
+    if not branch.startswith("refs/remotes/origin/"):
+        return None
+    parted = _git(root, "merge-base", "HEAD", branch, ok=(0, 1, 128)).decode().strip()
+    return (parted, branch.removeprefix("refs/remotes/")) if parted else None
 
 
 def _names(paths: list[str]) -> str:
@@ -2633,6 +2652,8 @@ def main(argv: list[str] | None = None) -> int:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[attr-defined]
     if args.tip is None:
         return _review(args, None)
+    if args.base is None:
+        args.base = "HEAD"
     report = _Report()
     with tempfile.TemporaryDirectory(
         prefix="review-", ignore_cleanup_errors=True
@@ -2658,6 +2679,16 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
     except _GitError as exc:
         report.fail(f"not inside a git work tree ({exc}){unused}")
         return report.finish(0, 0)
+    left, start = None, ""
+    if args.base is None:
+        left = _where_head_left(root)
+        args.base = left[0] if left else "HEAD"
+        start = (
+            f", where HEAD left {left[1]}"
+            if left
+            else "; where HEAD left the default branch of origin is not known, so committed work is "
+            "not in this list: pass --base <commit before the work>"
+        )
     try:
         sha = (
             _git(root, "rev-parse", "--verify", "--quiet", f"{args.base}^{{commit}}")
@@ -2678,7 +2709,8 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
             f"base ref '{args.base}' does not resolve to a commit, or git failed ({exc}); pass --base <ref>{unused}"
         )
         return report.finish(0, 0)
-    header = f"review_core: base={args.base} ({sha[:7]})"
+    shown = sha[:7] if left else args.base
+    header = f"review_core: base={shown}{'' if left else f' ({sha[:7]})'}{start}"
     print(harmless(f"{header}{' ' + tip.told[0] if tip else ''}{unused}"))
     for line in tip.told[1:] if tip else ():
         print(harmless(line))
@@ -2838,14 +2870,19 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
         else:
             report.fail(f"changed files: nothing differs here; not read: {told}")
     if not changed and not whole:
-        scope = (
-            "nothing differs" if outside is None else "nothing the plan covers differs"
-        )
+        scope = "nothing the plan covers differs" if outside else "nothing differs"
         seen = " in what this account may open" if unknown else ""
-        print(
-            f"NOTE: {scope} from {harmless(args.base)}{seen}; if the work is already committed, pass --base <ref>; "
-            f"if it is in a commit this working tree does not hold {_ELSEWHERE}"
+        told = (
+            f"{scope} from {shown}{seen}; if the work is already committed, pass --base <commit before "
+            f"the work>; if it is in a commit this working tree does not hold {_ELSEWHERE}"
         )
+        if not outside and not args.symbol:
+            report.fail(
+                f"nothing to compare: {told}; before a change is made, --symbol <name> lists who reads "
+                "that name"
+            )
+            return report.finish(0, 0)
+        print(f"NOTE: {harmless(told)}")
 
     report.open(2, "Diff stat (raw counts; untracked files counted by lines)")
     counts: dict[str, tuple[str, str]] = {}

@@ -1467,6 +1467,101 @@ def test_tc12_a_moved_limit_is_reported() -> None:
     assert 250 in _text_limits(moved)
 
 
+# --- the lines of a file that git shows as binary --------------------------------------------------
+
+
+def _numbers(count: int, times: int = 1) -> str:
+    return "".join(f"v{n} = {n * times}\n" for n in range(count))
+
+
+def _committed(root: Path) -> str:
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "work")
+    return _git(root, "rev-parse", "HEAD").strip()
+
+
+@pytest.mark.parametrize("tip", [None, "HEAD"])
+def test_a_file_that_the_change_itself_marks_as_binary_counts_its_lines(
+    tmp_path: Path, tip: str | None
+) -> None:
+    """One line of `.gitattributes` made 400 new lines of code a change of none."""
+    root, base = _seeded(tmp_path)
+    weight = _weight_module()
+    _write(root, ".gitattributes", "src/big.py binary\n")
+    _write(root, "src/big.py", _numbers(400))
+    _committed(root)
+    shown = _git(root, "diff", "--numstat", base, "HEAD").splitlines()
+    assert "-\t-\tsrc/big.py" in shown, "the control: git counts nothing there"
+    size = weight.measure(root, base, [], tip)
+    assert (size.lines, size.top, size.top_lines) == (401, "src/big.py", 400)
+    without_the_mark = weight.measure(root, base, [":(literal)src"], tip)
+    assert without_the_mark.lines == 400, "the task paths need not name the mark"
+
+
+def test_such_a_file_counts_before_it_is_committed_too(tmp_path: Path) -> None:
+    root, base = _seeded(tmp_path)
+    _write(root, ".gitattributes", "src/a.py binary\n")
+    _write(root, "src/a.py", "a = 1\n" + _numbers(150))
+    assert _weight_module().measure(root, base, []).lines == 151
+
+
+@pytest.mark.parametrize("tip", [None, "HEAD"])
+def test_a_file_marked_before_a_picture_and_wide_text_count_no_line(
+    tmp_path: Path, tip: str | None
+) -> None:
+    """The mark that stood before is the project's word: a generated file written anew would owe the
+    full closing review each time."""
+    root, _ = _seeded(tmp_path)
+    _write(root, ".gitattributes", "*.gen.ts binary\n")
+    _write(root, "src/api.gen.ts", _numbers(600))
+    base = _committed(root)
+    _write(root, "src/api.gen.ts", _numbers(600, 2))
+    (root / "src" / "a.png").write_bytes(b"\x89PNG\0\0" + b"\n" * 400)
+    (root / "src" / "wide.py").write_bytes((_numbers(200)).encode("utf-16"))
+    _write(root, "src/a.py", "a = 2\n")
+    _committed(root)
+    size = _weight_module().measure(root, base, [], tip)
+    assert (size.lines, size.top) == (2, "src/a.py")
+    assert "src/api.gen.ts" in size.tried, "the reader's list still sees its name"
+
+
+def test_a_file_whose_mark_the_change_takes_away_counts_its_lines(
+    tmp_path: Path,
+) -> None:
+    """Beside a picture, for which git is asked again by the marks of the base."""
+    root, _ = _seeded(tmp_path)
+    _write(root, ".gitattributes", "src/big.py binary\n")
+    _write(root, "src/big.py", _numbers(200))
+    base = _committed(root)
+    (root / ".gitattributes").unlink()
+    _write(root, "src/big.py", _numbers(200, 2))
+    (root / "src" / "a.png").write_bytes(b"\x89PNG\0\0")
+    _committed(root)
+    # `v0 = 0` is the same in both; the mark's own line went.
+    assert _weight_module().measure(root, base, []).lines == 2 * 199 + 1
+
+
+def test_many_pictures_cost_git_one_question_more(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Git is started once for all of them: one start a picture would be minutes on a slow computer."""
+    root, base = _seeded(tmp_path)
+    weight = _weight_module()
+    starts: list[int] = []
+    for count in (0, 1, 20):
+        for n in range(count):
+            (root / f"{n}.png").write_bytes(b"\x89PNG\0\0")
+        _write(root, "src/a.py", f"a = {count}\n")
+        _committed(root)
+        trace = tmp_path / f"trace-{count}.json"
+        monkeypatch.setenv("GIT_TRACE2_EVENT", str(trace))
+        weight.measure(root, base, [])
+        monkeypatch.delenv("GIT_TRACE2_EVENT")
+        starts.append(trace.read_text(encoding="utf-8").count('"event":"start"'))
+    none, one, many = starts
+    assert none > 0 and (one, many) == (none + 1, none + 1), starts
+
+
 # --- who gets a second reader -------------------------------------------------------------------
 # The list of "The fresh reader", as far as a name or the size shows it (TC-19, TC-40): one planted
 # path for each word, and names that look alike and are none.

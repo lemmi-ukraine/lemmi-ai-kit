@@ -203,8 +203,9 @@ def swap_in(temporary: str | os.PathLike[str], dest: str | os.PathLike[str]) -> 
     os.replace(temporary, dest)
 
 
-def git(folder: Path, *args: str) -> bytes:
-    """Run git in `folder` with prompts off; return stdout bytes, or raise Unmeasured.
+def git(folder: Path, *args: str, attributes: str = "") -> bytes:
+    """Run git in `folder` with prompts off; return stdout bytes, or raise Unmeasured. With `attributes`
+    git reads the `.gitattributes` files of that commit, not those in the folder; before 2.41 it does not.
 
     `check` also reads repositories the task may not own: the options keep git from rewriting an
     index there and from starting a file-system monitor, which writes into the git folder."""
@@ -221,7 +222,8 @@ def git(folder: Path, *args: str) -> bytes:
             capture_output=True,
             timeout=GIT_SECONDS,
             env={k: v for k, v in os.environ.items() if k not in PINNED}
-            | {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"},
+            | {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+            | ({"GIT_ATTR_SOURCE": attributes} if attributes else {}),
             check=False,
         )
     except (FileNotFoundError, NotADirectoryError) as exc:
@@ -1004,20 +1006,19 @@ def measure(
 ) -> Size:
     """The counted lines (added plus removed, renames as a removal and an addition) between `base`
     and `tip`, or, without `tip`, the working tree with its untracked files that git does not
-    ignore. Only the `pathspecs` are measured; none means the whole repository."""
+    ignore. Only the `pathspecs` are measured; none means the whole repository. A file that the change
+    itself marks as binary counts its lines; one marked before, such as a generated file, counts none."""
     revisions = [base] if tip is None else [base, tip]
-    rows = nul_fields(
-        git(
-            folder,
-            "diff",
-            "--numstat",
-            "-z",
-            "--no-renames",
-            *revisions,
-            "--",
-            *pathspecs,
-        )
-    )
+    asked = ("diff", "--numstat", "-z", "--no-renames", *revisions, "--", *pathspecs)
+    rows = nul_fields(git(folder, *asked))
+    if any(row.startswith("-") for row in rows):
+        # Git shows no count for these. By the marks of the base it has one for those marked since.
+        again = nul_fields(git(folder, *asked, attributes=base))
+        counts = {row.split("\t", 2)[2]: row for row in again}
+        rows = [
+            counts.get(row.split("\t", 2)[2], row) if row.startswith("-") else row
+            for row in rows
+        ]
     found: dict[str, int] = {}
     paths: list[str] = []
     tried: list[str] = []
