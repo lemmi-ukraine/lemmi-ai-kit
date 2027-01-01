@@ -44,7 +44,7 @@ import os
 import re
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import NamedTuple
 
@@ -57,7 +57,7 @@ MOST = 5_000  # changed files that are noted; more of them means that something 
 SLACK = 2  # seconds: what a disk that keeps whole or even seconds can take off a file's time
 TAIL = 65_536  # bytes read from the end of an output
 SHOWN = 100  # characters of its last line
-LONGEST = 500  # characters of a command
+LONGEST = 500  # characters of a command, and of a line of AGENTS.md
 SILENT = "it printed nothing"
 
 # --- what the files hold --------------------------------------------------------------------------
@@ -239,6 +239,132 @@ def end(top: Path, folder: Path, args: argparse.Namespace) -> str:
     if args.exit:
         return f"FAILED, exit {args.exit}: {record.check}"
     return f"passed: {record.check} ({record.said or SILENT})"
+
+
+# --- the checks that AGENTS.md marks --------------------------------------------------------------
+
+KIND = (
+    r"(?:\w*lint(?:er|ing|s)?|type[ -]?check(?:er|ing|s)?|format(?:ting)?[ -]check"
+    r"|check(?: code)? (?:types|format(?:ting)?)|test[ -]suite|tests|CI[ -]gates?)"
+)
+# `test` is a kind at a comment's end ("# unit test") and none in "the test data".
+SAYS_KIND = re.compile(rf"(?<![\w-])(?:{KIND}(?![\w-])|test\W*$)", re.I)
+# What only serves a check: "starts the database for the tests", "fix lint errors".
+SERVES = re.compile(r"\b(?:for|before|after|by|that|fix)\s+(?:the\s+)?[\w-]+", re.I)
+# `Test command: uv run pytest`, and "- **Format check:** `dotnet format --verify-no-changes`"
+LABEL = re.compile(
+    r"(?:[-*+]\s+|\d+[.)]\s+)?(?:\*\*|__)?([A-Za-z][\w -]{0,30}?)(?:\*\*|__)?:(?:\*\*|__)?\s+(\S.*)"
+)
+KIND_LABEL = re.compile(rf"(?:\w+ )?(?:{KIND}|test)(?: command)?", re.I)
+TICKED = re.compile(r"`+([^`]+)`+")
+# The template's line above its example commands, which goes when a project writes its own.
+EXAMPLE = "TODO(project): replace with this project's real commands"
+
+
+class Marked(NamedTuple):
+    source: str  # the file, "" for none that holds a command in a section Commands
+    commands: dict[str, bool]  # each command there, and whether it is marked as a check
+    example: bool  # the section still holds the template's line
+
+
+def says_kind(comment: str) -> bool:
+    return SAYS_KIND.search(SERVES.sub("", comment)) is not None
+
+
+def marked(root: Path) -> Marked:
+    """The commands of AGENTS.md's section Commands, else of CLAUDE.md's. A check is marked in a code
+    block by a comment behind it or above it, elsewhere by a label before it."""
+    for name in ("AGENTS.md", "CLAUDE.md"):
+        try:
+            text = (root / name).read_text(encoding="utf-8", errors="replace")
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        except OSError as exc:
+            raise review_weight.Unmeasured(
+                f"{name} cannot be read ({exc.strerror})"
+            ) from exc
+        found = marks_in(text.replace("\\\n", " ").splitlines())
+        if found[0]:
+            return Marked(name, *found)
+    return Marked("", {}, False)
+
+
+def marks_in(lines: Iterable[str]) -> tuple[dict[str, bool], bool]:
+    """The section Commands of one file, as the last two fields of `Marked`."""
+    found: dict[str, bool] = {}
+    example = False
+    level, fence = 0, ""
+    above = comment = False  # the comment above says a kind; the last line was one
+    for line in lines:
+        said = line.strip()[:LONGEST]
+        sign = review_weight.FENCE.match(line)
+        heading = None if fence else re.match(r"(#{1,6})\s+(Commands\b)?", line)
+        if sign and (not fence or sign[1].startswith(fence)):
+            fence, above = "" if fence else sign[1], False
+        elif heading:
+            if level and len(heading[1]) <= level:
+                break
+            level = level or (len(heading[1]) if heading[2] else 0)
+        elif not level:
+            continue
+        elif fence and said.startswith("#"):
+            above = says_kind(said) or (above and comment)
+            comment = True
+            continue
+        elif fence and not said:
+            above = False
+        elif EXAMPLE in said:
+            example = True
+        else:
+            command, is_check = "", above
+            label = LABEL.fullmatch(said)
+            kind = label is not None and KIND_LABEL.fullmatch(label[1]) is not None
+            if label and (not fence or (kind and label[1].lower().endswith("command"))):
+                ticked = TICKED.match(label[2])
+                command = ticked[1] if ticked else label[2] if kind else ""
+                is_check = kind
+            elif fence:
+                command, _, behind = said.partition(" #")
+                is_check = above or says_kind(behind)
+            if command := one_command(command):
+                found[command] = found.get(command, False) or is_check
+        comment = False
+    return found, example
+
+
+def plain_words(command: str) -> list[str]:
+    """The words of a command that are no option and no number, the program without its folder. What a
+    person or the shell fills in, `<path>` or `$(...)`, is one word, a `*`."""
+    words = [
+        word.strip("\"'")
+        for word in re.sub(r"\$\([^)]*\)|<[^>]*>", "*", command).split()
+    ]
+    words = [
+        word for word in words if word and not re.fullmatch(r"-.*|&&|;|\d[\d.]*", word)
+    ]
+    return [re.split(r"[\\/]", word)[-1] for word in words[:1]] + words[1:]
+
+
+def name_of(command: str) -> tuple[str, ...]:
+    """What tells a check from the others: its plain words before the first path, that of a `cd` left
+    out."""
+    words = plain_words(command)
+    ends = (
+        n
+        for n, word in enumerate(words)
+        if n and words[n - 1] != "cd" and re.search(r"[\\/.*]", word)
+    )
+    return tuple(words[: next(ends, len(words))])
+
+
+def belongs(ran: str, check: str) -> bool:
+    """Whether a command that ran is this check, whatever files it was given: the words of the check's
+    name stand in it, in their order."""
+    left = iter(plain_words(ran))
+    return all(
+        any(word == each or each.startswith(f"{word}/") for each in left)
+        for word in name_of(check)
+    )
 
 
 def main() -> int:

@@ -857,6 +857,7 @@ note = [
     "Local override, 2027-01-01 (tests that are gone, checks that were silenced): section 7 of scripts/review_core.py names both, counts what only moved, and knows more marks that switch a test off; the limit of section 3 says that a definition counts as a hit. Re-apply on the next sync.",
     "Local override, 2027-01-01 (where a service's reports lie): scripts/close_state.py looks for the reader's report and the list of open faults in the team project also where the service's own .ai/ holds working folders only, such as the tmp/ of a start record: report_place asks _kp_own, as the rest of the kit does. Re-apply on the next sync.",
     "Local override, 2027-01-01 (records of checks): new scripts/gate_run.py, whose start and end note which files a check ran on, how it ended and its last line; it starts nothing but git. scripts/close_state.py has checks_place, the folder of these records. Re-apply on the next sync.",
+    "Local override, 2027-01-01 (marked checks): scripts/gate_run.py reads which commands of AGENTS.md's section Commands are marked as checks, by a comment or a label, and whether a command that ran is one of them; references/review-checklist.md says that the kit's own example marks nothing. Re-apply on the next sync.",
 ]
 
 [[skills]]

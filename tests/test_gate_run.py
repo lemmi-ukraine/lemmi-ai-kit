@@ -1,4 +1,5 @@
-"""`gate_run.py`: which files a check ran on and how it ended, noted before the check and behind it.
+"""`gate_run.py`: which files a check ran on and how it ended, noted before the check and behind it, and which
+commands `AGENTS.md` marks as checks.
 
 Each case runs the script as a session calls it, in a repository made for the case, and then reads the
 record. Every repository
@@ -422,3 +423,235 @@ def test_each_option_is_given_once_and_in_full(
     assert (done.returncode, done.stdout) == (2, "")
     assert why in done.stderr.splitlines()[-1], done.stderr
     assert not (root / ".ai" / "tmp").exists()
+
+
+# --- which commands AGENTS.md marks as checks ------------------------------------------------------
+
+BLOCK = "```"
+# The section Commands, and each command in it with whether it is marked. A rule stands beside its opposite.
+SECTIONS: dict[str, tuple[str, dict[str, bool]]] = {
+    "a comment above": (f"{BLOCK}\n# lint\na\n{BLOCK}", {"a": True}),
+    "a comment behind": (
+        f"{BLOCK}\na  # type check\nb\n{BLOCK}",
+        {"a": True, "b": False},
+    ),
+    "it counts for each command below": (
+        f"{BLOCK}\n# lint and tests\na\nb\n{BLOCK}",
+        {"a": True, "b": True},
+    ),
+    "until an empty line": (
+        f"{BLOCK}\n# lint\na\n\nb\n{BLOCK}",
+        {"a": True, "b": False},
+    ),
+    "until the next comment": (
+        f"{BLOCK}\n# lint\na\n# run it\nb\n{BLOCK}",
+        {"a": True, "b": False},
+    ),
+    "until the block ends": (
+        f"{BLOCK}\n# lint\na\n{BLOCK}\n\n~~~\nb\n~~~",
+        {"a": True, "b": False},
+    ),
+    "a comment of two lines": (
+        f"{BLOCK}\n# CI gate\n# needs docker\na\n{BLOCK}",
+        {"a": True},
+    ),
+    "a remark behind takes no mark away": (
+        f"{BLOCK}\n# tests\na  # needs docker\n{BLOCK}",
+        {"a": True},
+    ),
+    "a command over two lines": (
+        f"{BLOCK}\n# tests\ndocker compose run \\\n  api pytest\n{BLOCK}",
+        {"docker compose run api pytest": True},
+    ),
+    "the variables before it are left out": (
+        f"{BLOCK}\nCI=1 a b  # tests\n{BLOCK}",
+        {"a b": True},
+    ),
+    "a label": ("Test command: a b\n", {"a b": True}),
+    "a label in a block": (f"{BLOCK}\nTest command: a b\n{BLOCK}", {"a b": True}),
+    "a list with backquotes": (
+        "- Build: `a`\n- **Lint:** `b`\n1. Test: `c` (needs docker)\n",
+        {"a": False, "b": True, "c": True},
+    ),
+    "one mark is enough for a command given twice": (
+        f"{BLOCK}\n# lint\na\n\na\nb\n{BLOCK}\n\nTest command: b\n",
+        {"a": True, "b": True},
+    ),
+    "the line on CI is no command": ("Tests in CI: all, by `tests` in ci.yml.\n", {}),
+    "a sentence above marks nothing": (
+        f"Every command below is a CI gate:\n\n{BLOCK}\na\n{BLOCK}",
+        {"a": False},
+    ),
+    "the next heading ends the section": (
+        f"{BLOCK}\na\n{BLOCK}\n\n## Style\n\n{BLOCK}\n# lint\nb\n{BLOCK}",
+        {"a": False},
+    ),
+    "a deeper heading does not": (
+        f"### Checks\n\n{BLOCK}\n# lint\na\n{BLOCK}",
+        {"a": True},
+    ),
+}
+
+
+def sectioned(folder: Path, section: str, before: str = "") -> Path:
+    write(folder / "AGENTS.md", f"# Rules\n\n{before}## Commands\n\n{section}\n")
+    return folder
+
+
+@pytest.mark.parametrize("name", SECTIONS)
+def test_a_command_is_marked_by_a_comment_or_a_label(
+    tmp_path: Path, gate_run: ModuleType, name: str
+) -> None:
+    section, commands = SECTIONS[name]
+    # a comment in an earlier block is no heading
+    before = f"{BLOCK}\n# Commands of old\nz  # lint\n{BLOCK}\n\n"
+    found = gate_run.marked(sectioned(tmp_path, section, before))
+    assert found == ("AGENTS.md" if commands else "", commands, False)
+
+
+@pytest.mark.parametrize(
+    ("comment", "is_check"),
+    [
+        ("lint", True),
+        ("Run ESLint", True),
+        ("fix lint errors", False),
+        ("type-check", True),
+        ("Run TypeScript type checking", True),
+        ("Check types", True),
+        ("the types of the API", False),
+        ("formatting check", True),
+        ("Check code formatting", True),
+        ("format the code", False),
+        ("run all tests", True),
+        ("the whole test suite", True),
+        ("unit test", True),
+        ("the test data is loaded on start", False),
+        ("latest build", False),
+        ("starts the database for the tests", False),
+        ("the services that the tests need", False),
+        ("CI gate: the skill audit", True),
+        ("the CI server", False),
+    ],
+)
+def test_a_comment_marks_what_it_calls_a_check(
+    gate_run: ModuleType, comment: str, is_check: bool
+) -> None:
+    assert gate_run.says_kind(f"# {comment}") is is_check
+
+
+def test_the_kit_s_own_example_marks_nothing_until_a_project_has_made_it_its_own(
+    tmp_path: Path, gate_run: ModuleType
+) -> None:
+    """Else a session would run the commands of a Python project in one that is none."""
+    template = (
+        ROOT / "plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md"
+    ).read_text("utf-8")
+    assert template.count(f"> {gate_run.EXAMPLE}") == 1
+    write(tmp_path / "AGENTS.md", template)
+    assert gate_run.marked(tmp_path).example
+    write(tmp_path / "AGENTS.md", template.replace(gate_run.EXAMPLE, "Keep them"))
+    found = gate_run.marked(tmp_path)
+    assert not found.example
+    assert [command for command, is_check in found.commands.items() if is_check] == [
+        "uv run ruff check .",
+        "uv run ruff format --check .",
+        "uv run basedpyright",
+        "uv run pytest tests/",
+    ]
+
+
+def test_claude_md_is_read_where_agents_md_has_no_command(
+    tmp_path: Path, gate_run: ModuleType
+) -> None:
+    write(tmp_path / "CLAUDE.md", "## Commands\n\n- Lint: `a`\n")
+    assert gate_run.marked(tmp_path) == ("CLAUDE.md", {"a": True}, False)
+    sectioned(tmp_path, "See CLAUDE.md.")
+    assert gate_run.marked(tmp_path).source == "CLAUDE.md"
+    sectioned(tmp_path, "- Lint: `b`")
+    assert gate_run.marked(tmp_path) == ("AGENTS.md", {"b": True}, False)
+
+
+@pytest.mark.parametrize("name", ["the template", "comments", "two blocks"])
+def test_the_closing_review_reads_the_same_commands(
+    tmp_path: Path, gate_run: ModuleType, name: str
+) -> None:
+    """`review_core.py` has a reader of its own for the tools that the section names."""
+    import importlib
+
+    review_core = importlib.import_module("review_core")
+    if name == "the template":
+        template = ROOT / "plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md"
+        write(tmp_path / "AGENTS.md", template.read_text("utf-8"))
+    elif name == "comments":
+        sectioned(tmp_path, f"{BLOCK}bash\n# lint\na b\n\nc  # tests\n{BLOCK}")
+    else:
+        sectioned(tmp_path, f"~~~\na\n~~~\n\n### More\n\n{BLOCK}\nb\n{BLOCK}")
+    lines = review_core._commands(tmp_path).lines
+    commands = [line.partition("  #")[0] for line in lines]
+    assert commands and list(gate_run.marked(tmp_path).commands) == commands
+
+
+def test_a_long_file_of_rules_is_read_in_no_time(
+    tmp_path: Path, gate_run: ModuleType
+) -> None:
+    """The file comes from anybody's repository: a first reader took nine times as long for twice as
+    many lines."""
+    for section in (
+        f"{BLOCK}\n" + "# lint the rest\n" * 32_000 + f"a\n{BLOCK}",
+        "- Test: " + "`" * 500_000,
+        "- " + "a " * 250_000,
+        f"{BLOCK}\n" + "a=b " * 120_000 + f"\n{BLOCK}",
+    ):
+        folder = sectioned(tmp_path, section)
+        begun = time.perf_counter()
+        for command in gate_run.marked(folder).commands:
+            gate_run.belongs("a", command)
+        assert time.perf_counter() - begun < 5
+
+
+# A command that ran, the marked check, and whether the one is the other.
+PAIRS = [
+    ("uv run pytest tests/test_a.py", "uv run pytest tests/", True),
+    ("uv run pytest tests/test_a.py::test_x -q", "uv run pytest tests", True),
+    ("uv run -q pytest -n 4 --basetemp /x/pt a.py", "uv run pytest tests/", True),
+    ("uv run pytest -q a.py", "uv run pytest -q --basetemp <scratch>/pt", True),
+    ("uv run pytest -q a.py", "uv run pytest -n 2 $(python picks.py)", True),
+    ("python -m pytest a.py", "uv run pytest tests/", False),
+    (".venv/bin/pytest a.py", "pytest", True),
+    ("uv run ruff check src/a.py", "uv run ruff check .", True),
+    ("uv run ruff check src/a.py", "uv run ruff format --check .", False),
+    ("uv run ruff format --check src/a.py", "uv run ruff format --check .", True),
+    ("uv run ruff format --check src/a.py", "uv run ruff check .", False),
+    ("uv run mypy src/a.py", "uv run mypy src", True),
+    ("npm run lint", "npm run test", False),
+    ("npm test -- --watch=false a.test.ts", "npm test", True),
+    ("npm run test", "npm test", True),
+    ("npm test -- run", "npm run test", False),
+    ("pnpm test:e2e", "pnpm test", False),
+    ("pnpm test", "pnpm test:e2e", False),
+    ("npm run lint && npm run build", "npm run build", True),
+    ("npx vitest related src/a.ts --run", "npx vitest --run", True),
+    ("dotnet test tests/Billing.Tests", "dotnet test", True),
+    ("dotnet format --verify-no-changes", "dotnet test", False),
+    ("go test ./pkg/a", "go test ./...", True),
+    ("go vet ./...", "go test ./...", False),
+    ("make lint", "make check", False),
+    ("./gradlew test --tests A", "./gradlew test", True),
+    ("cd api && npm test", "cd web && npm test", False),
+    ("cd apps/web && npm test a.ts", "cd apps/web && npm test", True),
+    ("cd apps/web && npm run lint", "cd apps/web && npm test", False),
+    ("docker compose run --rm api pytest a.py", "docker compose run api pytest", True),
+    (
+        "docker compose run --rm api ruff check .",
+        "docker compose run api pytest",
+        False,
+    ),
+    ("uv run python -m kit lint a", "uv run python -B -m kit lint b", False),
+]
+
+
+@pytest.mark.parametrize(("ran", "check", "same"), PAIRS)
+def test_a_command_that_ran_is_the_check_whatever_files_it_was_given(
+    gate_run: ModuleType, ran: str, check: str, same: bool
+) -> None:
+    assert gate_run.belongs(ran, check) is same

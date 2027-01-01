@@ -7,9 +7,13 @@
 
 ```bash
 uv sync --dev
+# lint
 uv run ruff check .
+# format check
 uv run ruff format --check .
+# type check
 uv run basedpyright
+# tests
 uv run pytest tests/
 ```
 
