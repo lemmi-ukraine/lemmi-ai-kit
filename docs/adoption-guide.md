@@ -371,6 +371,12 @@ Be aware of what has and has not been proven:
   four; manual review found one minor error in generated project notes. See the
   [test conditions, exact results and limits](research/2026-09-14-agent-installation.md) before
   treating these times as an expectation for your project.
+- **Every Claude Code line of the README, without an account: tried in a container on 2027-01-01.** On Linux, with
+  Claude Code 2.1.358, an empty home folder and a copy of the repository in the place of GitHub, all eleven packs
+  installed and matched that copy file by file. The installed hooks answered, and the installed file search started.
+  The workflow [Weekly](https://github.com/lemmi-ukraine/lemmi-ai-kit/actions/workflows/weekly.yaml) is there to do
+  this again each week, with the newest Claude Code, on Linux, Windows and macOS. Look there, and not on this page,
+  for how the lines do today ([what a red run means](working-on-the-kit.md#the-weekly-run)).
 - **Prior Art — installed on Claude Code, not on Codex.** On 2026-12-27, with Claude Code 2.1.357 in a clean
   configuration, its line installed the pack and brought Core with it. Its Codex line follows the same form as
   the others and has not been run.
@@ -405,7 +411,7 @@ inventory by name, and the `CLAUDE.md` that [section 4](#4-set-up-a-project) wri
 sorts that same inventory under three headings — User-Invocable, Auto-Loaded, and
 Internal Pipeline Skills — so you can see which is which. That is the answer for your
 install, rather than a number this page would have to keep
-true. The Python pack is the clean illustration: both of its skills are auto-loaded, so
+true. The Python pack is the clean illustration: all of its skills are auto-loaded, so
 it adds **no** new menu entries — a `/` menu that does not change after installing it is
 a successful install, not a failed one.
 
@@ -448,7 +454,7 @@ told to establish every fact from a real file and to leave an honest
 | `AGENTS.md` | Your AI workflow rules. Commands, conventions, restart steps and project rules detected from the project | **yours** — edit freely |
 | `CLAUDE.md` | `@AGENTS.md` plus the skill index, pre-rendered | **yours** — edit freely |
 | `.ai/learnings/README.md`, `.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md` | The learnings store's README, beside which sessions write one lesson file per task, and the empty log files the learnings loop adds to | **yours** — never overwritten |
-| `.ai/critical-journeys.md`, `.ai/host-rules.md`, `.ai/release-steps.md`, `.ai/review-rules.md` | Four registers your project fills in, all starting empty: its critical journeys, step by step with the case that covers each step, which `test-planner` reads; the traps of its computers, a section for each system, which a session reads before shell work; the steps that a release needs and no merge does, which the closing review writes and `release-readiness` reads; and the team's own review rules, each with its reason and an example | **yours** — never overwritten |
+| `.ai/critical-journeys.md`, `.ai/host-rules.md`, `.ai/release-steps.md`, `.ai/review-rules.md` | Four registers your project fills in, all starting empty: its critical journeys, step by step with the case that covers each step, which `test-planner` reads; the traps of its computers, a section for each system, which a session reads before shell work; the steps that a release needs and no merge does, which the closing review writes and `release-readiness` reads; and the team's own review rules, each with its reason and an example. Where git holds that file, a new rule counts from the change after the one that brings it | **yours** — never overwritten |
 | `.ai/templates/design.md`, `overview.md`, `requirements.md`, `spec.md`, `tasks.md`, `test-cases.md`, `test-plan.md`, `checklist.md`, `handoff.md`, `task.md` | Spec and verification templates used by `spec-driven-dev` and `test-planner` (`spec.md` is the one page of a Medium task, `checklist.md` for a ticket's lighter verification levels), the hand-off template to copy when writing a note for another session, and the form for one task: a bug, a debt or any other piece of work | **yours** once you edit it: `--force` keeps a copy that differs from the kit's (an older kit version too) and writes the kit's text beside it as `<name>.kit-new` |
 | `.ai/git-stacked-pr-workflow.md` | Reference doc for the stacked-PR workflow | the same as the templates |
 | `.ai/tmp/.gitignore`, `.ai/handoffs/.gitignore`, `.ai/retrospectives/.gitignore`, `.ai/usage/.gitignore`, `.ai/consolidation-gates/.gitignore` | One self-ignoring file (`*`, then `!.gitignore`) in each local-only folder, so git ignores the scratch files, hand-offs, retrospective reports, usage ledger and records of approved lesson clean-ups kept there. No other ignore file is touched | kit-managed — refreshed with `--force` |

@@ -335,6 +335,9 @@ prompts live in files also adds `Prompt folders: <folder>/, <folder>/`; to try i
 word in one prompt and run the closing command with `--finished` and that file in `--paths`: it must
 print `Reader: owed (…: <that file, or the ignored folder that holds it>)`. Take the word back afterwards.
 
+Four more lines with newer rules, one of them on a package that is new to the project, come into your `AGENTS.md` by
+hand too: [which, and where each goes](migrating-to-1.6.0.md#new-sentences-for-your-rules).
+
 ## Where did the retrospective and the consolidation go after an update?
 
 They were in Core. Now `session-retrospective`, `learning-consolidator` and the two skills they run,
