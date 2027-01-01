@@ -97,3 +97,13 @@ jobs:
       - name: Each pack is there, file by file
         timeout-minutes: 5
         run: for pack in plugins/[!_]*; do echo "$pack"; diff -r --exclude=.in_use "$pack" "$HOME/.claude/plugins/cache/lemmi/lemmi-ai-kit-${pack#plugins/}"/*/; done
+
+      # The copy is used once, by Core's own words: a pack can be whole, and its hooks or its program still do not start
+      # on this system.
+      - name: The installed hooks answer
+        timeout-minutes: 5
+        run: CLAUDE_PLUGIN_ROOT=$(echo "$HOME"/.claude/plugins/cache/lemmi/lemmi-ai-kit-core/*) && uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit hook-check
+
+      - name: The installed file search starts
+        timeout-minutes: 5
+        run: CLAUDE_PLUGIN_ROOT=$(echo "$HOME"/.claude/plugins/cache/lemmi/lemmi-ai-kit-core/*) && uv tool run --python '~=3.11' python -B -E "${CLAUDE_PLUGIN_ROOT}/src/lemmi_ai_kit/fff.py" --version

@@ -89,7 +89,9 @@ way, but each pattern is replaced everywhere it matches, so that renaming every 
 `python` key is one plant. A check never shown to fail has not been shown to work.
 """
 
+import json
 import re
+import shlex
 import tomllib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -115,6 +117,7 @@ _CI = _WORKFLOWS / "ci.yaml"
 _WEEKLY = _WORKFLOWS / "weekly.yaml"
 _DEPENDABOT = _REPO_ROOT / ".github" / "dependabot.yml"
 _PYPROJECT = _REPO_ROOT / "pyproject.toml"
+_CORE = _REPO_ROOT / "plugins" / "core"
 _SAMPLE_DOC = _REPO_ROOT / "docs" / "sharing-usage-with-a-team.md"
 
 # A floor on the scan surface, as `_GATE_FLOOR` is one on the gates: a glob that finds no
@@ -1591,6 +1594,29 @@ def test_a_clock_that_each_pull_request_starts_names_no_path() -> None:
     )
     assert count == 1
     assert _clock_findings(_where(_WEEKLY), planted) == []
+
+
+def test_the_installed_copy_is_used_by_the_words_that_its_users_get() -> None:
+    """The file search by the words of Core's server declaration, the hooks by the line that Core's page prints.
+
+    With other words the job would try what nobody starts, and stay green when one of the two files breaks.
+    """
+    steps = _read_workflow(_WEEKLY.read_text(encoding="utf-8"), _where(_WEEKLY)).steps
+    used = [
+        shlex.split(command.partition(" && ")[2])
+        for step in steps
+        for command in step.commands
+        if command.startswith("CLAUDE_PLUGIN_ROOT=")
+    ]
+    declared = json.loads((_CORE / ".mcp.json").read_text(encoding="utf-8"))
+    server = declared["mcpServers"]["fff"]
+    page = (_CORE / "README.md").read_text(encoding="utf-8")
+    printed = re.findall(r"(?m)^ *(uv run .* hook-check)$", page)
+    assert used == [
+        *(shlex.split(line) for line in printed),
+        [server["command"], *server["args"], "--version"],
+    ]
+    assert len(printed) == 1
 
 
 def test_dependabot_moves_every_pinned_ecosystem() -> None:
