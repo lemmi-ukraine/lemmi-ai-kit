@@ -156,6 +156,7 @@ How to fill this in. The checker ignores this comment.
 - **Changed since cut-off:** EC-5
 - **Profile:** S-2
 - **Journeys:** S-4
+- **Criteria declared:** 8
 - **Follow-ups declared:** 6
 
 ## Outcome
@@ -403,7 +404,7 @@ is a problem: a comment opened inside a row hides cells from the checker that a 
 ## The Release header
 
 One field per line, written `- **Name:** value`, in any order. Every field is required but
-`Vocabulary`.
+`Criteria declared` and `Vocabulary`.
 
 | Field | Value |
 | --- | --- |
@@ -417,6 +418,7 @@ One field per line, written `- **Name:** value`, in any order. Every field is re
 | `Changed since cut-off` | `none`; `not-compared`; or the `EC-` ids, separated by commas, none twice, of the criteria the standard added or changed after the cut-off, each a Criteria row |
 | `Profile` | The `S-` id of the Sources row whose Use is `profile`; or `none` only when the person gave no profile, so never beside a `profile` row. A profile given at intake, as a file or as pasted answers, is a `profile` row like any other |
 | `Journeys` | The `S-` id of the Sources row whose Use is `journeys`, when the register has rows; or `none-registered` |
+| `Criteria declared` | How many exit criteria and triggers the standard defines, in digits: counted in the standard at Step 1, before the first one is judged ([intake.md](intake.md), The standard, read live), and never in the table below, because a row that got lost takes its number with it. Left out while the standard is not read `full`. A report without it stays valid, and the checker then lists the number of criteria as not checked |
 | `Follow-ups declared` | How many `FU-` entries the report holds, in digits. A parse control only: every count shown to people is derived by the checker |
 | `Vocabulary` | Optional. A team's own copy of the vocabulary file, as a path relative to the project root, on one line, with no drive, root or `~` at its start ([checker.md](checker.md), Invocation) |
 

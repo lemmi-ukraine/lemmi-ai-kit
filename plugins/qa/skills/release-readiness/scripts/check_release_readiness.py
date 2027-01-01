@@ -31,7 +31,7 @@ EXIT CODES
     0  clean; in gate mode the export is written ("nothing to export" when no entry is
        approved, and the file is still written)
     1  problems, each printed with its line number
-    2  cannot measure, which is never a pass (conditions C1 to C12 in checker.md). Exit 2
+    2  cannot measure, which is never a pass (conditions C1 to C13 in checker.md). Exit 2
        takes precedence over exit 1. In gate mode the outcome is printed only on exit 0.
 """
 
@@ -246,6 +246,7 @@ ITEM_SECTIONS = (S_NOTES, S_SAFETY, S_SIGNALS, S_NOT_CHECKED, S_CORRECTIONS)
 H_CANDIDATE, H_RELEASE, H_SLUG, H_DATE = "Candidate", "Release", "Slug", "Date"
 H_STANDARD, H_PINNED, H_REVISIT = "Standard", "Pinned", "Revisit"
 H_CHANGED, H_PROFILE, H_JOURNEYS = "Changed since cut-off", "Profile", "Journeys"
+H_CRITERIA = "Criteria declared"
 H_DECLARED, H_VOCABULARY = "Follow-ups declared", "Vocabulary"
 HEADER_FIELDS = (
     H_CANDIDATE,
@@ -258,6 +259,7 @@ HEADER_FIELDS = (
     H_CHANGED,
     H_PROFILE,
     H_JOURNEYS,
+    H_CRITERIA,
     H_DECLARED,
     H_VOCABULARY,
 )
@@ -1428,8 +1430,11 @@ def check_header(ctx: Ctx, rep: Report) -> None:
         block = rep.header.get(name)
         ctx.problem(block.line if block else section.line, S_RELEASE, f"{name} {why}")
 
+    # Vocabulary may be left out. C4 judges Follow-ups declared, and not_checked_list says what it
+    # means that a report from before Criteria declared has none.
+    judged_elsewhere = (H_VOCABULARY, H_DECLARED, H_CRITERIA)
     for name in HEADER_FIELDS:
-        if name not in rep.header and name not in (H_VOCABULARY, H_DECLARED):
+        if name not in rep.header and name not in judged_elsewhere:
             ctx.problem(section.line, S_RELEASE, f"the field {name!r} is missing")
     value = {name: rep.h(name) for name in HEADER_FIELDS if name in rep.header}
     for name in (H_CANDIDATE, H_SLUG):
@@ -3017,7 +3022,7 @@ def gate_checks(ctx: Ctx, rep: Report) -> None:
 
 
 def check_counts(ctx: Ctx, rep: Report) -> None:
-    """C4, C5, C8, C9 and C12: the declared-against-parsed checks."""
+    """C4, C5, C8, C9, C12 and C13: the declared-against-parsed checks."""
     if S_RELEASE in rep.sections:
         declared = rep.h(H_DECLARED)
         if H_DECLARED not in rep.header or not DIGITS_RE.match(declared):
@@ -3029,6 +3034,18 @@ def check_counts(ctx: Ctx, rep: Report) -> None:
             ctx.cannot_measure(
                 "C5",
                 f"Follow-ups declared is {int(declared)} and {len(rep.entries)} entries were parsed",
+            )
+    if H_CRITERIA in rep.header:
+        declared, criteria = rep.h(H_CRITERIA), rep.tables[S_CRITERIA]
+        if not DIGITS_RE.match(declared):
+            ctx.cannot_measure(
+                "C13", f"Criteria declared is not a whole number ({declared!r})"
+            )
+        elif criteria.has_table and int(declared) != len(criteria.rows):
+            ctx.cannot_measure(
+                "C13",
+                f"Criteria declared is {int(declared)}, and the Criteria table holds "
+                f"{len(criteria.rows)} rows",
             )
     ranges, changes = rep.tables[S_RANGES], rep.tables[S_CHANGES]
     if ranges.has_table and (changes.has_table or changes.item):
@@ -3355,14 +3372,19 @@ def read_how(row: Row) -> str:
 
 
 def not_checked_list(ctx: Ctx, rep: Report) -> list[str]:
-    """The items of Not checked, then the sources and runs not read in full, one item for
-    every run whose attempts are not visible, and in gate mode what could not be read
-    again."""
+    """The items of Not checked, the number of criteria when the header declares none, then the
+    sources and runs not read in full, one item for every run whose attempts are not visible,
+    and in gate mode what could not be read again."""
     items = [
         flatten(b.value)
         for b in rep.item_blocks.get(S_NOT_CHECKED, [])
         if b.value != ITEM_NONE
     ]
+    if H_CRITERIA not in rep.header and rep.tables[S_CRITERIA].has_table:
+        items.append(
+            "the number of criteria: the header declares none, so a criterion that is missing "
+            "from the table does not show"
+        )
     for row in rep.rows(S_SOURCES):
         if row["Read"] != FULL:
             items.append(f"{row.id} ({row['Reference']}): {read_how(row)}")

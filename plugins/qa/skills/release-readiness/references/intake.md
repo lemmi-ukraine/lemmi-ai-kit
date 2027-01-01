@@ -96,7 +96,9 @@ name the commit in production, say that instead of a list. The answer holds no g
 - **One Criteria row per exit criterion and per trigger the standard defines**, its own id kept in
   the Criterion cell, and nothing else: no criterion of this skill's, and no escalation or approval
   the standard does not name. A senior go or no-go, a verified rollback or a second approver is a
-  criterion only when the standard says so.
+  criterion only when the standard says so. Count them in the standard before you judge the first
+  one, and write the number into the header as `Criteria declared`: the person sees it in the one
+  message and can say that one is missing, and the checker holds the table to it.
 - **The release's risk level, and every approver it requires.** Where the standard adds waiver
   approvers per risk level, read the release's level where the standard says it is set, and name
   it in the standard row's Notes with where it was read. Each criterion's Waiver rule cell then
@@ -219,9 +221,10 @@ Then send one message, and wait for the answer before assessing anything:
    where it was read (a deployment record, the pipeline's build record).
 2. The standard: its reference and the version read (when the candidate's repository keeps it,
    the branch releases land on, for the person to confirm, and the tip commit or the range's base
-   it was read at), the pinned version and any divergence, its revisit date, the release's risk
-   level as read and where (when the standard's approvers depend on it), for the person to
-   confirm, and the criteria changed since the cut-off, for the person's ruling.
+   it was read at), how many criteria and triggers it defines, the pinned version and any
+   divergence, its revisit date, the release's risk level as read and where (when the standard's
+   approvers depend on it), for the person to confirm, and the criteria changed since the cut-off,
+   for the person's ruling.
 3. Each parameter that is undefined, as one question each.
 4. Per repository: the base, head and cut-off revisions to confirm, with the base resolved from the
    previous release's tag.

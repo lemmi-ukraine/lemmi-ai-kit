@@ -142,6 +142,9 @@ def _gate_example(text=None, decisions=None):
     return _decide(_with_recheck(text), _DECISIONS if decisions is None else decisions)
 
 
+_CRITERIA_DECLARED = "- **Criteria declared:** 8"
+
+
 def _declared(text, count):
     return re.sub(
         r"(?m)^- \*\*Follow-ups declared:\*\* \d+$",
@@ -1439,6 +1442,7 @@ def _before_a_base(changes="- not obtained", areas="- not obtained", base="unkno
         "| lending-api | r118 | r152 | r140 | 6 |",
         f"| lending-api | {base} | r152 | r140 | {count} |",
     )
+    text = _plant(text, _CRITERIA_DECLARED, "- **Criteria declared:** 2")
     text = _section(text, "Criteria", _CRITERIA_BEFORE_A_BASE)
     text = _section(text, "Changes", changes + "\n")
     text = _section(text, "Areas", areas + "\n")
@@ -1817,6 +1821,79 @@ def test_the_waivers_rows_are_held_to_the_waiver_stores_count(tmp_path, capsys):
     assert code == 2 and out.startswith(
         "cannot measure: C12: the Waivers table holds 0 rows other than no-test labels"
     ), out
+
+
+_NOBODY_COUNTED = (
+    "the number of criteria: the header declares none, so a criterion that is missing "
+    "from the table does not show"
+)
+
+
+@pytest.mark.parametrize("gone", [f"EC-{number}" for number in range(1, 9)])
+def test_a_criterion_that_got_lost_is_cannot_measure(tmp_path, capsys, gone):
+    """Each row of the criteria table taken out of a report that passes the gate. Without the
+    declared number EC-1, EC-4, EC-7 and EC-8 went with the same exit 0 and the same outcome."""
+    text = _without_line(_gate_example(), f"| {gone} |")
+    code, out, export_path = _gate(capsys, tmp_path, text)
+    assert code == 2 and not export_path.exists(), out
+    assert out.startswith(
+        "cannot measure: C13: Criteria declared is 8, and the Criteria table holds 7 rows"
+    ), out
+
+
+def test_the_number_of_criteria_is_held_to_the_table_alone(tmp_path, capsys):
+    """A row more and a word for the number cannot be measured either. Where the standard was not
+    read there is no table to hold a number to and none that could miss a row: only a word for the
+    number is refused."""
+    example = _example()
+    row = next(line for line in example.split("\n") if line.startswith("| EC-8 |"))
+    more = _plant(example, row, f"{row}\n{row.replace('EC-8', 'EC-9')}")
+    code, out = _check(capsys, _write(tmp_path, more))
+    assert code == 2 and out.startswith(
+        "cannot measure: C13: Criteria declared is 8, and the Criteria table holds 9 rows"
+    ), out
+    word = _plant(example, _CRITERIA_DECLARED, "- **Criteria declared:** eight")
+    unread = _section(word, "Criteria", "- standard not read\n")
+    for text in (word, unread):
+        code, out = _check(capsys, _write(tmp_path, text))
+        assert code == 2 and out.startswith(
+            "cannot measure: C13: Criteria declared is not a whole number ('eight')"
+        ), out
+    for text in (
+        _plant(unread, "declared:** eight", "declared:** 8"),
+        _without_line(unread, "- **Criteria declared:**"),
+    ):
+        _, out = _check(capsys, _write(tmp_path, text))
+        assert "C13" not in out and _NOBODY_COUNTED not in out, out
+
+
+def test_an_older_report_without_the_number_stays_valid_and_says_what_nobody_counted(
+    tmp_path, capsys
+):
+    text = _gate_example()
+    _, before, export_path = _gate(capsys, tmp_path, text)
+    counted = json.loads(export_path.read_text(encoding="utf-8"))
+    older = _without_line(text, _CRITERIA_DECLARED)
+    code, out, export_path = _gate(capsys, tmp_path, older)
+    assert code == 0, out
+    note = f"not checked: {_NOBODY_COUNTED}"
+    lines = out.split("\n")
+    at = lines.index(note)
+    # behind the report's own items, and nothing else differs but the count of its lines
+    assert lines[at - 1].startswith(
+        "not checked: the notices team's own regression runs"
+    )
+    del lines[at]
+    assert [line for line in lines if not line.startswith("read: ")] == [
+        line for line in before.split("\n") if not line.startswith("read: ")
+    ]
+    exported = json.loads(export_path.read_text(encoding="utf-8"))
+    assert exported.pop("not_checked")[1] == _NOBODY_COUNTED
+    counted.pop("not_checked")
+    assert exported == counted
+    # Without the number a lost row still passes: that is what the note says.
+    code, out, _ = _gate(capsys, tmp_path, _without_line(older, "| EC-4 |"))
+    assert code == 0 and note in out.split("\n"), out
 
 
 def test_a_failure_needs_a_citation_that_could_show_it(tmp_path, capsys):
@@ -2519,14 +2596,16 @@ def test_both_delimiter_styles_read_the_same(tmp_path, capsys):
     assert len(counts) == 1 and counts.pop() > 0, (
         "the rows rewritten are the scan surface"
     )
+    # In a table that no other part of the report holds to a number: there it would be a row more.
+    before, title, areas = _example().partition("\n## Areas\n")
     broken = _DELIMITER_ROW.sub(
         lambda m: "|" + "|".join([" -x- "] * (m.group(0).count("|") - 1)) + "|",
-        _example(),
+        areas,
         count=1,
     )
-    code, out = _check(capsys, _write(tmp_path, broken))
+    code, out = _check(capsys, _write(tmp_path, before + title + broken))
     assert code == 1, "the control: a row of other cells is no delimiter row"
-    assert "Criteria: the header is not followed by a delimiter row" in out, out
+    assert "Areas: the header is not followed by a delimiter row" in out, out
 
 
 _EX = "example"
@@ -2775,6 +2854,7 @@ _CANNOT_PLANTS = [
     ("C8-change-deleted", lambda t: _without_line(t, "| CH-6 |")),
     ("C9-item-deleted", lambda t: _without_line(t, "| LIB-104 |")),
     ("C12-waiver-added", lambda t: _plant(t, _WV2_ROW, _WV2_ROW + "\n" + _WV3_ROW)),
+    ("C13-criterion-deleted", lambda t: _without_line(t, "| EC-4 |")),
 ]
 
 
@@ -3136,14 +3216,14 @@ def test_c11_an_export_that_cannot_be_written_is_cannot_measure(tmp_path, capsys
 
 
 def test_every_cannot_measure_condition_has_a_test():
-    """Guard the guard: C1 to C12 each have a plant or a test of their own."""
+    """Guard the guard: C1 to C13 each have a plant or a test of their own."""
     covered = {case[0].split("-")[0] for case in _CANNOT_PLANTS + _RULE_PLANTS}
     covered |= {
         name.split("_")[1].upper()
         for name in globals()
         if re.match(r"test_c\d+_", name)
     }
-    assert covered >= {f"C{n}" for n in range(1, 13)}, sorted(covered)
+    assert covered >= {f"C{n}" for n in range(1, 14)}, sorted(covered)
 
 
 def test_the_gate_prints_its_outcome_only_when_it_passes(tmp_path, capsys):
