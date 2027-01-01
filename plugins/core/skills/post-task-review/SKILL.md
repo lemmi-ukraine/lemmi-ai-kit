@@ -67,7 +67,8 @@ each in writing, also with "none".
 Owed only for:
 
 - What the change does: sign-in (a check of a session token too), permissions, secrets, money (a price too), personal data, deletion, a change of already stored data; or it prints a step that deletes, gives a right or shows a secret.
-- A file it touches: text that agents follow (AGENTS.md, CLAUDE.md, skills, rules, product prompts); a hook, pipeline, deploy or dependency file.
+- A file it touches: text that agents follow (AGENTS.md, CLAUDE.md, skills, rules, product prompts); a hook, pipeline, deploy, dependency or check settings file.
+- A weakened test or check; a new call that runs a program or text as code, or unpacks an object from outside.
 - Its size: more than 100 lines outside tests, or nothing but tests.
 
 The closing command knows only names and size: a reader it asks for is owed, and so is one it misses. Somebody else's written pull request review

@@ -1485,6 +1485,8 @@ def _weight_module() -> ModuleType:
 
 _SIGN_IN = "sign-in or permissions"
 _AGENTS = "text that agents follow"
+_STARTS = "what starts by itself"
+_CHECKS = "settings of a check"
 _KINDS = [
     *(
         (f"src/{word}/a.py", _SIGN_IN)
@@ -1598,6 +1600,82 @@ _KINDS = [
     ("setup.py", "dependency files"),
     ("requirements/base.txt", "dependency files"),
     ("bun.lockb", "dependency files"),
+    # What decides what a check sees, and what starts something by itself
+    *(
+        (path, _CHECKS)
+        for path in (
+            "conftest.py",
+            "tests/conftest.py",
+            "app/tests/unit/conftest.py",
+            "pytest.ini",
+            "tox.ini",
+            ".coveragerc",
+            "jest.config.js",
+            "vitest.config.ts",
+            "web/playwright.e2e.config.ts",
+            "ruff.toml",
+            ".ruff.toml",
+            "mypy.ini",
+            ".mypy.ini",
+            "tsconfig.json",
+            "web/tsconfig.build.json",
+            ".eslintrc",
+            ".eslintrc.json",
+            ".eslintignore",
+            "eslint.config.js",
+            ".golangci.yml",
+            ".golangci.toml",
+            ".semgrepignore",
+            ".gitleaksignore",
+            ".trivyignore",
+        )
+    ),
+    *(
+        (path, _STARTS)
+        for path in (
+            ".mcp.json",
+            ".codex/config.toml",
+            ".cursor/mcp.json",
+            ".vscode/mcp.json",
+            ".vscode/tasks.json",
+            ".gemini/settings.json",
+            # a link, or a repository of its own
+            ".claude",
+            ".codex",
+            ".cursor",
+            ".gemini",
+            ".vscode",
+        )
+    ),
+    ("REVIEW.md", _AGENTS),
+    ("docs/REVIEW.md", _AGENTS),
+    ("GEMINI.md", _AGENTS),
+    (".coderabbit.yaml", _AGENTS),
+    (".cursorrules", _AGENTS),
+    (".cursor/rules/a.mdc", _AGENTS),
+    (".cursor/BUGBOT.md", _AGENTS),
+    (".gitlab-ci.yaml", "pipeline and deploy"),
+    (".gitlab/ci/build.yml", "pipeline and deploy"),
+    ("azure-pipelines/build.yml", "pipeline and deploy"),
+    (".azure-pipelines/build.yml", "pipeline and deploy"),
+    ("Jenkinsfile.release", "pipeline and deploy"),
+    ("deploy.sh", "pipeline and deploy"),
+    ("scripts/deploy-all.ps1", "pipeline and deploy"),
+    ("serverless.yml", "pipeline and deploy"),
+    ("fly.toml", "pipeline and deploy"),
+    *(
+        (path, "dependency files")
+        for path in (
+            ".npmrc",
+            "pnpm-workspace.yaml",
+            ".yarnrc.yml",
+            "bunfig.toml",
+            "uv.toml",
+            "pip.conf",
+            "renovate.json",
+        )
+    ),
+    ("db/changelog/001.sql", "a change of already stored data"),
     ("src/authorship.py", None),
     ("src/composer.py", None),
     ("docs/compose.md", None),
@@ -1609,6 +1687,19 @@ _KINDS = [
     ("src/labels.py", None),
     ("docs/setup.md", None),
     ("CHANGELOG.md", None),
+    ("src/conftest_helper.py", None),
+    ("src/tsconfig.py", None),
+    ("docs/review.md", None),
+    ("docs/REVIEW-notes.md", None),
+    ("docs/changelog/a.md", None),
+    (".vscode/settings.json", None),
+    ("config/tasks.json", None),
+    ("src/deploy.py", None),
+    (".gitlab/merge_request_templates/a.md", None),
+    # A page or a picture beside the migrations changes no data.
+    ("app/migrations/README.md", None),
+    ("db/migrate/schema.png", None),
+    ("app/migrations/CLAUDE.md", _AGENTS),
 ]
 
 
@@ -1689,7 +1780,19 @@ def test_tc19_a_test_and_a_version_line_are_not_tried(tmp_path: Path) -> None:
         ("cloudbuild.test.yaml", "pipeline and deploy"),
         ("helm/values.test.yaml", "pipeline and deploy"),
         ("db/migrate/fixtures/seed.sql", "a change of already stored data"),
+        ("db/changelog/fixtures/seed.sql", "a change of already stored data"),
+        ("db/migrate/fixtures/schema.md", None),
         (".githooks/pre_push_test.sh", "hooks"),
+        ("fixtures/app/.npmrc", "dependency files"),
+        # A check's settings, also where the name or a folder says something else; test data is none.
+        ("web/tsconfig.spec.json", _CHECKS),
+        ("integration_tests/conftest.py", _CHECKS),
+        ("app/tests/migrations/conftest.py", _CHECKS),
+        ("tests/hooks/conftest.py", _CHECKS),
+        ("fixtures/app/tsconfig.json", None),
+        ("fixtures/app/tsconfig.spec.json", None),
+        ("fixtures/app/conftest.py", None),
+        ("testdata/conftest.py", None),
         ("x/skills/y/scripts/fixtures/page.md", None),
         ("fixtures/AGENTS.md", None),
         ("src/auth.test.ts", None),
@@ -1731,6 +1834,28 @@ def test_tc19_a_test_outside_a_test_folder_is_tried_and_one_inside_is_not(
         assert weight.reader_kinds(size) == [
             ("pipeline and deploy", "docker-compose.test.yml")
         ]
+
+
+def test_a_conftest_is_tried_in_a_test_folder_too_and_its_lines_do_not_count(
+    tmp_path: Path,
+) -> None:
+    """It decides which tests run. A test beside it, and a test's data of the same name, stay untried."""
+    root, base = _seeded(tmp_path)
+    weight = _weight_module()
+    for name in (
+        "tests/conftest.py",
+        "tests/test_export.py",
+        "tests/fixtures/hooks/conftest.py",
+        "tests/fixtures/app/tsconfig.json",
+    ):
+        _write(root, name, "x = 1\n" * 200)
+    untracked = weight.measure(root, base, [])
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "work")
+    committed = weight.measure(root, base, [], "HEAD")
+    for size in (untracked, committed, weight.measure(root, base, [])):
+        assert (size.tests, size.lines, size.tried) == (True, 0, ["tests/conftest.py"])
+        assert weight.reader_kinds(size) == [(_CHECKS, "tests/conftest.py")]
 
 
 def _prompts(tmp_path: Path, text: str) -> list[str]:

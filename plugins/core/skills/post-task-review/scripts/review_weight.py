@@ -870,7 +870,8 @@ TEST_FILE = re.compile(
     r"|(^|/)[^/]*Tests?\.(cs|java|kt|swift)$"
     r"|(^|/)conftest\.py$|(^|/)(fixtures?|__snapshots__|testdata)/",
 )
-# A test file in a test folder is tried on nothing; one outside such a folder still is (`reader_kind`).
+# A test file in a test folder is tried on nothing, `conftest.py` excepted (`tried_by_name`); one outside
+# such a folder still is (`reader_kind`).
 TEST_FOLDER = re.compile(r"(^|/)(tests?|__tests__|spec)/")
 SETTINGS_FILE = re.compile(r"\.(json|toml|ya?ml|cfg|lock)$")
 BINARY_PROBE = 8000  # bytes git reads for a NUL before it calls a file binary
@@ -1026,7 +1027,7 @@ def measure(
         paths.append(path)
         if TEST_FILE.search(path):
             tests = True
-            if not TEST_FOLDER.search(path):
+            if tried_by_name(path):
                 tried.append(path)
             continue
         if only_version(folder, base, tip, path):  # neither counted nor tried
@@ -1053,7 +1054,7 @@ def measure(
                 paths.append(path)
                 if TEST_FILE.search(path):
                     tests = True
-                if not TEST_FILE.search(path) or not TEST_FOLDER.search(path):
+                if tried_by_name(path):
                     tried.append(path)
             if not counted(path):
                 continue
@@ -1088,7 +1089,11 @@ def measure(
 READER_LINES = 100  # lines outside tests above which a small task owes a reader (effort-weights.md)
 OWED_FULL = "Owed: the full closing review"
 AGENT_TEXT = "text that agents follow"
+STORED_DATA = "a change of already stored data"
+CHECK_SETTINGS = "settings of a check"
 _SCRIPT_FILE = r"\.(py|sh|bash|ps1|js|mjs|ts|rb|go|sql)$"
+# The start of a path, and its folders unless one holds a test's data.
+_NO_TEST_DATA = r"^(?!(.*/)?(fixtures?|__snapshots__|testdata)/)(.*/)?"
 # Each kind with its pattern, in the order of the list: the first kind found is the one printed.
 # A word also ends where a small letter meets a capital (`word_ends`), and starts after a dot.
 READER_KINDS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -1109,9 +1114,9 @@ READER_KINDS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
     ("deletion", re.compile(r"(^|[/_-])(delete|purge)[^/]*" + _SCRIPT_FILE, re.I)),
     (
-        "a change of already stored data",
+        STORED_DATA,
         re.compile(
-            r"(^|/)(migrations?|alembic/versions|db/migrate)/|(^|[/_-])migrate[^/]*"
+            r"(^|/)(migrations?|alembic/versions|db/(migrate|changelog))/|(^|[/_-])migrate[^/]*"
             + _SCRIPT_FILE,
             re.I,
         ),
@@ -1122,6 +1127,8 @@ READER_KINDS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"(^|/)(AGENTS|CLAUDE)(\.[^/]+)?\.md$|(^|/)SKILL\.md$|(^|/)skills/.*\.md$"
             r"|(^|/)\.claude/.*\.md$"
             r"|(^|/)\.ai/(review-rules\.md$|templates/)"
+            r"|(^|/)((REVIEW|GEMINI)\.md|\.coderabbit\.yaml|\.cursorrules|\.cursor/BUGBOT\.md)$"
+            r"|(^|/)\.cursor/rules/"
         ),
     ),
     (
@@ -1134,9 +1141,10 @@ READER_KINDS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "pipeline and deploy",
         re.compile(
-            r"^\.(github|circleci)/|(^|/)(Dockerfile[^/]*|[^/]*\.Dockerfile|docker-compose[^/]*"
-            r"|compose(\.[^/]+)?\.ya?ml|cloudbuild[^/]*\.ya?ml|\.gitlab-ci\.yml|azure-pipelines[^/]*\.ya?ml"
-            r"|Jenkinsfile|[^/]*\.tf(vars)?)$|(^|/)(deploy|infra|terraform|k8s|helm)/",
+            r"^\.(github|circleci|gitlab/ci)/|(^|/)(Dockerfile[^/]*|[^/]*\.Dockerfile|docker-compose[^/]*"
+            r"|compose(\.[^/]+)?\.ya?ml|cloudbuild[^/]*\.ya?ml|\.gitlab-ci\.ya?ml|azure-pipelines[^/]*\.ya?ml"
+            r"|Jenkinsfile(\.[^/]+)?|serverless\.ya?ml|fly\.toml|deploy[^/]*\.(sh|bash|ps1)|[^/]*\.tf(vars)?)$"
+            r"|(^|/)(deploy|infra|terraform|k8s|helm|\.?azure-pipelines)/",
             re.I,
         ),
     ),
@@ -1148,25 +1156,48 @@ READER_KINDS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"|composer\.json|Gemfile|Pipfile|setup\.(py|cfg))$"
             r"|(^|/)(uv|poetry|Pipfile|Cargo|composer|Gemfile|bun)\.lock$"
             r"|(^|/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|go\.sum|bun\.lockb)$"
+            r"|(^|/)(\.npmrc|pnpm-workspace\.yaml|\.yarnrc\.yml|bunfig\.toml|uv\.toml|pip\.conf|renovate\.json)$"
+        ),
+    ),
+    # A folder's bare name is a changed path where the folder is a link or a repository of its own.
+    (
+        "what starts by itself",
+        re.compile(
+            r"(^|/)(\.mcp\.json|\.codex/config\.toml|\.(cursor|vscode)/mcp\.json|\.vscode/tasks\.json"
+            r"|\.gemini/settings\.json|\.(claude|codex|cursor|gemini|vscode))$"
+        ),
+    ),
+    (
+        CHECK_SETTINGS,
+        re.compile(
+            _NO_TEST_DATA
+            + r"(pytest\.ini|tox\.ini|\.coveragerc|(jest|vitest|playwright)[^/]*\.config\.\w+"
+            r"|\.?(ruff\.toml|mypy\.ini)|tsconfig[^/]*\.json|\.eslintrc[^/]*|\.eslintignore"
+            r"|eslint\.config\.\w+|\.golangci\.(ya?ml|toml|json)|\.(semgrep|gitleaks|trivy)ignore)$"
         ),
     ),
 )
 # A test file owes nothing for itself, but its place or name can still make it a secrets file, a
 # migration, a hook, a pipeline or a dependency file (`docker-compose.test.yml`,
-# `requirements_test.txt`), or a prompt (`in_prompt_folder`). The words of sign-in, money and
-# deletion, and the names of text that agents follow, are what a test checks or holds: not tried.
+# `requirements_test.txt`), the settings of a check (`tsconfig.spec.json`), or a prompt
+# (`in_prompt_folder`). The words of sign-in, money and deletion, and the names of text that agents
+# follow, are what a test checks or holds: not tried.
 _KIND = dict(READER_KINDS)
 TEST_KINDS: dict[str, re.Pattern[str]] = {
     "secrets": re.compile(r"(^|/)\.env", re.I),
-    "a change of already stored data": re.compile(
-        r"(^|/)(migrations?|alembic/versions|db/migrate)/", re.I
+    STORED_DATA: re.compile(
+        r"(^|/)(migrations?|alembic/versions|db/(migrate|changelog))/", re.I
     ),
     "hooks": _KIND["hooks"],
     "pipeline and deploy": _KIND["pipeline and deploy"],
     "dependency files": _KIND["dependency files"],
+    CHECK_SETTINGS: _KIND[CHECK_SETTINGS],
 }
-# A React hook is no hook of git or of a host.
+# A test file whose lines do not count, and it decides which tests run and what they see.
+CONFTEST = re.compile(_NO_TEST_DATA + r"conftest\.py$")
+# A React hook is no hook of git or of a host, and a page or a picture changes no stored data.
 REACT_HOOK = re.compile(r"(^|/)use[A-Z][^/]*\.(ts|tsx|js|jsx)$")
+PAGE_OR_PICTURE = re.compile(r"\.(md|rst|png|jpe?g|gif|svg|webp)$", re.I)
 PROMPT_LINE = re.compile(r"\s*(?:[-*+]\s+)?(\*\*|__)?Prompt folders:(?(1)\1)(.*)")
 FENCE = re.compile(r"\s*(`{3,}|~{3,})")
 
@@ -1241,14 +1272,25 @@ def in_prompt_folder(path: str, folders: Sequence[str]) -> bool:
     return False
 
 
+def tried_by_name(path: str) -> bool:
+    """Whether the list is tried on a changed `path`: on all but a test in a test folder, and there on
+    `conftest.py` alone."""
+    in_a_test_folder = TEST_FILE.search(path) and TEST_FOLDER.search(path)
+    return not in_a_test_folder or CONFTEST.search(path) is not None
+
+
 def reader_kind(path: str, prompts: Sequence[str] = ()) -> str | None:
     """The first kind of the list that `path` is by its name, or that its prompt folder makes it;
-    None for none. A test file is tried on `TEST_KINDS` only, and a test in a test folder and a
-    version line are left out before (`measure`)."""
+    None for none. A test file is tried on `TEST_KINDS` only; a test in a test folder
+    (`tried_by_name`) and a version line are left out before (`measure`)."""
+    if CONFTEST.search(path):  # whatever the folders above it are called
+        return CHECK_SETTINGS
     split = word_ends(path)
     test = TEST_FILE.search(path) is not None
     for kind, pattern in READER_KINDS:
         if kind == "hooks" and REACT_HOOK.search(path):
+            continue
+        if kind == STORED_DATA and PAGE_OR_PICTURE.search(path):
             continue
         tried = TEST_KINDS.get(kind) if test else pattern
         if tried is not None and (tried.search(split) or tried.search(path)):
@@ -1261,8 +1303,8 @@ def reader_kind(path: str, prompts: Sequence[str] = ()) -> str | None:
 def reader_kinds(
     size: Size, prompts: Sequence[str] = (), named: Sequence[str] = ()
 ) -> list[tuple[str, str]]:
-    """Each kind with its path that the paths of `size` show: every changed path but a test in a
-    test folder and a settings file that changed only its version line, counted or not; and what
+    """Each kind with its path that the paths of `size` show: every changed path but a test in a test
+    folder (`tried_by_name`) and a settings file that changed only its version line, counted or not; and what
     git ignores, which git cannot measure: a path that a task path (`named`) names itself, such as
     `.env` or `.claude/settings.local.json`, tried on the whole list, and a prompt. Other ignored
     files in a named folder are tried on the prompt folders only, so that `--paths .` does not owe

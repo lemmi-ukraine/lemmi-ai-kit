@@ -6121,6 +6121,10 @@ _NONE_OWED = "Safe to close: yes - finished, no reader owed by names and size; "
         ({"src/labels.py": 100}, None),
         ({"src/labels.py": 2}, None),
         ({"tests/test_a.py": 1, "src/labels.py": 1}, None),
+        (
+            {"tests/conftest.py": 1, "src/labels.py": 1},
+            "settings of a check: tests/conftest.py",
+        ),
         ({"authors.md": 1}, None),
         ({"rolesheet.css": 1}, None),
         ({"hooks/useCart.ts": 1}, None),

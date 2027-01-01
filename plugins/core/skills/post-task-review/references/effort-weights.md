@@ -216,7 +216,8 @@ session picks for itself becomes the default.
    the names given; a folder's name shows none of its files, and once one of the paths differs again only
    what differs is tried: give `--base` then. Below it a line `Reader: …`
    says whether the fresh reader is owed: by the list of the first page of SKILL.md as far as a name shows
-   it (a file in a folder that a line `Prompt folders: …` of `AGENTS.md` names is text that agents follow), from
+   it (a file in a folder that a line `Prompt folders: …` of `AGENTS.md` names is text that agents follow, and
+   `conftest.py` in a test folder is a check's settings file), from
    more than 100 lines outside tests, when only tests changed, or when the size could not be measured; and
    whether the report `.ai/tmp/readers/<slug>.md` in the main checkout, or in the kit project where that
    checkout has no `.ai/`, passes, newer than every changed file and every file that `--paths` names. A

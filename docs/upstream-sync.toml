@@ -852,6 +852,7 @@ note = [
     "Local override, 2027-01-01: references/reading-gate-output.md has the expected count said before the run, a closing count taken a second way, another program's output taken as bytes and decoded as UTF-8, and new warnings compared by file, code and message with how often each stands; the line of references/review-checklist.md on new warnings follows. Re-apply on the next sync.",
     "Local override, 2027-01-01 (no install scripts): every `npx` line of references/bruno-collection.md has npm's `--ignore-scripts`, and a bullet there says why. Re-apply on the next sync.",
     "Local override, 2027-01-01 (no install scripts, second reading): the bullet of references/bruno-collection.md on install scripts says that a project which installs the CLI as a development dependency runs them again unless it passes the option there too. Re-apply on the next sync.",
+    "Local override, 2027-01-01 (what a check sees): scripts/review_weight.py lists two kinds more that owe a second reader, settings of a check (conftest.py in a test folder too) and what starts by itself, and more names in four others; a page or a picture in a migrations folder no longer counts. SKILL.md names the check settings file and has a point on a weakened test or check and on a new call that runs a program or text as code or unpacks an object from outside; references/effort-weights.md names conftest.py. Re-apply on the next sync.",
 ]
 
 [[skills]]

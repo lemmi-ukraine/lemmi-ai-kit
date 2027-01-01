@@ -596,11 +596,14 @@ page and the closing command end it. A typo, a comment or formatting takes three
 - **It waits for your yes** when the cause or the way is open, the change touches sign-in,
   permissions, secrets, money, personal data, deletion or stored data, a plain revert would leave
   something behind, or something that depends on it was not opened.
-- **It starts one more agent,** a fresh reader of the finished change, for those kinds of change, for a
-  change to text that agents follow, a hook, a pipeline, a deploy or a dependency file, for more than
-  100 lines outside tests, and when only tests changed. That costs one agent run; a pull request review
-  by somebody else counts once it is written, and you may waive the reader for one task: the words and
-  the date stand in its report, `Waived: "<your words>" (<date>)`.
+- **It starts one more agent,** a fresh reader of the finished change, for those kinds of change; for a
+  change to text that agents or review bots follow, a hook or another file that starts something by
+  itself, a pipeline, a deploy or a dependency file, or the settings of a check, such as `conftest.py`,
+  `ruff.toml` or `tsconfig.json`; for a weakened test or check, and for a new call that runs a program or
+  text as code or unpacks an object from outside; for more than 100 lines outside tests, and when only
+  tests changed. That costs one agent run; a pull request review by somebody else counts once it is
+  written, and you may waive the reader for one task: the words and the date stand in its report,
+  `Waived: "<your words>" (<date>)`. No setting takes the reader away for good.
 - **It corrects the tests, test cases and test plans it makes untrue,** and adds the test or written
   case that is missing. A project that keeps written cases outside `.specs/` says where in one sentence
   of its `AGENTS.md`; a case in a tool outside the repository is not changed, its new words stand in the
