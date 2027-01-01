@@ -224,7 +224,7 @@ read files or a repository the package did not write.
   shape (1 to 3 s for one 30,000-character line, about 30 s for one `service-index` run):
   anchor the capture to non-space characters, take a run whole, and fuzz the rewrite
   against the old pattern before replacing it. Pin each case with a test whose bound is
-  wide, seconds against a quadratic minute.
+  wide, seconds of `time.process_time()` against a quadratic minute.
   `(?m)^\s*` is quadratic as well, because it crosses line ends: one scan took 28 s on 40,000 blank
   lines, and 2 ms with `[ \t]*`.
 - **Measure peak memory too** (`/usr/bin/time -l`), on an ASCII input and on one with a wide
@@ -629,6 +629,11 @@ Traps met in this repository's own suite; each cost a red run or a false green.
   turns the run red, because a test that stops for want of a program left that job green. The list goes
   by the reason's words: a test for Windows alone says so with the words that are there. A skip inside a
   pack's own test file is not seen, since that file runs in a process of its own.
+- A test waits for what it expects, in a loop that ends at a time, and never for a set time. Work of its
+  own process it times with `time.process_time()`, or it counts the reads (`CountedReads` in
+  `tests/reader_timing.py`): a full computer stretches the time on the wall. `tests/test_waits.py` holds
+  the number of places in each file that do otherwise and refuses one more; where only the wall shows what
+  the test is about, such as the time of another program, raise the number there and say why.
 - In a `parametrize` list pass a function that reads the clock, never a time: the list is built at
   collection, so "an hour ahead" had passed when a slow suite reached the case. To check one, set
   `time.time` back during collection only.
