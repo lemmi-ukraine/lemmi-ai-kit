@@ -4494,7 +4494,13 @@ def _md_row(lines: Sequence[str], first: str) -> list[str]:
 
 
 def _bash_aggregate(path: Path, bash: int, session: str = _SESSION_A) -> Path:
-    return _aggregate(path, [_entry_of(session, _kit_usage({"Bash": bash}))])
+    # A day of its own inside `_WINDOW`: with none, `usage append` dates the record on the day
+    # of the run, which the window does not hold after its last day.
+    entry = {
+        **_entry_of(session, _kit_usage({"Bash": bash})),
+        "startTime": "2026-12-15T09:00:00Z",
+    }
+    return _aggregate(path, [entry])
 
 
 def test_tc_40_a_close_after_a_handoff_supersedes_it_in_the_table(
