@@ -40,7 +40,7 @@
 - **Reason:** a bare number hides its unit, and two readers guess two different units.
 - **Bad:** `timeout = 30`
 - **Good:** `timeout_seconds = 30`
-- **Check:** `git grep -nwE 'timeout|delay|interval' -- '*.py'` lists the names without a unit
+- **Check:** `git grep --untracked -nwE 'timeout|delay|interval' -- '*.py'` lists the names without a unit
 - **Provenance:** {the review it came from: a link, or the date and who raised it}
 - **Known false positives:** {where it looks as if it applies but does not, or "none known"}
 -->

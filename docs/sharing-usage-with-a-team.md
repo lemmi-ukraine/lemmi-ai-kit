@@ -437,8 +437,8 @@ Branch protection is a setting of the git host, not of the kit. On the default b
   report it, GitHub Actions,** and not any source: everybody and every app with write access can report a
   check of that name. With an app named, "If the status is set by any other person or integration, merging
   won't be allowed" ([GitHub's page on rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets), read 2027-01-01; not
-  tried here). GitHub offers an app only once it has reported a check lately, so let the job run once
-  first. And give no other job of the repository the name `usage-check`: GitHub warns that one job name in
+  tried here). GitHub offers an app only once it has reported a check lately and the check is required already
+  (same page): let the job run once, require the check and save, then name the app. And give no other job of the repository the name `usage-check`: GitHub warns that one job name in
   several workflows can block a pull request.
 - **Pull requests required**, if the team wants every change to pass the check before it lands. That
   is the team's call: without it, the job's run on a push is a signal after the fact.

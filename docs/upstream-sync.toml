@@ -616,6 +616,7 @@ note = [
     "Local override, 2026-12-27: references/reading-returns.md's check that a read-only worker wrote nothing lists `cp`, `mv`, `tee` and the calls that edit in place beside redirects (2 lines net; SKILL.md unchanged). Re-apply on the next sync.",
     "Local override, 2026-12-27 (old wording, one home): the sweep on a change in references/dispatch-gates.md takes the method of the search from Core's post-task-review references/rule-text-review.md, section Searching for the old wording, and keeps its own places (every dispatched and pending prompt, every approved spec and plan), its keys (the old wording and the name of each row or file the change touches) and its evidence. This replaces in part the sweep's search, which commit 1bff506d added on 2026-11-03 with no override note, and the guidance of the override of 2026-12-25 (learnings drain) on dispatch-gates.md's sweep on a change. Re-apply on the next sync.",
     "Local override, 2026-12-30: references/reading-returns.md has a worker's quotes checked by command, in the return and in the text that goes out. Re-apply on the next sync.",
+    "Local override, 2027-01-01 (a cancelled check is no pass): in references/limit-recovery.md the loop that waits for a pull request's checks reads the list at its end, because `gh pr checks` ends with 0 where a check was only cancelled. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -865,6 +866,7 @@ note = [
     "Local override, 2027-01-01 (the two closing groups joined): scripts/close_state.py tries `tests/conftest.py` on the list of names also where a task names it and its work is pushed already, and references/review-checklist.md says which lines of the script show tests that are gone and checks that were silenced. Re-apply on the next sync.",
     "Local override, 2027-01-01 (two patterns in another spelling): the patterns of scripts/review_core.py for comments that silence a check and of scripts/gate_run.py for a variable set by PowerShell write a colon as `[:]`, because tests/test_assets.py takes a letter, a colon and a backslash for a path of Windows. Re-apply on the next sync.",
     "Local override, 2027-01-01 (code from outside): the new page references/code-from-outside.md says what to look at before a new package, an MCP server or a CI job for other people's pull requests comes in, and a line in Step 2 of references/review-checklist.md leads the reader of a finished change there. Re-apply on the next sync.",
+    "Local override, 2027-01-01 (code from outside, after its review): references/code-from-outside.md says what to do when the maker's page does not name the package, exempts only a package of one's own from a registry of one's own, covers an installer that an address hands out, starts a server from the project with `npx --no --`, and has the second CI workflow unpack beside its files and check whose pull request it speaks of. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -1296,6 +1298,7 @@ note = [
     "Local override, 2026-12-30 (the rules file written once more): a repository of plans and records whose branch a project rule names needs no topology. Re-apply on the next sync.",
     "Local override, 2026-12-31 (waves and questions): Cross-cutting rules, the bullet on an authorization's scope: one yes can name a class of steps with its condition, and it says which yes is none and what is asked again. The file has as many lines as before. Re-apply on the next sync.",
     "Local override, 2027-01-01 (a split is still the whole change): references/layer-mechanics.md has a last section that compares the tree of the top layer with the tree of the change before it was split by theme or by file, also on a newer trunk. Re-apply on the next sync.",
+    "Local override, 2027-01-01 (a split with a part beside the stack): the last section of references/layer-mechanics.md joins a sibling to the top layer before it compares, because everything in a sibling shows as lost otherwise. Re-apply on the next sync.",
 ]
 
 [[skills]]

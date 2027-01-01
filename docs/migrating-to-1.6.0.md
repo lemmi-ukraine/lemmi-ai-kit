@@ -107,15 +107,18 @@ Any change of that file, raising `release` too, now owes a second reader at the 
 
 `kit-setup refresh` changes none of your own lines in `AGENTS.md`, so these sentences come in by hand. Copy each whole line from
 [the file that set-up seeds](../plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md) in place of your line that begins so; what your
-project added to that line goes behind it. Where you have no such line, it is a new one in that section, with the heading if that is
-missing too. Update Core first: the last line leads to a page that comes with it.
+project added to that line goes behind it. Where you have no such line, it is a new one in that section. **The lines under "AI workflow
+rules (universal)" are bans: they stand below the heading `## Do not`, and without it they read as orders.** Where that section is missing,
+bring both headings along. Update Core first: the last line leads to a page that comes with it. At the end run the kit's `lint instructions`:
+Codex reads 32,768 bytes, and a file that came from 1.3.0 or 1.4.0 has about 1,800 left after this, before your own rules. What else the
+seeded file has gained since 1.5.0 stands in the [changelog](../CHANGELOG.md), field `Adopter action`, 2026-12-29 and later.
 
 | Section of your `AGENTS.md` | The line begins | New in it |
 |---|---|---|
-| Replying to the user | `- The person's verb says` | "only the tests" is kept to, and the reply names what was left out |
-| AI workflow rules (universal) | `- Retry a refusal` | a post, a push or a deploy whose answer never came is looked at before it is sent again |
-| AI workflow rules (universal) | `- Name an outside action` | in a CI file a title or a comment of a stranger never stands in a command, a job with a fork's files holds no secret, and a tool has an exact version; outside the project a start-up file, a scheduled job, a login key and a global git setting change only on your yes |
-| AI workflow rules (universal) | `- Run another company's AI program` | a new package or MCP server is looked up before it comes in, and one that nobody can place waits for your yes |
+| AI workflow rules (universal) | `- Repeat an outside act` | a post or a deploy whose answer never came is looked at before it is sent again |
+| AI workflow rules (universal) | `- Name an outside action` | in a CI file a title or a comment of a stranger never stands in a command, a job with a fork's files holds no secret, and a tool has an exact version. The sentence on CI files that change only on your yes has moved to the next line |
+| AI workflow rules (universal) | `- Change a CI, code-owner` | outside the project a start-up file, a scheduled job, a login key and a global git setting, too, change only on your yes, and a request that names the change is that yes |
+| AI workflow rules (universal) | `- Install a package` | a new package, installer or MCP server is looked up before it comes in, and one that nobody can place waits for your yes |
 
 ## The Core plugin is split
 

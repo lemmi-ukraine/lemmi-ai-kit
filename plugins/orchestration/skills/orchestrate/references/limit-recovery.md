@@ -574,8 +574,9 @@ The settings are the person's: prepare the text, and let them enter it by hand.
   loop without the bracket still matches. For your own run keep its process id instead
   (`kill -0 "$pid"`), because the pattern finds a neighbour's too. A loop that waits for a pull
   request's checks asks `gh pr checks <n>` and goes on waiting while it exits 8, a check being
-  pending: it keeps the newest run of each check name and workflow, so a run that a later one
-  replaced, which can stay listed as cancelled or failed, does not turn the answer red.
+  pending: it keeps the newest run of each check name, workflow and event, so a run that a later one
+  replaced, which can stay listed as cancelled or failed, does not turn the answer red. Then read the
+  list and not the exit code alone: where a check was only cancelled it ends with 0 (gh 2.97.0).
 - **Read `date` as its own call at a wake-up, not as a prefix.** A `date;` prefix made 29% of one
   window's main-thread shell calls compounds no prefix allow rule matches (observed, 2026-11-08).
 - **End a turn that waits on background work with what runs and when its result is due.**

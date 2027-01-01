@@ -86,20 +86,26 @@ The reads show what is set, not that anything holds it. One pull request that mu
 **Nobody has tried it for this page:** go by what GitHub lets you do, not by the words here.
 
 1. **Stand in no bypass list for the try.** Whoever stands there may merge all the same: "The actor can then choose to bypass any branch
-   protections and merge that pull request" ([GitHub](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository), read 2027-01-01). So take your entry out of
-   the ruleset for a moment, or make the try before step 6. It works while you are alone, because nobody can approve their own pull request.
-2. **Open a pull request** that changes one word in a doc. Your agent can make the branch and open it, after your yes.
+   protections and merge that pull request" ([GitHub](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository), read 2027-01-01). So take your entry out on
+   the ruleset's page and save, or leave step 6 out at first and click **Create** without it: before that click there is nothing to try. It
+   works while you are alone, because nobody can approve their own pull request.
+2. **Open a pull request** that changes one word in a doc, and not as a draft: nobody can merge a draft, with or without a lock. Your agent
+   can make the branch and open it, after your yes.
 3. **Look whether you could merge it, and do not merge.** Look at the page of the pull request, or ask in a terminal:
 
    ```bash
    gh pr view <number> --repo github.com/<owner>/<repository> --json mergeStateStatus,reviewDecision
    ```
 
+4. **Put your entry back if you need it,** whatever you found, as step 6 says: a new entry starts at **Always allow**, with which you can push
+   directly, so change it to **For pull requests only** again.
+
 | What you find | It means |
 |---|---|
-| it cannot be merged: `BLOCKED`, "The merge is blocked", and `REVIEW_REQUIRED`, "A review is required before the pull request can be merged" | the lock holds. Put your entry back if you need it, then merge the pull request or close it |
+| it cannot be merged: `BLOCKED`, "The merge is blocked", and `REVIEW_REQUIRED`, "A review is required before the pull request can be merged" | the lock holds. After step 4 merge the pull request or close it |
+| it could be merged: `CLEAN`, `UNSTABLE` or `HAS_HOOKS` | nothing holds the three, whatever the reads say. Close it. Go through steps 2 to 7 of [Switch them on](#switch-them-on-at-github) once more, and look at the plan: [a private repository needs a paid one](#what-to-switch-on) |
 | `UNKNOWN` | GitHub does not know yet: ask again |
-| it could be merged | nothing holds the three, whatever the reads say. Close it. Go through steps 2 to 5 of [Switch them on](#switch-them-on-at-github) once more, and look at the plan: [a private repository needs a paid one](#what-to-switch-on) |
+| anything else, such as `BLOCKED` without `REVIEW_REQUIRED` | something other than the missing approval stops it, such as a draft, a conflict or a check: clear that and look again |
 
 The quoted meanings are those of [GitHub's reference](https://docs.github.com/en/graphql/reference/pulls), read on the same day.
 
@@ -125,7 +131,8 @@ switched on, "Copilot can submit an approving review that satisfies your reposit
 approval would" ([Copilot code review](https://docs.github.com/en/copilot/how-tos/use-copilot-agents/use-code-review), read 2027-01-01; they are off by default). A
 workflow can approve where **Allow GitHub Actions to create and approve pull requests** is on, under **Settings**, **Actions**, **General**
 ([GitHub](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository),
-same day). Of other apps no page says it, and none was tried: take it that their approval counts. Leave both switches off, and look now and
+same day). Of other apps no page says it, and none was tried: take it that their approval counts. Leave both switches off (Copilot's stands in the
+settings of the enterprise, the organisation or the repository; the other one also keeps workflows from opening pull requests), and look now and
 then who gave the last approvals. For one pull request:
 
 ```bash

@@ -224,7 +224,8 @@ that reads private. It never pushes with force, tags or a mirror.
 member's agent reads. Three settings of the git host hold that: no direct push to the default branch, a
 pull request with one approval, and no push with force. You switch them on yourself, on the host's web
 page; the agent reads back whether they are on. On GitHub's free plan nothing holds them in a
-private repository, even when the page or the read-back shows them as on. The steps for GitHub, the two commands that read them back and who approves which change are in
+private repository, even when the page or the read-back shows them as on. The steps for GitHub, the two commands that read them back, one try that shows
+whether they hold, and who approves which change are in
 kit-setup's [protection page](../plugins/core/skills/kit-setup/references/protect-the-team-project.md).
 
 From then on a push to the default branch is refused, yours too: your own changes go on a branch and by a

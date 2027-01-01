@@ -464,14 +464,14 @@ Then merge in a loop that can stop: one layer, the build you agreed to wait for,
 - **Ask a reviewer who works beside the merge** for each finding once verified, in a line that
   names PR and layer. Check it in the code yourself (it took two commands), then stop before the
   first layer it touches.
-- **Read the newest run of each check name, each workflow by itself**, the one with the highest `id` in the
+- **Read the newest run of each check name, each workflow and each event by itself**, the one with the highest `id` in the
   commit's `check_runs` (a queued run has no `started_at` yet), and say which run you read. The list keeps
   the runs that a newer one cancelled or replaced: read whole, it showed 20 green layers as red. Which
   workflow and which event a run came from, this shows (gh 2.97.0; a newer run that still waits in the
   queue is hidden behind the older one):
 
   ```bash
-  gh pr checks <n> --json name,workflow,event,bucket
+  gh pr checks <n> --json name,workflow,event,bucket,link
   ```
 
   A green run makes up for a red one only inside its own workflow: GitHub's "required status checks only
@@ -482,15 +482,16 @@ Then merge in a loop that can stop: one layer, the build you agreed to wait for,
   read 2027-01-01).
 - **One name in one workflow, started by two events** (`pull_request` and `pull_request_review`, for
   example): by those pages the newer run counts, but they do not speak of this case, and another project
-  saw the merge stay blocked by the older red one. It was not tried here. So take the layer as red, and run
-  the red run itself again (`gh run rerun <run id>`). Before a merge ask GitHub (not tried on a native
-  stack):
+  saw the merge stay blocked by the older red one. It was not tried here. So take the layer as red, find
+  out why, as the first point says, and only then run the red run itself again (`gh run rerun <run id>`, the
+  number behind `runs/` in `link`). Before a merge ask GitHub (not tried on a native stack):
 
   ```bash
   gh pr view <n> --json mergeStateStatus
   ```
 
-  `CLEAN` is "Mergeable and passing commit status", `BLOCKED` is "The merge is blocked", and at `UNKNOWN`
+  `CLEAN` is "Mergeable and passing commit status", `UNSTABLE` is "Mergeable with non-passing commit status"
+  (some run is red, and no rule stops the merge), `BLOCKED` is "The merge is blocked", and at `UNKNOWN`
   ask again ([all values](https://docs.github.com/en/graphql/reference/pulls), read 2027-01-01).
 - **Record every layer's head before the first merge.** After each merge GitHub force-pushes a
   replayed copy of the next layer (new commit ids). Accept the new head when its tree is the layer's
@@ -519,7 +520,11 @@ Then merge in a loop that can stop: one layer, the build you agreed to wait for,
   gh pr merge <n> --merge --match-head-commit <reviewed commit>
   ```
 
-  The reviewed commit stands in the review, not in the branch. This prints it for each review:
+  After a rebase, or GitHub's replay of the layer, no head is the reviewed commit any more, and this line
+  refuses each. Then show first that the new head is the reviewed change, by the line under *Record every
+  layer's head before the first merge*, name that head here, and say in the record which reviewed commit it
+  stands for. The reviewed commit stands in the review, not in the branch. This prints one line for each
+  review; the newest `APPROVED` line of the person whose approval counts names it, not the last line:
 
   ```bash
   gh api --paginate "repos/<owner>/<repo>/pulls/<n>/reviews" --jq '.[] | [.state, .user.login, .commit_id] | @tsv'
