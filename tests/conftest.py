@@ -1,8 +1,16 @@
-"""The environment and the folder names the tests of this folder start with, and the count at the end of a run."""
+"""The environment, the home folder and the folder names that the tests of this folder start with, and the counts at
+the end of a run: each test has a result, and in the pipeline no test was skipped for a reason that nobody expects.
+
+Tests plant a copy of this file alone in a suite of their own, so it imports no other file of this folder.
+"""
 
 from __future__ import annotations
 
 import os
+import re
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -27,15 +35,30 @@ os.environ["GIT_CONFIG_NOSYSTEM"] = "1"
 for _role in ("AUTHOR", "COMMITTER"):
     for _part in ("NAME", "EMAIL"):
         os.environ.pop(f"GIT_{_role}_{_part}", None)
-# Where a person moved Claude Code's configuration folder to: a script under test follows the variable past the home
-# folder that a test plants, and would read that person's own sessions.
-os.environ.pop("CLAUDE_CONFIG_DIR", None)
+# Where a person moved the settings of a tool to. They are taken out, and not led to a folder of the run: a script under
+# test follows each of them past the home folder that a test plants.
+for _name in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME"):
+    os.environ.pop(_name, None)
 
 _COUNT_PLUGIN = "collected-tests-count"
+# The reasons, each by a part of it, for which the pipeline's job `checks` may skip a test. Its machine runs Linux, whose
+# disk tells the letter cases and the Unicode forms of a name apart and takes a name of any bytes; GitHub's list of the
+# programs on it names no zsh and no ripgrep (read on 2027-01-01). A skip for any other reason turns the job red, because
+# a test that stopped for want of a program that has to be there left it green.
+_SKIPS_IN_CHECKS = (
+    r"this (disk|file system|system) tells ",
+    r"this disk opens no file by a name it does not list",
+    r"this git reads the two ways as two names",
+    r"this system holds a name in any bytes",
+    r"[Oo]nly Windows |a Windows feature|only on Windows|on Windows only",
+    r"to a real upstream checkout to run this",
+    r"\bno zsh\b|zsh is not installed",
+    r"ripgrep is not here",
+)
 
 
 class _ResultCount:
-    """The tests that were collected, against those that have a result.
+    """The tests that were collected, against those that have a result; and each skip with its reason.
 
     Registered as a plugin and not written as hooks of this file: pytest calls a hook of a conftest only for the
     tests below its folder, so a run that names a test inside a pack beside one of `tests/` would lose its result.
@@ -44,6 +67,7 @@ class _ResultCount:
     def __init__(self) -> None:
         self.collected: set[str] = set()
         self.finished: set[str] = set()
+        self.skips: dict[str, str] = {}
 
     def pytest_collection_finish(self, session: pytest.Session) -> None:
         self.collected.update(item.nodeid for item in session.items)
@@ -58,12 +82,35 @@ class _ResultCount:
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
         if report.when == "teardown":
             self.finished.add(report.nodeid)
+        self._note_a_skip(report)
+
+    def pytest_collectreport(self, report: pytest.CollectReport) -> None:
+        """A file can skip itself as a whole, and then none of its tests is collected."""
+        self._note_a_skip(report)
+
+    def _note_a_skip(self, report: pytest.TestReport | pytest.CollectReport) -> None:
+        if not report.skipped or hasattr(report, "wasxfail"):
+            return
+        where = report.longrepr  # the file, the line and the reason
+        reason = where[2] if isinstance(where, tuple | list) else where
+        self.skips[report.nodeid] = str(reason).removeprefix("Skipped: ")
+
+    def unexpected(self) -> dict[str, str]:
+        """The skips that no line of the list explains, in the job that the list is for."""
+        if os.environ.get("GITHUB_JOB") != "checks":
+            return {}
+        return {
+            name: reason
+            for name, reason in self.skips.items()
+            if not any(re.search(known, reason) for known in _SKIPS_IN_CHECKS)
+        }
 
     @pytest.hookimpl(tryfirst=True)
     def pytest_sessionfinish(self, session: pytest.Session, exitstatus: int) -> None:
-        """A run that lost a collected test turns red."""
+        """A run that lost a collected test turns red, and so does one with a skip that nobody expects."""
         lost = not session.config.option.collectonly and self.collected - self.finished
-        if lost and exitstatus == 0 and not hasattr(session.config, "workerinput"):
+        wrong = lost or self.unexpected()
+        if wrong and exitstatus == 0 and not hasattr(session.config, "workerinput"):
             session.exitstatus = pytest.ExitCode.TESTS_FAILED
 
     def pytest_terminal_summary(
@@ -76,16 +123,81 @@ class _ResultCount:
         )
         for name in sorted(self.collected - self.finished)[:20]:
             terminalreporter.write_line(f"NO RESULT: {name}", red=True)
+        unexpected = self.unexpected()
+        for name, reason in sorted(unexpected.items()):
+            line = f"SKIPPED, AND NOT ON THE LIST: {name} - {reason}"
+            terminalreporter.write_line(line, red=True)
+        if unexpected:
+            terminalreporter.write_line(
+                "Each program that a test needs has to be there in the job `checks`. Bring it, or write why the test may "
+                "be skipped there into `_SKIPS_IN_CHECKS` in tests/conftest.py."
+            )
 
 
 @pytest.hookimpl(tryfirst=True)
 def pytest_configure(config: pytest.Config) -> None:
-    """Start the count, and rename the folder of a side-by-side process: `popen-gw0` holds "open", which a script
-    under test reads in a path."""
+    """Start the count, say how often a process that fell over is replaced, and rename the folder of a side-by-side
+    process: `popen-gw0` holds "open", which a script under test reads in a path."""
     if not config.pluginmanager.has_plugin(_COUNT_PLUGIN):
         config.pluginmanager.register(_ResultCount(), _COUNT_PLUGIN)
+    # On Windows the limit for each test (pyproject.toml) ends the whole process, and with `--dist loadfile` the next
+    # process gets the same test again: 4 times for each process when nobody says how often, hours for one that hangs.
+    # Once is enough to go on after a process that fell over by chance.
+    if getattr(config.option, "maxworkerrestart", "") is None:
+        config.option.maxworkerrestart = "1"
     if hasattr(config, "workerinput") and config.option.basetemp:
         folder = Path(config.option.basetemp)
         config.option.basetemp = str(
             folder.with_name(folder.name.removeprefix("popen-"))
         )
+
+
+def pytest_sessionstart(session: pytest.Session) -> None:
+    """Give the run a home folder of its own, before a test file is loaded and before other processes start.
+
+    Nothing for a list of the tests: to make the home, pytest first empties the folder that the run was given.
+    """
+    config = session.config
+    if config.option.collectonly:
+        return
+    # A process side by side has these from the one that started it.
+    if not hasattr(config, "workerinput"):
+        _stop_inside_a_repository(config)
+        os.environ.setdefault("PERSONS_HOME", os.path.expanduser("~"))
+        _keep_the_folders_of_uv()
+    made: pytest.TempPathFactory = getattr(config, "_tmp_path_factory")  # noqa: B009 - a private name
+    home = made.mktemp("home")
+    for name in ("HOME", "USERPROFILE"):  # the second is the one that counts on Windows
+        os.environ[name] = str(home)
+
+
+def _stop_inside_a_repository(config: pytest.Config) -> None:
+    given = config.option.basetemp or os.environ.get("PYTEST_DEBUG_TEMPROOT")
+    # Where a link leads, because git looks upwards from there.
+    folder = Path(given or tempfile.gettempdir()).resolve()
+    for above in (folder, *folder.parents):
+        if os.path.lexists(above / ".git"):
+            raise pytest.UsageError(
+                f"the folder of this run, {folder}, lies in the git repository {above}, where tests that expect none "
+                "above them fail: give --basetemp a folder outside it"
+            )
+
+
+def _keep_the_folders_of_uv() -> None:
+    """uv looks for its files and its own Pythons below the home folder, but on Windows: it goes on with those it has."""
+    if sys.platform == "win32":
+        return
+    for name, asked in (("UV_CACHE_DIR", "cache"), ("UV_PYTHON_INSTALL_DIR", "python")):
+        if os.environ.get(name):
+            continue
+        try:
+            said = subprocess.run(
+                ["uv", asked, "dir"],
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=True,
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue  # the tests that need uv say so themselves
+        os.environ[name] = said.stdout.strip()

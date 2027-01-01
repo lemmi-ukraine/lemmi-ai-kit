@@ -614,12 +614,20 @@ Traps met in this repository's own suite; each cost a red run or a false green.
   the code under test, then sets `GIT_CONFIG_GLOBAL` to an empty file and `GIT_CONFIG_NOSYSTEM=1`. It
   first plants a refusing `core.hooksPath` and a wrong `GIT_DIR`, or nothing shows the isolation gone:
   copy `isolated_git` in `tests/test_release_entries.py`.
-- A test that points `HOME` at a planted folder also sets `UV_CACHE_DIR` and `UV_PYTHON_INSTALL_DIR`
-  to the real ones: uv looks under `HOME`, so such tests skipped and the run stayed green. Compare the
-  count of skips. A test that clears the environment or `PATH` can pass here and fail on CI, whose uv
-  keeps its Pythons elsewhere: run it once with an empty `HOME`, no `UV_PYTHON_INSTALL_DIR` and
-  another Python first on `PATH`, and pass that variable through any line that clears the environment
-  (`env -i`).
+- Every test under `tests/` starts with an empty home folder of the run's own. `tests/conftest.py`
+  points `HOME` and `USERPROFILE` there before pytest loads a test, takes out the variables that lead
+  to settings past a home (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `XDG_CONFIG_HOME`) and, because uv looks
+  below the home on Linux and macOS, hands on the real `UV_CACHE_DIR` and `UV_PYTHON_INSTALL_DIR`. So a
+  test that plants a home of its own sets `HOME` and `USERPROFILE` and nothing for uv. A line that
+  clears the environment (`env -i`) still has to pass `UV_PYTHON_INSTALL_DIR` on: without it such tests
+  skipped and the run stayed green, so compare the count of skips. A test that clears the environment or
+  `PATH` can pass here and fail on CI, whose uv keeps its Pythons elsewhere: run it once with no
+  `UV_PYTHON_INSTALL_DIR` and another Python first on `PATH`. A test that has to know the person's home
+  reads `PERSONS_HOME`. A pack's test file that you run by its path gets none of this.
+- In CI's job `checks` a skip for a reason that `_SKIPS_IN_CHECKS` in `tests/conftest.py` does not hold
+  turns the run red, because a test that stops for want of a program left that job green. The list goes
+  by the reason's words: a test for Windows alone says so with the words that are there. A skip inside a
+  pack's own test file is not seen, since that file runs in a process of its own.
 - In a `parametrize` list pass a function that reads the clock, never a time: the list is built at
   collection, so "an hour ahead" had passed when a slow suite reached the case. To check one, set
   `time.time` back during collection only.
@@ -729,9 +737,12 @@ These are the ways a mutation run or a planted control here read as proof while 
   the Mac kept awake: both commands stand in
   [sleep, reboots and power loss](../plugins/orchestration/skills/orchestrate/references/limit-recovery.md#sleep-reboots-and-power-loss),
   and `caffeinate -i -w <pid>` keeps it awake for a run already going.
-- Give an unattended whole-suite run a time limit and a log that names each test as it starts, so that a
-  hang names its test (one run hung for about three hours at low CPU): put `timeout <seconds>` in front,
-  and pass pytest `-v`, because `-q` writes only a dot when a test ends. macOS 27.2 has
+- A test that hangs ends after 20 minutes and is named (`timeout` in `pyproject.toml`): on Linux and
+  macOS it fails and the run goes on. On Windows its process ends, and with it the run; side by side the
+  test is tried once more before that. A program that it had started goes on there and holds the run's
+  folder: end it, or the next run that is given that folder fails at its start. A limit for the whole run
+  is yours to set (one hung for about three hours at low CPU): put `timeout <seconds>` in front, and pass
+  pytest `-v`, because `-q` writes only a dot when a test ends. macOS 27.2 has
   `/usr/bin/timeout`; an older one was not checked. Rerun a single failure alone before you call it the
   patch's.
 - To compare runs, take the duration each one prints as its cost, never the difference of two `date`
@@ -757,7 +768,9 @@ These are the ways a mutation run or a planted control here read as proof while 
   stays until you remove it.
 - Keep every `--basetemp` and scratch work folder outside every git repository, the workspace's
   included: tests that assume no repository above their folder fail inside one (25 and 29 failures
-  recorded), ruff reads no file there and passes, and `git ls-files` answers for the parent. Check
+  recorded), ruff reads no file there and passes, and `git ls-files` answers for the parent. A run of
+  `tests/` stops there by itself, exit 4, and names the repository; it also empties the folder it is
+  given at each start, so give it one of its own. For any other work check
   that `git -C <folder> rev-parse --is-inside-work-tree` fails before the run. In a folder that has
   to sit inside one, run ruff and anything that uses `git ls-files` only in a `git init` copy with
   its files added, or on files named by path, and watch a defect planted there fail first.
