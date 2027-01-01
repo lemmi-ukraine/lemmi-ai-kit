@@ -1188,8 +1188,8 @@ sys.exit(close_state.main(sys.argv[1:]))
     assert done.returncode == 0, (done.stdout, done.stderr)
     size, *checks, reader, faults, last = done.stdout.splitlines()
     assert size.startswith("Size: could not measure: ")
-    # one on the missing checks; nothing shows that the changelog differs, so none is missed for it
-    assert [line[:8] for line in checks] == ["Checks: "] * (path == "src")
+    # one on the missing checks: where nothing shows what differs, the task paths stand for the change
+    assert [line[:8] for line in checks] == ["Checks: "]
     assert reader == owed("not measured")
     assert faults.startswith("Faults: no list at "), done.stdout
     assert last.startswith("Safe to close: no - "), done.stdout

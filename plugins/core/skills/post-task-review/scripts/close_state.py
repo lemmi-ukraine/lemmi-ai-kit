@@ -313,9 +313,10 @@ the size's line stand, with several repositories each as `Checks (<name>): `,
     Checks: passed: <command> (<last line of its output>; <when>)
     Checks: passed before <path> and <n> more changed: <command>
     Checks: FAILED: <command> (exit <n>, <when>)
+    Checks: ended with 0, but its last line counts failures: <command> (<that line>; <when>)
     Checks: no result: <command> (started <when>)
-    Checks: no record of <command>, <command> (AGENTS.md marks <m> of its <n> commands; the records
-        are the session's own)
+    Checks: no record of <command>, <command> (AGENTS.md marks <m> of its <n> commands; not marked:
+        <command>; the records are the session's own)
 
 The newest run of a command counts. What the files held at its start is held against what they hold now,
 never their times: a commit, or a close in another worktree, makes no pass old; an edit of a file of the
@@ -3754,7 +3755,7 @@ def check_state(finish: Finished, slug: str) -> tuple[list[str], list[str]]:
 
         try:
             found, bad = gate_run.lines_of(
-                folder, checks_place(folder, slug), changed, of_the_task
+                folder, checks_place(folder, slug), changed or paths, of_the_task
             )
         except Exception as exc:  # whatever a record holds, the closing line stays
             found, bad = [f"could not be read: {exc or type(exc).__name__}"], False

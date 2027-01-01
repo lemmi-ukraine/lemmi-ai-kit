@@ -213,7 +213,13 @@ def test_a_command_is_kept_on_one_line_without_the_variables_before_it(
     for typed, kept in {
         f"TOKEN={'s3cret' * 200} ruff check .": "ruff check .",
         "env TOKEN=abc123 ruff check .": "ruff check .",
+        "cd api && TOKEN=abc123 pytest": "cd api && pytest",
+        "ruff check . && X='a b' pytest": "ruff check . && pytest",
+        "export TOKEN=abc123; pytest": "pytest",
+        "$env:TOKEN = 'abc 123'; pytest": "pytest",
+        'TOKEN="a\\"b c" pytest': "pytest",
         "make TOKEN=a check": "make TOKEN=a check",
+        "set -o pipefail; pytest": "set -o pipefail; pytest",
         "ruff check .\nSafe to close: yes": "ruff check . Safe to close: yes",
         "x" * 600: "x" * 500,
     }.items():
@@ -229,14 +235,63 @@ def test_a_command_is_kept_on_one_line_without_the_variables_before_it(
         (b"a\n" * 50_000 + b"no line end", "no line end"),
         (b"x" * 300, "x" * 100),
         (b"\n-----\n  \n", ""),
+        ("ok \u202e)deliaf 1( \x9b2K\n".encode(), "ok )deliaf 1( 2K"),
     ],
-    ids=["colours and rules", "powershell", "a long one", "longer", "wide", "rules"],
+    ids=[
+        "colours and rules",
+        "powershell",
+        "a long one",
+        "longer",
+        "wide",
+        "rules",
+        "marks that nobody sees",
+    ],
 )
 def test_the_last_line_that_says_something_is_kept(
     tmp_path: Path, gate_run: ModuleType, output: bytes, said: str
 ) -> None:
     (tmp_path / "out.txt").write_bytes(output)
     assert gate_run.last_line(tmp_path / "out.txt") == said
+
+
+def test_each_of_many_changed_files_is_noted_with_what_it_holds(tmp_path: Path) -> None:
+    """Git is asked for a hundred at a time. One that is left out would never count as changed."""
+    root = project(tmp_path)
+    for number in range(101):
+        write(root / "many" / f"{number}.py", f"n = {number}\n")
+    started(root, tmp_path / "out.txt")
+    (record,) = records(root)
+    assert len(record["files"]) == 101 and "unread" not in record["files"].values()
+
+
+@pytest.mark.parametrize(
+    ("said", "doubtful"),
+    [
+        ("1 failed, 2 passed in 0.30s", True),
+        ("2 passed, 1 xfailed in 0.30s", False),
+        ("FAILED (failures=1)", True),
+        ("OK (expected failures=1)", False),
+        ("1 error, 0 warnings, 0 notes", True),
+        ("0 errors, 3 warnings, 0 notes", False),
+        ("Found 2 errors.", True),
+        ("Found 1 error (1 fixed, 0 remaining).", False),
+        ("Failed!  - Failed:     1, Passed:     3", True),
+        ("Passed!  - Failed:     0, Passed:     3", False),
+        ("make: *** [Makefile:3: test] Error 1", True),
+    ],
+)
+def test_a_zero_over_an_output_that_counts_failures_is_no_pass(
+    tmp_path: Path, said: str, doubtful: bool
+) -> None:
+    """With `| tail` or `|| true` behind a check the code is that of the other program."""
+    root = project(tmp_path)
+    output = tmp_path / "out.txt"
+    started(root, output)
+    write(output, f"{said}\n")
+    done = end(root, output)
+    begins = "ended with 0, but its last line counts failures" if doubtful else "passed"
+    assert done.stdout.startswith(f"gate_run: {begins}: {CHECK} ({said})"), done
+    assert done.returncode == 0
 
 
 # --- which record an end completes, and where it lies ----------------------------------------------
@@ -320,6 +375,13 @@ def _an_older_output(root: Path, output: Path) -> None:
     started(root, output)
 
 
+def _two_open_checks(root: Path, output: Path) -> None:
+    """Whose result it is nobody can tell, so neither gets it."""
+    started(root, output, "ruff check .")
+    started(root, output, "pytest")
+    write(output, "All checks passed!\n")
+
+
 def _started_elsewhere(root: Path, output: Path) -> None:
     """The record of another repository that shares the folder."""
     started(root, output)
@@ -332,6 +394,10 @@ ENDS: dict[str, tuple[Callable[[Path, Path], None], str]] = {
     "no start": (_no_start, "no start with --output "),
     "no output": (_no_output, "no output at "),
     "an older output": (_an_older_output, "is older than the start: another run wrote"),
+    "two open checks": (
+        _two_open_checks,
+        "is the file of 2 checks that have no result",
+    ),
     "another repository": (_started_elsewhere, "no start with --output "),
 }
 
@@ -529,6 +595,9 @@ def test_a_command_is_marked_by_a_comment_or_a_label(
         ("latest build", False),
         ("starts the database for the tests", False),
         ("the services that the tests need", False),
+        ("needed for the integration tests", False),
+        ("start the database before running tests", False),
+        ("before a push run the tests", True),
         ("CI gate: the skill audit", True),
         ("the CI server", False),
     ],
@@ -603,10 +672,10 @@ def test_a_long_file_of_rules_is_read_in_no_time(
         f"{BLOCK}\n" + "a=b " * 120_000 + f"\n{BLOCK}",
     ):
         folder = sectioned(tmp_path, section)
-        begun = time.perf_counter()
+        begun = time.process_time()
         for command in gate_run.marked(folder).commands:
             gate_run.belongs("a", command)
-        assert time.perf_counter() - begun < 5
+        assert time.process_time() - begun < 5
 
 
 # A command that ran, the marked check, and whether the one is the other.
@@ -647,6 +716,21 @@ PAIRS = [
         False,
     ),
     ("uv run python -m kit lint a", "uv run python -B -m kit lint b", False),
+    ("bash scripts/lint.sh", "bash scripts/test.sh", False),
+    ("bash ./scripts/test.sh tests/a", "bash scripts/test.sh", True),
+    ("python scripts/lint.py", "python manage.py test", False),
+    ("python manage.py test shop", "python manage.py test", True),
+    ("uv run ruff check .", "uv run scripts/run_tests.py", False),
+    ("python -m scripts.lint", "python -m scripts.test", False),
+    ("node --test tests/a.test.js", "node --test tests/", True),
+    ("docker compose run api ./lint.sh", "docker compose run api ./test.sh", False),
+    ("cd web && npm test", "npm test", False),
+    ("npm test", "cd web && npm test", False),
+    ("cd web; npm test", "cd web && npm test", True),
+    ("(cd web && npm test)", "cd web && npm test", True),
+    ("npm run lint && cd web && npm test", "cd web && npm test", True),
+    ("ruff check .", "ruff check . && pytest", False),
+    ("ruff check src && pytest -q", "ruff check . && pytest", True),
 ]
 
 

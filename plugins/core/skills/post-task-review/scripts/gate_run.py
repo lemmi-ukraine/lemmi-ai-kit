@@ -14,20 +14,21 @@ The session that reports writes the notes itself: they help against forgetting, 
 USAGE
 -----
     uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/gate_run.py" start --slug <task slug> --output <file> --check "<the command>"
-    <the command> > <file> 2>&1
+    set -o pipefail; (<the command>) > <file> 2>&1
     uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/gate_run.py" end --slug <task slug> --output <file> --exit $?
 
 Both calls run in the repository that the check reads. `--output` is the file that the check writes to,
-and ties an `end` to its `start`. Nothing stands behind the check, no `| tail` and no `| tee`: `$?` would
-be the exit code of that program, and a failed check would be noted as passed. `end` prints the last
-line of a check that passed. The page `references/recording-checks.md` says when to record a check, and
+and ties an `end` to its `start`. Nothing stands behind the check, no `| tail` and no `|| true`: `$?` would
+be the exit code of that program, and a failed check would be noted as passed. Two things help where
+it happens: `set -o pipefail`, and a 0 over a last line that counts failures is said and no pass. The
+parentheses keep the shell in its folder. `end` prints the last line of a check that passed. The page `references/recording-checks.md` says when to record a check, and
 what the lines of the close mean.
 
 A record is one file, `.ai/tmp/checks/<slug>/<time>-<n>.json`, in the project where the reader's report of
 the task would lie (`close_state.checks_place`); a `.gitignore` beside it keeps git from listing it. It
 holds the command without the variables set before it, which can hold a secret, and no path of this
-machine but one in the command; a command that ran below the repository's top has `cd <folder> && ` in
-front. `.ai/`, `.specs/` and `tasks/*.md` are left out of what it notes, because a session writes its
+machine but one in the command or in that last line; a command that ran below the repository's top has
+`cd <folder> && ` in front. `.ai/`, `.specs/` and `tasks/*.md` are left out of what it notes, because a session writes its
 lessons, logs and task files after its checks.
 
 EXIT CODES
@@ -42,6 +43,7 @@ import argparse
 import hashlib
 import json
 import os
+import posixpath
 import re
 import sys
 import time
@@ -159,13 +161,22 @@ def write(path: Path, record: Record, mode: str) -> None:
         json.dump({"version": VERSION, **record._asdict()}, stream, indent=1)
 
 
+# A variable set before a command, also behind `cd api &&`, by `export` or as PowerShell sets it.
+SET_BEFORE = re.compile(
+    r"""(^|&&|\|\||[;|(])\s*(?:(?:env|export|set|sudo|time)\s+(?:-\S+\s+(?:\w+\s+)?)*)*"""
+    r"""(?:(?:\$env[:]\w+\s*=\s*|\w+=)(?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^\s"'\\;&|)])*(?:\s+|(?=[;&|)])))+"""
+    r"""(?:(?:;|&&)\s*)?""",
+    re.I,
+)
+
+
 def one_command(text: str) -> str:
-    """A command on one line, without the variables set before it, which can hold a secret."""
-    return re.sub(
-        r"""^(?:env\s+)?(?:\w+=(?:"[^"]*"|'[^']*'|[^\s"'])*\s+)+""",
-        "",
-        " ".join(text.split()),
-    )[:LONGEST]
+    """A command on one line, without the variables set before it or before a part of it, which can
+    hold a secret."""
+    line = SET_BEFORE.sub(
+        lambda found: f"{found[1]} " if found[1] else "", " ".join(text.split())
+    )
+    return " ".join(line.split()).replace("( ", "(")[:LONGEST]
 
 
 def run_id(output: str) -> str:
@@ -178,12 +189,27 @@ def repository_name(top: Path) -> str:
     return (review_weight.main_worktree(top) or top).name
 
 
+# What the last line of a failed run says in pytest, unittest, ruff, mypy, pyright, dotnet, go and gradle.
+# Behind an exit code of 0 it means that the code was another program's: `| tail`, `| tee`, `|| true`.
+TELLS = re.compile(
+    r"(?<![\w.])[1-9]\d* (?:failed|failures?|errors?)\b(?! \(\d+ fixed)"
+    r"|(?<!expected )\b(?i:failed|failures?|errors)\s*[:=]\s*[1-9]|^FAIL|\bFAILED\b"
+    r"|^make\b.* Error [1-9]|^(?:npm )?(?:error|ERR!) "
+)
+DOUBTFUL = "ended with 0, but its last line counts failures"
+
+
 def last_line(output: Path) -> str:
     """The last line of an output that says something, without colours and rules."""
-    raw = output.read_bytes()
-    wide = raw.startswith(b"\xff\xfe")  # what `>` of Windows PowerShell 5.1 writes
-    said = raw[-TAIL:].decode("utf-16-le" if wide else "utf-8", errors="replace")
+    with output.open("rb") as stream:
+        # what `>` of Windows PowerShell 5.1 writes
+        wide = stream.read(2) == b"\xff\xfe"
+        size = stream.seek(0, os.SEEK_END)
+        stream.seek(max(size - TAIL, 0))
+        raw = stream.read()
+    said = raw.decode("utf-16-le" if wide else "utf-8", errors="replace")
     said = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", said)
+    said = re.sub(r"[\x80-\x84\x86-\x9f\u202a-\u202e\u2066-\u2069]", "", said)
     lines = [line.strip("\ufeff \t=-_") for line in said.splitlines()]
     return next((line[:SHOWN] for line in reversed(lines) if line), "")
 
@@ -224,6 +250,11 @@ def end(top: Path, folder: Path, args: argparse.Namespace) -> str:
             f"no start with --output {args.output} in this repository: run start here, then the check again"
         )
     started, path, record = max(still)
+    if len({each.check for _, _, each in still}) > 1:  # whose result is it?
+        raise review_weight.Unmeasured(
+            f"{args.output} is the file of {len(still)} checks that have no result: run this one again "
+            "with a file of its own"
+        )
     if not output.is_file():
         raise review_weight.Unmeasured(f"no output at {args.output}")
     if output.stat().st_mtime + SLACK < started:
@@ -239,6 +270,10 @@ def end(top: Path, folder: Path, args: argparse.Namespace) -> str:
     write(path, record, "w")
     if args.exit:
         return f"FAILED, exit {args.exit}: {record.check}"
+    if TELLS.search(record.said):
+        return (
+            f"{DOUBTFUL}: {record.check} ({record.said}): run it with nothing behind it"
+        )
     return f"passed: {record.check} ({record.said or SILENT})"
 
 
@@ -250,8 +285,12 @@ KIND = (
 )
 # `test` is a kind at a comment's end ("# unit test") and none in "the test data".
 SAYS_KIND = re.compile(rf"(?<![\w-])(?:{KIND}(?![\w-])|test\W*$)", re.I)
-# What only serves a check: "starts the database for the tests", "fix lint errors".
-SERVES = re.compile(r"\b(?:for|before|after|by|that|fix)\s+(?:the\s+)?[\w-]+", re.I)
+# What only serves a check: "needed for the integration tests", "fix lint errors".
+SERVES = re.compile(
+    rf"\b(?:for|before|after|by)\s+(?:[\w-]+\s+){{0,2}}?(?:{KIND}|test)\b"
+    r"|\b(?:for|before|after|by|that|fix)\s+(?:the\s+)?[\w-]+",
+    re.I,
+)
 # `Test command: uv run pytest`, and "- **Format check:** `dotnet format --verify-no-changes`"
 LABEL = re.compile(
     r"(?:[-*+]\s+|\d+[.)]\s+)?(?:\*\*|__)?([A-Za-z][\w -]{0,30}?)(?:\*\*|__)?:(?:\*\*|__)?\s+(\S.*)"
@@ -333,38 +372,76 @@ def marks_in(lines: Iterable[str]) -> tuple[dict[str, bool], bool]:
     return found, example
 
 
-def plain_words(command: str) -> list[str]:
-    """The words of a command that are no option and no number, the program without its folder. What a
-    person or the shell fills in, `<path>` or `$(...)`, is one word, a `*`."""
-    words = [
-        word.strip("\"'")
-        for word in re.sub(r"\$\([^)]*\)|<[^>]*>", "*", command).split()
-    ]
-    words = [
-        word for word in words if word and not re.fullmatch(r"-.*|&&|;|\d[\d.]*", word)
-    ]
-    return [re.split(r"[\\/]", word)[-1] for word in words[:1]] + words[1:]
+# What starts the program behind it: `python manage.py test`, `bash scripts/test.sh`, `uv run tools/a.py`.
+STARTS = re.compile(
+    r"(?:python|py|node|ruby|perl|php|bash|sh|zsh|pwsh|powershell|deno|bun|tsx|uv|npx|run|exec)"
+    r"[\d.]*(?:\.exe)?",
+    re.I,
+)
+SHELL_FILE = re.compile(r".*\.(?:sh|bash|ps1|cmd|bat)", re.I)
 
 
-def name_of(command: str) -> tuple[str, ...]:
-    """What tells a check from the others: its plain words before the first path, that of a `cd` left
-    out."""
-    words = plain_words(command)
-    ends = (
-        n
-        for n, word in enumerate(words)
-        if n and words[n - 1] != "cd" and re.search(r"[\\/.*]", word)
+class Part(NamedTuple):
+    """One of the commands that `&&` or `;` joins."""
+
+    folder: str  # where a `cd` before it went
+    name: tuple[str, ...]  # its words before the first path
+    words: list[str]  # no option and no number, the program without its folder
+
+
+def parts_of(command: str) -> list[Part]:
+    """A command by its parts. What a person or the shell fills in, `<path>` or `$(...)`, is one word, a
+    `*`. A program that an interpreter starts belongs to the name, as does a shell script: alone, `bash` and
+    `python` would be the name of every script."""
+    folder = ""
+    parts: list[Part] = []
+    line = re.sub(r"\$\([^)]*\)|<[^>]*>", "*", command)
+    for each in re.split(r"&&|\|\||[;()]", line):
+        words = [word.strip("\"'").removeprefix("./") for word in each.split()]
+        words = [
+            word for word in words if word and not re.fullmatch(r"-.*|\d[\d.]*", word)
+        ]
+        if words[:1] == ["cd"]:
+            there = posixpath.join(folder, words[-1].replace("\\", "/"))
+            folder = posixpath.normpath(there).strip(".")
+        elif words:
+            words[0] = re.split(r"[\\/]", words[0])[-1]
+            ends = (
+                n
+                for n, word in enumerate(words)
+                if n
+                and re.search(r"[\\/.*]", word)
+                and not SHELL_FILE.fullmatch(word)
+                and not (
+                    STARTS.fullmatch(words[n - 1]) and word.rstrip("/")[-1:] not in "*."
+                )
+            )
+            parts.append(Part(folder, tuple(words[: next(ends, len(words))]), words))
+    return parts
+
+
+def name_of(command: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    """What tells a check from the others: the folder and the name of each of its parts."""
+    return tuple((part.folder, part.name) for part in parts_of(command))
+
+
+def holds(words: Iterable[str], name: tuple[str, ...]) -> bool:
+    left = iter(words)
+    return all(
+        any(word == each or each.startswith(f"{word.rstrip('/')}/") for each in left)
+        for word in name
     )
-    return tuple(words[: next(ends, len(words))])
 
 
 def belongs(ran: str, check: str) -> bool:
-    """Whether a command that ran is this check, whatever files it was given: the words of the check's
-    name stand in it, in their order."""
-    left = iter(plain_words(ran))
+    """Whether a command that ran is this check, whatever files it was given: each part of the check
+    has a part that ran in the same folder, and the words of its name stand there, in their order."""
+    done = parts_of(ran)
     return all(
-        any(word == each or each.startswith(f"{word}/") for each in left)
-        for word in name_of(check)
+        any(
+            each.folder == part.folder and holds(each.words, part.name) for each in done
+        )
+        for part in parts_of(check)
     )
 
 
@@ -377,22 +454,34 @@ def marks_line(found: Marked, ran: Iterable[str]) -> str:
     checks = [command for command, is_check in found.commands.items() if is_check]
     if found.example:
         return (
-            f"{source} still has the line `TODO(project)` above its commands, so none counts as "
-            "marked: take it out once they are the project's own"
+            f"{source} still holds the kit's example commands (the line `TODO(project)`), so none counts "
+            "as a check: write the project's own there, then take that line out"
         )
     if not checks:
         return (
             f"{source} marks no command as a check ({len(found.commands)} read): write `# lint`, "
             "`# type check` or `# tests` above each that is one"
         )
-    of = f"{len(checks)} of its {len(found.commands)} commands; the records are the session's own"
-    missing: dict[tuple[str, ...], str] = {}
+    ran = list(ran)
+    missing: dict[object, str] = {}
+    other: list[str] = []  # a run in other words than the check's: the line names it
     for check in checks:
-        if not any(belongs(each, check) for each in ran):
+        taken = next((each for each in ran if belongs(each, check)), None)
+        if taken is None:
             missing.setdefault(name_of(check), check)
+        elif check not in ran:
+            other.append(f"{taken} for {check}")
+    plain = [command for command, is_check in found.commands.items() if not is_check]
+    more = f" and {len(plain) - 6} more" if len(plain) > 6 else ""
+    unmarked = f"; not marked: {', '.join(plain[:6])}{more}" if plain else ""
+    of = (
+        f"{len(checks)} of its {len(found.commands)} commands{unmarked}; "
+        "the records are the session's own"
+    )
+    form = f", in another form: {', '.join(other)}" if other else ""
     if missing:
-        return f"no record of {', '.join(missing.values())} ({source} marks {of})"
-    return f"every check that {source} marks stands above ({of})"
+        return f"no record of {', '.join(missing.values())}{form} ({source} marks {of})"
+    return f"every check that {source} marks stands above{form} ({of})"
 
 
 def and_more(paths: Sequence[str]) -> str:
@@ -415,7 +504,7 @@ def lines_of(
     lines: list[str] = []
     ran: list[str] = []
     old: dict[str, str] = {}
-    holding: set[tuple[str, ...]] = set()
+    holding: set[object] = set()
     bad = False
     for check, (*before, record) in runs.items():
         when = time.strftime(
@@ -440,7 +529,10 @@ def lines_of(
             if others
             else ""
         )
-        if record.exit:
+        if not record.exit and TELLS.search(record.said):
+            bad = bad or not own
+            lines.append(f"{DOUBTFUL}: {check} ({record.said}; {when}){beside}")
+        elif record.exit:
             bad = bad or not own
             after = f", before {and_more(own)} changed" if own else ""
             lines.append(f"FAILED{after}: {check} (exit {record.exit}, {when}){beside}")
@@ -456,12 +548,14 @@ def lines_of(
             lines.append(
                 f"passed: {check} ({record.said or SILENT}; {when}){again}{beside}"
             )
-    lines += [line for check, line in old.items() if name_of(check) not in holding]
+    hidden = {check for check in old if name_of(check) in holding}
+    lines += [line for check, line in old.items() if check not in hidden]
     if unread:
         lines.append(f"{unread} record(s) of this task cannot be read")
     if not all(map(left_out, changed)):
         try:
-            lines.append(marks_line(marked(top), ran))
+            shown = [check for check in ran if check not in hidden]
+            lines.append(marks_line(marked(top), shown))
         except review_weight.Unmeasured as exc:
             lines.append(str(exc))
     return lines, bad

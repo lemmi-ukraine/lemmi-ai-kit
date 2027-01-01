@@ -34,7 +34,7 @@ python -m src.serve
 {TESTS}
 ```
 """
-OF_FOUR = "3 of its 4 commands; the records are the session's own"
+OF_FOUR = "3 of its 4 commands; not marked: python -m src.serve; the records are the session's own"
 RED = "a recorded check failed or has no result"
 WHEN = re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d")
 
@@ -167,6 +167,61 @@ def test_the_newest_run_counts_and_hides_an_old_pass_of_the_same_check(
     ]
 
 
+def block(*commands: str) -> str:
+    return "\n".join(
+        ["# Rules", "", "## Commands", "", "```bash", *commands, "```", ""]
+    )
+
+
+def test_a_marked_check_that_ran_in_another_form_is_named_with_that_form(
+    tmp_path: Path,
+) -> None:
+    """All tests ran before the last edit and one file's tests behind it: what stands above is the one
+    file."""
+    root = project(tmp_path, rules=block("# tests", TESTS))
+    record(root, TESTS)
+    write(root / "src" / "report.py", "a = 3\n")
+    record(root, "pytest tests/test_report.py")
+    own = "(1 of its 1 commands; the records are the session's own)"
+    form = f"in another form: pytest tests/test_report.py for {TESTS}"
+    assert checks(root) == [
+        "passed: pytest tests/test_report.py (ok; <when>)",
+        f"every check that AGENTS.md marks stands above, {form} {own}",
+    ]
+    record(root, TESTS)
+    assert checks(root)[-1] == f"every check that AGENTS.md marks stands above {own}"
+
+
+def test_each_marked_script_is_a_check_of_its_own(tmp_path: Path) -> None:
+    scripts = [f"bash scripts/{name}.sh" for name in ("lint", "test", "types")]
+    rules = block("npm ci", *(f"{each}  # CI gate" for each in scripts))
+    root = project(tmp_path, rules=rules)
+    of = "(AGENTS.md marks 3 of its 4 commands; not marked: npm ci; the records are the session's own)"
+    assert checks(root) == [f"no record of {', '.join(scripts)} {of}"]
+    record(root, scripts[0])
+    assert checks(root)[-1] == f"no record of {', '.join(scripts[1:])} {of}"
+
+
+def test_a_zero_over_counted_failures_is_named_in_the_last_line(tmp_path: Path) -> None:
+    root = project(tmp_path)
+    record(root, TESTS, said="1 failed, 2 passed in 0.30s")
+    lines = close(root)
+    doubtful = "ended with 0, but its last line counts failures"
+    assert f"Checks: {doubtful}: {TESTS} (1 failed, 2 passed in 0.30s; <when>)" in lines
+    assert f"; {RED}; " in lines[-1]
+
+
+def test_work_that_stands_on_the_default_branch_still_misses_its_checks(
+    tmp_path: Path,
+) -> None:
+    """Without `--base` the close finds nothing that differs: the task paths stand for the change."""
+    root = project(tmp_path)
+    commit(root)
+    git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
+    missing = f"no record of {LINT}, {FORMAT}, {TESTS} (AGENTS.md marks {OF_FOUR})"
+    assert checks(root) == [missing]
+
+
 def test_a_check_without_an_end_has_no_result(tmp_path: Path) -> None:
     root = project(tmp_path)
     commit(root)
@@ -226,6 +281,17 @@ def test_a_check_that_failed_and_then_passed_on_the_same_files_says_so(
     write(root / "src" / "report.py", "a = 4\n")
     record(root, TESTS)
     assert checks(root)[0] == passed
+
+
+def test_a_red_run_that_an_edit_met_is_no_failure_on_the_same_files(
+    tmp_path: Path,
+) -> None:
+    root = project(tmp_path)
+    edited = root / "src" / "report.py"
+    record(root, TESTS, 1, during=lambda: write(edited, "a = (\n"))
+    write(edited, "a = 2\n")
+    record(root, TESTS)
+    assert checks(root)[0] == f"passed: {TESTS} (ok; <when>)"
 
 
 def test_what_a_session_writes_at_its_end_makes_no_check_old(tmp_path: Path) -> None:
@@ -394,8 +460,8 @@ def test_rules_that_cannot_be_opened_are_said_and_are_not_read_as_none(
                 "```bash",
                 "> TODO(project): replace with this project's real commands.\n\n```bash",
             ),
-            "AGENTS.md still has the line `TODO(project)` above its commands, so none counts as "
-            "marked: take it out once they are the project's own",
+            "AGENTS.md still holds the kit's example commands (the line `TODO(project)`), so none counts "
+            "as a check: write the project's own there, then take that line out",
         ),
     ],
     ids=["none marked", "no rules", "the kit's example"],

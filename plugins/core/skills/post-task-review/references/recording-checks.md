@@ -12,16 +12,21 @@ this skill's folder in place of `${CLAUDE_SKILL_DIR}`, because this page is read
 
 ```bash
 uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/gate_run.py" start --slug <slug> --output "<file>" --check '<the command>'
-<the command> > "<file>" 2>&1; uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/gate_run.py" end --slug <slug> --output "<file>" --exit $?
+set -o pipefail; (<the command>) > "<file>" 2>&1; uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/gate_run.py" end --slug <slug> --output "<file>" --exit $?
 ```
 
-- `<slug>` is the one that the closing command gets. `<the command>` is the one of `AGENTS.md`, with the files you give it. The report shows what
-  stands in `--check`: write `<scratch>` there for a folder of your own, and the same words when you run the check again.
-- **Nothing stands behind the check, no `| tail` and no `| tee`.** `$?` would be the exit code of that program, and a check that failed would be
-  recorded as passed. `end` prints the last line of a check that passed, and the whole output is in `<file>`.
-- `<file>` is a whole path, because a `cd` in the check moves the last call too. It is a file of your own that git does not see: in your scratch
-  folder, or in `.ai/tmp/checks/` of the main checkout, which `start` makes. Checks that run at the same time get one each.
-- In PowerShell it is `$LASTEXITCODE` in place of `$?`. A check in the background takes both lines with it.
+- `<slug>` is the one that the closing command gets. `<the command>` is the one of `AGENTS.md`, with the files you give it, and the same words
+  when you run the check again. The report shows what stands in `--check` and the last line of a check that passed: see that neither holds a key
+  or a person's name, and write `<scratch>` for a folder of your own.
+- **Nothing stands behind the check: no `| tail`, no `|| true`, no `&`.** The exit code would be that of the other program, and a check that
+  failed would be recorded as passed. With `set -o pipefail` a pipe keeps the code of the check all the same. `end` prints the last line of a
+  check that passed, and the whole output is in `<file>`.
+- **The parentheses stay.** Without them the shell still stands in `web/` after `cd web && npm test`, and the next check runs there too; and when
+  the first half of a joined check fails, there is no output and so no result.
+- `<file>` is the whole path of a file of your own that git does not see: in your scratch folder, or in `.ai/tmp/checks/` of the main checkout,
+  which `start` makes. Checks that run at the same time get one each.
+- In PowerShell leave out `set -o pipefail;` and the parentheses, write `$LASTEXITCODE` in place of `$?`, and go back to the top after a check
+  with a `cd` in it. A cmdlet sets no `$LASTEXITCODE`: write 0 or 1 by what it printed. A check in the background takes both lines with it.
 - What rewrites files (a formatter, a snapshot) runs before the checks, never between `start` and `end`.
 - `end` passes on the check's own exit code. Where it prints `could not record`, there is no record: do what the line says.
 
@@ -35,12 +40,16 @@ uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/gate_run
 | `passed before <file> changed: <command>` | a file of the task holds something else now | run it again; where the check does not read that file, say so |
 | `FAILED: <command> (exit <n>, <when>)` | it did not pass, and the same command never ran again | mend it, or report it as failed |
 | `FAILED, before <file> changed: <command> …` | it did not pass, and a file of the task has changed since | run it again |
+| `ended with 0, but its last line counts failures: <command> …` | the 0 is another program's, or was typed by hand | run it again with nothing behind it |
 | `no result: <command> (started <when>)` | it still runs, it died, or `end` was left out | wait for it, or run it again |
 | `no record of <commands>` | `AGENTS.md` marks these checks, and nobody recorded them | run them, or say in the report why not |
 | `every check that AGENTS.md marks stands above` | none of them lacks a line; how each one ended, its own line says | read those lines |
+| … `in another form: <command> for <marked command>` | the marked command did not run as it is written; one with the same name stands for it, such as the tests of one file | say in the report what of it did not run |
+| … `not marked: <commands>` | `AGENTS.md` holds these too, and nothing calls them a check | write `# tests` or `# lint` above one that is a check |
 
-None of them makes the last line `no`. A check that failed on the files as they are, or has no result, is named among the notes of that line.
+None of them makes the last line `no`. A check that failed on the files as they are, or has no result to trust, is named among the notes of
+that line.
 A command that you only typed wrongly stays there until you delete its record, a file in `.ai/tmp/checks/<slug>/`.
 
-Not seen: what git ignores, such as `.env`; what lies behind a link or in another repository; and a change in `.ai/`, in `.specs/` or of a task
-file (`tasks/*.md`), because the close itself writes there.
+Not seen: what git ignores, such as `.env`, or is told to skip (`git update-index --assume-unchanged`); what lies behind a link or in another
+repository; and a change in `.ai/`, in `.specs/` or of a task file (`tasks/*.md`), because the close itself writes there.
