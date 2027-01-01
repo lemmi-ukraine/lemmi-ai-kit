@@ -109,8 +109,8 @@ jobs:
       # until now nothing ran it automatically -- it was caught by hand, having blocked
       # on three probes at once. In CI its working-tree and untracked probes are
       # normally trivial, and that is the point: the one it earns its place on is the
-      # gitignored-in-payload probe, because a plugin install copies the payload
-      # directory rather than the git tree, so anything .gitignore hides still ships.
+      # gitignored-in-payload probe, because an install from a local folder takes the
+      # payload directory and not the git tree, so anything .gitignore hides still ships.
       # Its version probe earns it too: a pack whose payload changed since its version
       # was set blocks here, before an installed copy is told it is already current.
       #

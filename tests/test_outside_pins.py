@@ -221,7 +221,14 @@ _OK = "HTTP/1.0 200 OK\r\n"
         (f"{_OK}\r\n<html>down for repair</html>", "JSONDecodeError"),
         (f"{_OK}\r\n[]", "TypeError"),
         (f'{_OK}\r\n{{"results": [null]}}', "AttributeError"),
-        (f'{_OK}\r\n{{"results": []}}', "ValueError: zip"),
+        (
+            f'{_OK}\r\n{{"results": []}}',
+            r"ValueError: \S+ gave 0 answers to 1 questions",
+        ),
+        (
+            f'{_OK}\r\n{{"results": [{{"error": "down"}}]}}',
+            r"ValueError: \S+ gave only a part of its answer about a 1\.0: \['error'\]",
+        ),
         (
             f'{_OK}\r\n{{"results": [{{"next_page_token": "more"}}]}}',
             r"ValueError: \S+ gave only a part of its answer about a 1\.0",
@@ -241,6 +248,7 @@ _OK = "HTTP/1.0 200 OK\r\n"
         "another-shape",
         "an-empty-answer",
         "one-answer-too-few",
+        "an-answer-of-another-form",
         "the-first-page-only",
         "cut-off",
         "an-error",
@@ -259,19 +267,26 @@ def test_an_answer_that_is_none_is_no_pass(
     assert _run(tmp_path, address, _lock(("a", "1.0"))) == 2
     said = capsys.readouterr().out
     assert len(server.asked) == 1, "the question was put"
-    assert re.search(f"(?m)^NOT CHECKED holes: {error}", said), said
+    assert re.search(rf"(?m)^NOT CHECKED holes: ValueError: uv\.lock: {error}", said), (
+        said
+    )
     assert "compared 2 digests with v1" in said, "the other part ran all the same"
 
 
-def test_a_hole_is_named_although_the_next_file_cannot_be_read(
-    outside: tuple[_Outside, str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("broken", ["1.lock", "3/2.lock"])
+def test_a_hole_is_named_although_another_file_cannot_be_read(
+    outside: tuple[_Outside, str],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    broken: str,
 ) -> None:
     server, address = outside
     server.known = {("a", "1.0"): "X-1"}
-    root = _planted(tmp_path, {"1.lock": _lock(("a", "1.0")), "2.lock": "no lock"})
+    root = _planted(tmp_path, {"2.lock": _lock(("a", "1.0")), broken: "no lock"})
     assert main(root, address, address) == 2
     said = capsys.readouterr().out
-    assert "HOLE 1.lock: a 1.0: X-1" in said and "NOT CHECKED holes:" in said
+    assert "HOLE 2.lock: a 1.0: X-1" in said
+    assert f"NOT CHECKED holes: ValueError: {broken}: " in said
 
 
 @pytest.mark.parametrize(

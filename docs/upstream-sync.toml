@@ -851,6 +851,7 @@ note = [
     "Local override, 2027-01-01 (no signature check): scripts/review_weight.py reads the reflog with --no-show-signature, so that git starts no program that the repository names for checking signatures. tests/test_git_file_monitor.py finds each read of the history. Re-apply on the next sync.",
     "Local override, 2027-01-01: references/reading-gate-output.md has the expected count said before the run, a closing count taken a second way, another program's output taken as bytes and decoded as UTF-8, and new warnings compared by file, code and message with how often each stands; the line of references/review-checklist.md on new warnings follows. Re-apply on the next sync.",
     "Local override, 2027-01-01 (no install scripts): every `npx` line of references/bruno-collection.md has npm's `--ignore-scripts`, and a bullet there says why. Re-apply on the next sync.",
+    "Local override, 2027-01-01 (no install scripts, second reading): the bullet of references/bruno-collection.md on install scripts says that a project which installs the CLI as a development dependency runs them again unless it passes the option there too. Re-apply on the next sync.",
 ]
 
 [[skills]]

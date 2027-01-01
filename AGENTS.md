@@ -438,15 +438,17 @@ cost attached is the first one dropped.
   Every wrong count here came from one instrument trusted alone.
 - **A transcript shows the plugin build it ran, and that build is not this checkout.** The Skill
   tool, the hooks and the commands they run load the installed plugin cache, so a skill or hook
-  edited here changes nothing until it is installed again. Claude Code fills that cache from where
-  the marketplace was added: for one added from GitHub, from `main` or the tag it was pinned to
-  ([adoption guide](docs/adoption-guide.md#stay-on-a-numbered-release)), so there the edit must be
-  merged first, and for a pin released under a new tag. From a marketplace that is a local folder
-  Claude Code 2.1.358 [reads that folder](https://code.claude.com/docs/en/plugins/loading) and not the
-  copy it makes (tried 2027-01-01), so there an edit counts from the next session on. The
-  2026-11-08 audit first blamed the current design for low lesson capture, while the transcripts it
-  measured cited the 2026-09-14 Core build's cache path 490 times and the 2026-11-04 build's 3
-  times. Count which build the transcripts cite and compare it with HEAD before attributing
+  edited here changes nothing until it is installed again, unless the marketplace is a local folder.
+  Claude Code fills that cache from where the marketplace was added: for one added from GitHub, from
+  `main` or the tag it was pinned to ([adoption
+  guide](docs/adoption-guide.md#stay-on-a-numbered-release)), so there the edit must be merged first,
+  and for a pin released under a new tag. From a marketplace that is a local folder Claude Code
+  2.1.358 [reads that folder](https://code.claude.com/docs/en/plugins/loading) and not the copy it
+  makes (tried 2027-01-01 with its list of packs), so there, by that page, an edit counts from the
+  next session or `/reload-plugins` on. The 2026-11-08 audit first blamed the current design for low
+  lesson capture, while the transcripts it measured cited the 2026-09-14 Core build's cache path 490
+  times and the 2026-11-04 build's 3 times. Count which build the transcripts cite and compare it
+  with HEAD before attributing
   behaviour to the current design.
 
 #### This is a shared checkout

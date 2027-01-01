@@ -1,6 +1,6 @@
 """Ask the outside about two kinds of pins that this repository holds, because both can go bad with no change here.
 
-    python3 -B tests/outside_pins.py
+    uv run python -B tests/outside_pins.py
 
 - The packages of each lock file that git holds: does OSV, the public list of known holes (https://osv.dev), name one
   for the pinned version? The lock beside a shipped script is the one whose packages run on a user's machine.
@@ -86,29 +86,49 @@ def packages(lock: Path) -> list[tuple[str, str]]:
     return pinned
 
 
+def _holes_in(lock: Path, where: str, service: str) -> Iterator[str]:
+    pinned = packages(lock)
+    if not pinned:
+        raise ValueError("it pins no package")
+    queries = [
+        {"package": {"name": name, "ecosystem": "PyPI"}, "version": version}
+        for name, version in pinned
+    ]
+    body = json.dumps({"queries": queries}).encode()
+    # One answer for each question, in the same order: https://google.github.io/osv.dev/post-v1-querybatch/
+    answers: list[dict[str, Any]] = json.loads(_ask(service, body))["results"]
+    if len(answers) != len(pinned):
+        raise ValueError(
+            f"{service} gave {len(answers)} answers to {len(pinned)} questions"
+        )
+    _say(f"asked about the {len(pinned)} packages of {where}")
+    for (name, version), answer in zip(pinned, answers, strict=True):
+        if known := [hole["id"] for hole in answer.get("vulns", [])]:
+            yield f"HOLE {where}: {name} {version}: {', '.join(known)}"
+        # `next_page_token`, or a form that nobody foresaw
+        elif rest := sorted(answer.keys() - {"vulns"}):
+            raise ValueError(
+                f"{service} gave only a part of its answer about {name} {version}: {rest}"
+            )
+
+
 def holes(root: Path, service: str = _OSV) -> Iterator[str]:
     held = locks(root)
     if not held:
         raise ValueError("git holds no lock file here")
+    unread: list[str] = []
     for lock in held:
-        where, pinned = lock.relative_to(root).as_posix(), packages(lock)
-        if not pinned:
-            raise ValueError(f"{where} pins no package")
-        queries = [
-            {"package": {"name": name, "ecosystem": "PyPI"}, "version": version}
-            for name, version in pinned
-        ]
-        body = json.dumps({"queries": queries}).encode()
-        # One answer for each question, in the same order: https://google.github.io/osv.dev/post-v1-querybatch/
-        answers: list[dict[str, Any]] = json.loads(_ask(service, body))["results"]
-        _say(f"asked about the {len(pinned)} packages of {where}")
-        for (name, version), answer in zip(pinned, answers, strict=True):
-            if known := [hole["id"] for hole in answer.get("vulns", [])]:
-                yield f"HOLE {where}: {name} {version}: {', '.join(known)}"
-            elif "next_page_token" in answer:
-                raise ValueError(
-                    f"{service} gave only a part of its answer about {name} {version}"
-                )
+        where = lock.relative_to(root).as_posix()
+        try:
+            yield from _holes_in(lock, where, service)
+        # A file that cannot be read hides no hole of another one.
+        except Exception as error:
+            unread.append(f"{where}: {type(error).__name__}: {error}")
+            # An address that did not answer `_ask`: the next question would wait as long.
+            if type(error) is OSError:
+                break
+    if unread:
+        raise ValueError("; ".join(unread))
 
 
 def digests(root: Path, maker: str = _MAKER) -> Iterator[str]:

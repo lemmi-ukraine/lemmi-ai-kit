@@ -22,7 +22,9 @@ Every `bru` command below runs `npx --yes --ignore-scripts @usebruno/cli@4.4.0`.
   installs it. A project that wants every package pinned installs the CLI as a development
   dependency, with a committed lockfile.
 - **No install scripts.** `--ignore-scripts` keeps every package of that tree from running a script
-  of its own while npm installs it. The pinned version works without them.
+  of its own while npm installs it. The pinned version works without them. This holds for the commands
+  below only: a project that installs the CLI as a development dependency runs such scripts again, with
+  npm up to version 11, unless it passes the option there too.
 
 ## Bootstrap, once
 

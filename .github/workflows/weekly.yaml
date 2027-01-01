@@ -6,8 +6,9 @@ name: Weekly
 # only a clock starts would land untried. `pull_request`, never `pull_request_target`, and no secret: ci.yaml says why.
 #
 # It blocks no merge. And nothing here says `continue-on-error`: a run that passes over a failure ends green, and a
-# person can have GitHub mail them failed runs only. So each command has a limit of its own, too, below its job's: a
-# step at its limit fails, while GitHub cancels a job at its limit, and a cancelled run is no failed one.
+# person can have GitHub mail them failed runs only. So each step has a limit of its own, and the job's is longer than
+# all of them together: a step at its limit fails, while GitHub cancels a job at its limit, and a cancelled run is no
+# failed one.
 # tests/test_ci_workflow_policy.py holds this. How to read a red run: docs/working-on-the-kit.md, "The weekly run".
 on:
   schedule:
@@ -32,10 +33,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with:
-          # The newest commit of `main`, and not the one that the run began with: a second attempt keeps that one, and
-          # would name a hole that is repaired by then.
-          ref: ${{ github.ref }}
+          # By the clock the newest commit of `main`, and not the one that the run began with: a second attempt keeps
+          # that one, and would name a hole that is repaired by then. In a pull request the run's own commit, as in
+          # ci.yaml: GitHub drops a pull request's merge ref once it is merged.
+          ref: ${{ github.event_name == 'schedule' && github.ref || '' }}
           persist-credentials: false
 
       # The machine's own Python and nothing else from outside: the script needs the standard library only.
@@ -51,22 +54,24 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 50
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         with:
           # As in `pins`, and here the public address gives the newest packs too: the comparison below would call every
           # file that changed since the run began a fault.
-          ref: ${{ github.ref }}
+          ref: ${{ github.event_name == 'schedule' && github.ref || '' }}
           persist-credentials: false
 
       # No version on purpose, where ci.yaml names one: a new uv is tried here before that number is raised. And no
       # cache: outside code runs in this job, and what a run of `main` leaves in the cache, the gates would take.
       - name: Install the newest uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        timeout-minutes: 3
         with:
           enable-cache: false
 
@@ -89,7 +94,7 @@ jobs:
           CLAUDE_CODE_PLUGIN_PREFER_HTTPS: "1"
         run: bash -ex <(grep -E '^claude plugin (marketplace add|install) ' README.md)
 
-      # An install ends well although a manifest names a file that is not there. Only this command says so.
+      # An install ends well although a manifest names a file that is not there. Of this job's commands only this one says so.
       - name: Claude Code takes each manifest
         timeout-minutes: 5
         run: for pack in plugins/[!_]*; do claude plugin validate "$pack"; done

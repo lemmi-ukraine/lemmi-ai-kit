@@ -700,7 +700,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "publish-check",
         help="pre-publish guard: refuse to publish while the payload carries untracked or ignored files, or changed under an unchanged version",
         description=(
-            "`plugin install` copies the WORKING tree, not the git tree, so anything "
+            "An install from a local folder takes the WORKING tree, not the git tree, so anything "
             "sitting under a pack directory ships to whoever installs. Exit 0 clean, "
             "1 blocked, 2 could not be measured. There is deliberately no flag to "
             "excuse a path: the tree must be EMPTY, not 'only my files'. It also "

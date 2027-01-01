@@ -21,7 +21,7 @@ metadata:
 
 # Kit Setup — fill placeholders from the project, keep them editable
 
-Seeds the project-owned files the kit's skills rely on. The plugin is the only way the kit is installed: skills load from the plugin cache and are never copied into the project; this skill places only the files the project owns and edits.
+Seeds the project-owned files the kit's skills rely on. The plugin is the only way the kit is installed: skills load from the installed plugin and are never copied into the project; this skill places only the files the project owns and edits.
 
 Four modes:
 

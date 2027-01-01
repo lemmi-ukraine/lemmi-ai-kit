@@ -16,7 +16,8 @@ nothing proves nothing; where the key sits in `include` cells, every cell has it
 holds the report job `portability` to its shape: the job itself carries
 `continue-on-error: true` and none of its steps does, and each cell differs from the gate
 job `checks` in one of two things, its system or its Python (the one `.python-version`
-pins), so that a red cell names its cause. A fifth holds the job `newest-python` to being a gate:
+pins), so that a red cell names its cause, unless the failed test passes alone on that system,
+because a cell also runs its files side by side. A fifth holds the job `newest-python` to being a gate:
 neither the job nor a step of it carries `continue-on-error` or an `if:`, because a
 skipped job or step fails no run, and it runs the suite on `checks`'s system with one
 other Python, which each of its uv commands names as a literal.
@@ -32,8 +33,8 @@ a shorter one. No checkout leaves the job's token behind. Each set-up step of ci
 uv's one exact version from its `env:`, which no job or step sets again, and the package that
 builds the kit has one in `pyproject.toml`, where uv's never stands, nor in a `uv.toml`.
 A workflow that the clock starts also starts in each pull request that changes it or a script
-of `tests/` that it runs; it passes over no failure, a hang in it ends as one, and it leaves
-no cache of uv's for the gates.
+of `tests/` that it runs; it passes over no failure, a hang in any of its steps ends as one,
+and its set-up of uv leaves no cache for the gates.
 
 **What a check reads.** Parsed values only: a trigger key, a permissions mapping, an
 action reference and its commit, a command's words, an ecosystem name, a step's input, a
@@ -100,6 +101,7 @@ from pathlib import Path
 from typing import NoReturn, TypeAlias
 
 import pytest
+from outside_pins import locks
 from test_ci_gates_documented import (
     _KEY_VALUE,  # pyright: ignore[reportPrivateUsage]
     _PLANTED_WORKFLOW,  # pyright: ignore[reportPrivateUsage]
@@ -1040,12 +1042,14 @@ def _clock_findings(where: str, text: str) -> list[str]:
 
     GitHub mails a run of the clock to whoever last changed its `cron` line, and that person can ask for failed runs
     only (https://docs.github.com/en/actions/concepts/workflows-and-actions/notifications-for-workflow-runs). A run that
-    passes over a failure is green, and GitHub cancels a job at its limit, so each command fails at one of its own. And it
-    leaves no cache of uv's behind, because every later run may read one that a run of `main` has written
+    passes over a failure is green, and GitHub cancels a job at its limit, so each step fails at one of its own, and the
+    job's is longer than all of them together. And its set-up of uv keeps no cache, because every later run may read one
+    that a run of `main` has written
     (https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching).
 
     A script counts when a command names it as `tests/<name>.py`. Not seen: one started in another way, a command that
-    ends with 0 whatever it found, and an `if:` that leaves a job or a step out of the clock's run.
+    ends with 0 whatever it found, an `if:` that leaves a job or a step out of the clock's run, a cache that another
+    action keeps, a `concurrency:` by which another run ends the clock's, and a `cron` line that names no day.
     """
     top = _mapping(text.splitlines(), where)
     events = _mapping(_block(top, "on", where), f"{where} `on:`")
@@ -1081,11 +1085,18 @@ def _clock_findings(where: str, text: str) -> list[str]:
         if not 0 < _minutes(entries, where) <= _GITHUB_LIMIT
     ]
     findings += [
-        f"{where}: `{_inline(step, 'run')}` of job `{job}` has no `timeout-minutes` below the job's, so a hang there "
-        "ends in a cancelled run and not in a failed one"
+        f"{where}: `{_inline(step, 'run') or _inline(step, 'uses')}` of job `{job}` has no `timeout-minutes`, so a hang "
+        "there ends in a cancelled run and not in a failed one"
         for job, step in steps
-        if "run" in step and not 0 < _minutes(step, where) < _minutes(jobs[job], where)
+        if not _minutes(step, where)
     ]
+    for job, entries in jobs.items():
+        together = sum(_minutes(step, where) for each, step in steps if each == job)
+        if together >= _minutes(entries, where) > 0:
+            findings.append(
+                f"{where}: the steps of job `{job}` may take {together} minutes together and the job "
+                f"{_minutes(entries, where)}, so a hang can end in a cancelled run and not in a failed one"
+            )
     findings += [
         f"{where}: job `{job}` lets the set-up of uv keep a cache; a run of the clock writes it for `main`, and the "
         "gates of ci.yaml read it; add `enable-cache: false`"
@@ -1509,14 +1520,21 @@ _PLANTS: dict[str, _Plant] = {
         r"^        timeout-minutes: \d+\n(        run: python3 )",
         r"\1",
         _clock_findings,
-        ("`python3 -B tests/outside_pins.py` of job `pins`", "below the job's"),
+        ("`python3 -B tests/outside_pins.py` of job `pins` has no `timeout-minutes`",),
+    ),
+    "a-clock-step-of-another-action-with-no-limit": _Plant(
+        _WEEKLY,
+        r"^(      - uses: actions/checkout@.*\n)        timeout-minutes: \d+\n",
+        r"\1",
+        _clock_findings,
+        ("`actions/checkout@", "of job `pins` has no `timeout-minutes`"),
     ),
     "a-clock-step-with-as-much-time-as-its-job": _Plant(
         _WEEKLY,
         r"(?s)^(    timeout-minutes: )(\d+)(\n.*?^        timeout-minutes: )\d+$",
         r"\1\2\3\2",
         _clock_findings,
-        ("`python3 -B tests/outside_pins.py` of job `pins`", "below the job's"),
+        ("the steps of job `pins` may take 15 minutes together and the job 10",),
     ),
     "a-clock-that-fills-the-gates-cache": _Plant(
         _WEEKLY,
@@ -1596,18 +1614,52 @@ def test_a_clock_that_each_pull_request_starts_names_no_path() -> None:
     assert _clock_findings(_where(_WEEKLY), planted) == []
 
 
+@pytest.mark.whole_surface  # every lock file that git holds, and every pack's hooks
+def test_each_file_that_the_weekly_run_looks_at_starts_it() -> None:
+    """Without its line under `paths:` a change to one lands untried, and no red line says so.
+
+    The page of the bundled program sends whoever updates it to the job `pins` of that pull request.
+    """
+    where = _where(_WEEKLY)
+    top = _mapping(_WEEKLY.read_text(encoding="utf-8").splitlines(), where)
+    events = _mapping(_block(top, "on", where), where)
+    asked = _mapping(_block(events, "pull_request", where), where)
+    patterns = [
+        re.escape(_value(line.strip().removeprefix("- ")))
+        .replace(r"\*\*", ".*")
+        .replace(r"\*", "[^/]*")
+        for line in _block(asked, "paths", where)
+    ]
+    looked_at = [
+        *locks(_REPO_ROOT),
+        *(file for file in (_CORE / "vendor").rglob("*") if file.is_file()),
+        *_REPO_ROOT.glob("plugins/*/hooks/*.json"),
+        _CORE / ".mcp.json",
+        _REPO_ROOT / ".claude-plugin" / "marketplace.json",
+    ]
+    assert len(looked_at) > 10, looked_at
+    assert [
+        _where(file)
+        for file in looked_at
+        if not any(re.fullmatch(pattern, _where(file)) for pattern in patterns)
+    ] == []
+
+
 def test_the_installed_copy_is_used_by_the_words_that_its_users_get() -> None:
     """The file search by the words of Core's server declaration, the hooks by the line that Core's page prints.
 
     With other words the job would try what nobody starts, and stay green when one of the two files breaks.
     """
     steps = _read_workflow(_WEEKLY.read_text(encoding="utf-8"), _where(_WEEKLY)).steps
-    used = [
-        shlex.split(command.partition(" && ")[2])
+    lines = [
+        command.partition(" && ")
         for step in steps
         for command in step.commands
         if command.startswith("CLAUDE_PLUGIN_ROOT=")
     ]
+    installed = '$(echo "$HOME"/.claude/plugins/cache/lemmi/lemmi-ai-kit-core/*)'
+    assert {line[0] for line in lines} == {f"CLAUDE_PLUGIN_ROOT={installed}"}
+    used = [shlex.split(line[2]) for line in lines]
     declared = json.loads((_CORE / ".mcp.json").read_text(encoding="utf-8"))
     server = declared["mcpServers"]["fff"]
     page = (_CORE / "README.md").read_text(encoding="utf-8")
