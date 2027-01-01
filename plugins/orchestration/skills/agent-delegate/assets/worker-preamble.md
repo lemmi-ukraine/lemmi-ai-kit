@@ -7,7 +7,9 @@ must obey has to reach it some other way.
 
 **Point at this file by path. Do not paste its contents into the prompt instead:** rules restated in
 a prompt were broken no less often than rules left out (the measurement:
-[`orchestrate`](../../orchestrate/SKILL.md), brief contract item 8).
+[`orchestrate`](../../orchestrate/SKILL.md), brief contract item 8). Beside the three harness limits
+that each brief repeats there is one exception, a worker with no tool that reads a file: its prompt
+holds the sections it needs, word for word, and no others.
 
 ---
 
@@ -221,6 +223,9 @@ Assume this checkout is shared and that other sessions are writing to it right n
   or its full command (`ps -o command= -p <pid>`) holds your scratch path: a Claude Code shell opens
   with about 800 characters that are the same in every one. Stop only your own, by process id; when
   unsure, report the row and leave it running.
+- **Start a build so that its tool leaves no server running:** `dotnet build --disable-build-servers`,
+  `gradle --no-daemon`. Afterwards `dotnet build-server shutdown` is no clean-up of your own: by default it
+  ends every such server, a peer's too.
 - **Do not wait with a long `sleep N`.** It says nothing about what you wait for, and some client
   builds refuse the whole call (`Blocked: standalone sleep N.`). To wait, start a background job and
   read its completion notice, or use the host's monitor tool (Monitor) with an until-loop on the
@@ -343,7 +348,9 @@ once, and a resume starts from that state.
   owner.** Say what stays blocked until then, before any state or table. A bare "proceed" in reply
   to such a stop is unresolved: it names no action and is not consent to bypass the gate, so
   re-check the gate with the command that reads it and, while it is closed, ask one question with
-  explicit options.
+  explicit options. After a refusal at such a step the return also holds the rehearsal you ran before
+  it (a dry run, or "none": start none now), the exact command for the person, and what it should print.
+  Nothing you write calls the step done.
 - **Return acceptance criteria as a table.** If your brief points at a task file or lists acceptance
   criteria, return them as a table before the rest of your report: one state each (met, not met,
   superseded or operator-owned) and one evidence pointer each. Your brief names who ticks the boxes

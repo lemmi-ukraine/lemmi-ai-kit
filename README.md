@@ -13,7 +13,7 @@ code your project depends on. A *pack* is a plugin, an add-on for your agent, th
 
 **Who it is for:** developers and teams who use Claude Code or Codex and want to see a plan before the code.
 It is not for hands-off work: planning stops and waits for your approval. Plans and reviews also take time and
-tokens, so a small change skips the plan. And it is not a sandbox: a skill runs commands with your agent's
+tokens, so a small change gets only a few plan lines. And it is not a sandbox: a skill runs commands with your agent's
 permissions ([what runs on your machine](#before-you-install-what-runs-on-your-machine)).
 
 **What you get**
@@ -62,7 +62,7 @@ your own change:
 ```
 
 The first adds the kit's files (`AGENTS.md`, `CLAUDE.md` and `.ai/`) and keeps what you have. The second sizes
-your change: a small one needs no plan, a large one gets more documents. For one of medium size, as we take this
+your change: a small one needs no spec, a large one gets more documents. For one of medium size, as we take this
 export to be, you then hold these files, and no code yet:
 
 ```text
@@ -185,7 +185,9 @@ that shares the repository; [the other limits](docs/adoption-guide.md#not-verifi
 | Check requirements someone else wrote | `/lemmi-ai-kit-qa:requirements-review <ticket, epic or spec>` |
 
 In Codex, ask for the skill by its full name: *"Use lemmi-ai-kit-planning:spec-driven-dev to plan account
-deletion."* A small change needs no plan: ask for it as you do today.
+deletion."* A small change needs no spec: ask for it as you do today. The agent then shows its plan in a few lines,
+waits for your yes only where the [page for small tasks](plugins/core/skills/post-task-review/SKILL.md) says so, such
+as for a risk or a doubt, and closes with six checks.
 
 ## How it works
 
@@ -423,10 +425,12 @@ pack's `codex plugin add` line again; `codex plugin list` lists the packs.
   `1.4.0+codex.20261227193823`. Each release shows an update for every pack, even for one that did not change.
 - **Does it update by itself?** In Claude Code only after you
   [turn auto-update on](docs/faq.md#how-do-skills-get-updated).
+- **Do Core's hooks still work after an update** of Claude Code, `uv` or Core? Once on each computer, ask your agent to run the
+  kit's check of them, and then to look whether the client calls them ([both steps](plugins/core/README.md#after-an-update-of-the-host)).
 - **Did your commands stop working after an update from 0.1.x?**
   [The FAQ says why](docs/faq.md#my-lemmi-ai-kit-commands-stopped-working-what-happened).
-- **A skill is missing from Core after an update?** Core is split: its skills for specs, tests, operations and teams are in packs of their own now.
-  They do not come by themselves on Codex, on Claude Code before 2.1.331, or where Core was off during the update: install them once.
+- **A skill is missing from Core after an update?** Core is split: its skills for specs, tests, operations, teams and for turning lessons into rules are in packs of their own now, and `vertical-slice` is in the Python pack.
+  The Python pack never comes by itself; the others do not on Codex, on Claude Code before 2.1.331, or where Core was off during the update: install them once.
   [What comes by itself, what you install once, and which names you change](docs/migrating-to-1.6.0.md#the-core-plugin-is-split).
 
 ### How far these have been proven
@@ -450,7 +454,7 @@ pack's `codex plugin add` line again; `codex plugin list` lists the packs.
 | `AGENTS.md`, `CLAUDE.md` | rules for working with an agent, with your commands and conventions filled in | you; edit freely |
 | `.ai/learnings/` and the logs in `.ai/` | the lessons of each task, and logs that the skills write | you; never overwritten |
 | `.ai/critical-journeys.md`, `.ai/host-rules.md`, `.ai/release-steps.md`, `.ai/review-rules.md` | four lists for you to fill: the user journeys that must not break, the traps of your computers, the steps a release needs and no merge does, and your team's review rules | you; never overwritten |
-| `.ai/templates/` | templates for specs and test plans, and a hand-off template for a note to the next session | the kit; one that you changed is kept, with the kit's new text beside it |
+| `.ai/templates/` | templates for specs, with a list of the screens a change touches, for test plans, for a bug or a debt, and a hand-off template for the note to the next session | the kit; one that you changed is kept, with the kit's new text beside it |
 
 [Every file, and what a refresh changes](docs/adoption-guide.md#what-it-writes-and-who-owns-it)
 
@@ -497,6 +501,7 @@ skill and your files.
 | <a id="the-patterns-it-implements"></a>See the practices behind the kit, with their sources | [The patterns the kit implements](docs/patterns.md) |
 | Move from the old single `lemmi-ai-kit` plugin | [Migrating from 0.1.0](docs/migrating-from-0.1.0.md) |
 | Move from the 0.1.x packs | [Migrating to 0.2.0](docs/migrating-to-0.2.0.md) |
+| Move a project from a kit whose Core still held the skills for specs, tests, operations and teams | [Migrating to 1.6.0](docs/migrating-to-1.6.0.md) |
 | Report a bug, propose a skill or open a pull request | [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) |
 | Work on the kit itself | [Working on the kit](docs/working-on-the-kit.md) |
 | Report a vulnerability | [SECURITY.md](SECURITY.md) |

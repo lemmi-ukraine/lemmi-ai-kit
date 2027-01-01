@@ -73,7 +73,7 @@ A blind coverage baseline from the requirements, a coverage matrix, findings on 
 
 - **Skill:** QA · [release-readiness](../plugins/qa/skills/release-readiness/SKILL.md)
 - **You type:** `/lemmi-ai-kit-qa:release-readiness <build, version or commit range>`
-- **You get:** An outcome for the candidate, computed against your written release standard
+- **You get:** An outcome for the candidate, computed against your written release standard; without one no outcome, only what would go out now
 
 <details><summary>What it produces</summary>
 
@@ -98,7 +98,7 @@ It needs a page of your project, `.ai/screen-walk.md`: how one commit is built a
 
 - **Skill:** Planning · [spec-driven-dev](../plugins/planning/skills/spec-driven-dev/SKILL.md)
 - **You type:** `/lemmi-ai-kit-planning:spec-driven-dev <the change>`
-- **You get:** A spec sized to the change, with approval gates and a test plan
+- **You get:** A spec sized to the change, with the screens that people will see differently, approval gates and a test plan
 
 <details><summary>What it produces</summary>
 
@@ -358,7 +358,7 @@ step of its own, through Orchestration's `initiative-planner`.
 - **Your question:** “Why did this fail?”
 - **Skill:** Operations · [analyze-logs](../plugins/operations/skills/analyze-logs/SKILL.md)
 - **You type:** `/lemmi-ai-kit-operations:analyze-logs <log file>`
-- **You get:** Reconstructed event sequences and findings checked against the code
+- **You get:** Reconstructed event sequences and findings checked against the code. A live system is read only after your yes, or where a rule of your project allows it; else you get a file of queries to run yourself
 
 ### Test whether a metric tracks what users see
 
