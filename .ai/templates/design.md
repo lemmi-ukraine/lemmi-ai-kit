@@ -4,13 +4,9 @@
 
 ## Technical Approach
 
-<!-- High-level architecture: which patterns to use, how the solution fits into the existing system. -->
-
 {Describe the overall approach. Reference the project's architecture conventions (AGENTS.md) and existing patterns where applicable.}
 
 ## Component Design
-
-<!-- Files to create or modify, organized by feature layer. Include rationale for each. -->
 
 ### Elements of the Screen
 
@@ -43,8 +39,6 @@
 
 ### Files NOT to Modify
 
-<!-- Explicit guardrails to prevent unintended side effects. -->
-
 | File Path | Reason to Preserve |
 |-----------|-------------------|
 | `backend/app/...` | {The part that must not change, and why; a whole file only if no part of it may be edited} |
@@ -67,21 +61,22 @@
 
 ## API Changes
 
-<!-- Each endpoint this work adds, modifies or removes, one row each; its Description says which. Skip if no API changes. -->
+<!-- Each entry point this work adds, changes or removes, one row each: an endpoint, a command, a function that
+     several parts of the code call. Skip if there is none. -->
 
-| Method | Path | Description | Auth Required |
-|--------|------|-------------|---------------|
-| `POST` | `/api/v1/...` | {What it does} | Yes/No |
+| Entry point | What changes | Who may call it | Guarantees | Refuses |
+|-------------|--------------|-----------------|------------|---------|
+| {`POST /api/v1/...`, `tool command --option` or `module.function()`} | {Added, changed or removed, and what it does} | {Anybody, a signed-in user, the owner of the record, one service} | {What holds once it has answered, and what it never touches} | {Each case with its answer: a status, an exit code, a message} |
 
 ## Integration Points
-
-<!-- Cross-feature communication, external service calls. -->
 
 - {How this interacts with other features or external services}
 
 ## Risk Assessment
 
-<!-- Covered by: one or more of test-planner's methods, each with what it checks, or why the risk is accepted. -->
+<!-- Covered by: one or more of test-planner's methods, each with what it checks, or why the risk is accepted.
+     What the design takes for granted about a tool, a service, the data or another change is a row too, unless one look
+     settles it: the row opens with "Taken for granted:" and names what rests on it. -->
 
 | Id | Risk | Likelihood | Impact | Mitigation | Covered by |
 |----|------|-----------|--------|------------|------------|
@@ -96,7 +91,7 @@
 
 | Approach | Pros | Cons | Why Rejected/Chosen |
 |----------|------|------|---------------------|
-| {Chosen approach} | {Benefits} | {Drawbacks} | **Chosen** — {rationale} |
+| {Chosen approach} | {Benefits} | {Drawbacks} | **Chosen** — {rationale, and the fact that would make another row the better one} |
 | {The smallest version that would do} | {Benefits} | {What it leaves out} | Rejected — {rationale} |
 | {Not doing it} | {The best reason not to do the work} | {What stays as it is} | Rejected — {what outweighs that reason} |
 | {Another alternative} | {Benefits} | {Drawbacks} | Rejected — {rationale} |

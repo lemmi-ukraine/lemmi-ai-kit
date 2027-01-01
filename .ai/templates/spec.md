@@ -123,7 +123,9 @@ Feature: {Feature title}
 
 ## Risk Assessment
 
-<!-- At least one row. The last column names the check that would catch it, or why the risk is taken. -->
+<!-- At least one row. The last column names the check that would catch it, or why the risk is taken. What
+     this work takes for granted about a tool, a service, the data or another change is a row too, unless one look
+     settles it: the row opens with "Taken for granted:" and names what rests on it. -->
 
 | Id | Risk | Likelihood | Impact | Mitigation | Covered by |
 |----|------|-----------|--------|------------|------------|

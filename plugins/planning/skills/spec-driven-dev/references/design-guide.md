@@ -25,12 +25,14 @@ When the design involves database changes:
 
 ## API Design Checklist
 
-When the design involves new endpoints:
+When the design adds or changes an entry point (the lines on routes, schemas and rate limits are for an endpoint alone):
 
 - [ ] Route follows RESTful conventions and existing URL patterns
 - [ ] Request/response schemas defined as separate typed models, as the project's conventions require (example: Pydantic models, one class per file)
-- [ ] Authentication requirement specified (JWT, internal JWT, or public)
-- [ ] Error responses defined (which shared exceptions for which conditions)
+- [ ] `Who may call it` names the sign-in (JWT, internal JWT, or public) and whose records the caller reaches
+- [ ] `Refuses` names each case with its answer (and the shared exception behind it, where the project has them), and no
+      filter in front of it shuts a case out: a route that looks a loan up among the open ones can never answer "this
+      loan was returned"
 - [ ] Rate limiting or usage limit considerations noted
 - [ ] Route registered where the project's architecture conventions put routes (example: the feature's `routes.py`, included via `backend/app/api/api.py`)
 
@@ -57,6 +59,7 @@ Identify at least one risk per design. Use this structure:
 | R-01 | External API rate limits hit during peak usage | Medium | High | Implement retry with backoff; add circuit breaker | automated: the retry case and the open-breaker case; observability: a rate-limit alert |
 | R-02 | Migration takes too long on production data | Low | High | Test migration on production-sized dataset first | manual: the rehearsal on a production-sized copy, run before release |
 | R-03 | WebSocket connection drops during long operation | Medium | Medium | Implement reconnect logic with state recovery | accepted-unverified: forcing a drop mid-operation needs a fault injector the project does not have, and a failed resume costs the user one retry |
+| R-04 | Taken for granted: the partner's file names each customer by the shop's number. `match_orders()` joins on it: if the numbers are the partner's own, orders are booked on strangers | Medium | High | Before task 1, compare number and name of each line in last month's file with the shop's list; the import stops where they differ | automated: a file with one customer's number and another's name stops the import and books nothing |
 
 Give every risk an id, `R-01`, `R-02` and so on. The risk table is the one place an R- id is defined,
 and the overview's Main risks cites it from there, so never renumber or reuse one.

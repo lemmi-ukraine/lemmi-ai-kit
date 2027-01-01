@@ -1220,6 +1220,7 @@ note = [
     "Local override, 2026-12-31 (a library of screen parts): step 4 of a Medium task names component-stories of the QA pack as the skill that builds an addition to the library. SKILL.md has as many lines as before. Re-apply on the next sync.",
     "Local override, 2026-12-31 (the screens of a change): new references/screens.md on building from a drawing, opened in Step 1.6 and before a screen's task is marked complete; SKILL.md names the section Screens for a Medium and a Large spec. Re-apply on the next sync.",
     "Local override, 2026-12-31 (the order of the report): the two worked reports in references/size-detection.md open with what the person has to do and the closing line. Re-apply on the next sync.",
+    "Local override, 2027-01-01 (plan forms, the design): references/design-guide.md asks of each entry point, a command and a shared function too, who may call it, what it answers in each case it refuses and whether each refusal can be reached; its risk table has the example row R-04 for what a design takes for granted. Re-apply on the next sync.",
 ]
 
 [[skills]]
