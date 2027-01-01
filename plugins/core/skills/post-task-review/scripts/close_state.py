@@ -3469,6 +3469,18 @@ def report_place(
     return main.joinpath(*shelf, f"{slug}.md")
 
 
+CHECKS = (".ai", "tmp", "checks")
+
+
+def checks_place(folder: Path, slug: str) -> Path:
+    """Where `gate_run.py` keeps the records of a task's checks in the repository `folder`: a folder
+    beside the reader's report of a task in that repository alone. Its own kit project decides, never
+    the working folder's, because the records of one repository are read from another one too."""
+    refuse_bad_slug(True, slug)
+    kit = Path(settings_project(folder))
+    return report_place(folder, kit, slug, CHECKS).with_suffix("")
+
+
 def shown_place(path: Path, root: Path) -> str:
     """A path as the lines print it: from `root` when it lies there, else whole."""
     try:

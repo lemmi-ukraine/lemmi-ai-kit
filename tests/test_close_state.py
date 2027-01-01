@@ -5857,10 +5857,13 @@ def test_a_name_with_a_new_line_in_a_could_not_measure_text_stays_on_the_size_li
     ), line
 
 
-def test_nfr03_the_script_imports_the_standard_library_and_its_neighbour_only() -> None:
+def test_nfr03_the_script_imports_the_standard_library_and_its_neighbours_only() -> (
+    None
+):
     allowed = set(sys.stdlib_module_names) | {"__future__"}
     expected: list[tuple[Path, set[str]]] = [
         (_SCRIPT, {"review_weight"}),
+        (_SCRIPT.with_name("gate_run.py"), {"review_weight", "close_state"}),
         (_SCRIPT.with_name("review_weight.py"), set()),
     ]
     for script, neighbours in expected:
