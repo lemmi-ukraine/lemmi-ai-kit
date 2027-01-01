@@ -5667,6 +5667,7 @@ _GATE_SHAPES = [
     "inline-denial",
     "unfed-denial",
     "piped-denial",
+    "skip-denial",
 ]
 
 

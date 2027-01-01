@@ -75,7 +75,7 @@ script through `uv`, which must be available to the agent client, as for the res
 | Hook | What it blocks | Default |
 |---|---|---|
 | `gate_learnings_drain` | Removing entries from the learnings store, the legacy buffer `.ai/learnings.md` or a top-level `*.md` file of `.ai/learnings/` other than its `README.md` (an Edit, MultiEdit or Write that drops entries, or a shell call shaped like a rewrite or a removal of the file), or rewriting a store file it cannot read, while no approved consolidation plan is recorded for the day. Adding entries is never blocked. | Registered whenever Core is enabled; there is no switch. |
-| `gate_shell_prefix` | Shell calls (the Bash and PowerShell tools) that move the persistent working directory, start with a variable assignment, or shadow `cd`; by option, also three reads whose wrong answer looks right, a stored login that is read, an inline script that a shell can break, a `python -` with nothing to read, and a listed check piped into a filter. | Off by default: it does nothing until a project switches it on, except one message per session if its script is missing or fails. |
+| `gate_shell_prefix` | Shell calls (the Bash and PowerShell tools) that move the persistent working directory, start with a variable assignment, or shadow `cd`; by option, also three reads whose wrong answer looks right, a stored login that is read, an inline script that a shell can break, a `python -` with nothing to read, a commit or a push that skips a git hook, and a listed check piped into a filter. | Off by default: it does nothing until a project switches it on, except one message per session if its script is missing or fails. |
 | `nudge_learnings_drain` | Nothing: when a session opens it prints a line if the learnings store is due for a drain, a line if the newest retrospective is overdue, a line if predictions wait too long for a verdict, and one to the person if the installed kit has an update waiting or was not checked for updates lately. | Off by default: it prints nothing until a project or a setting switches it on, except one message per session if its script is missing or fails or a line of the settings does not count. |
 | `remind_memory_lessons` | Nothing: after a Write, Edit or MultiEdit of a memory note it adds one line to the session's context, which asks for a lesson in the note to be recorded in the shared intake as well. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing or fails. |
 | `remind_readme_reads` | Nothing: in Claude Code, with each prompt it adds one line to the session's context, which says to read a folder's README before editing under that folder, when git tracks a README below the project root. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing or fails. |
@@ -206,14 +206,16 @@ optional:
 | `deny_set_location` | Also refuse a relative target for `Set-Location`, `sl` and `Push-Location`. | `false` |
 | `deny_powershell_assignment` | Also refuse a leading `$name = value` in the PowerShell tool. | `false` |
 | `deny_misread_shell` | Also refuse, in the Bash tool, three reads whose wrong answer looks right (see below). | `false` |
-| `deny_stored_login` | Also refuse a command that puts a stored sign-in out (see [Three options on commands](#three-options-on-commands)). | `false` |
+| `deny_stored_login` | Also refuse a command that puts a stored sign-in out (see [Four options on commands](#four-options-on-commands)). | `false` |
 | `deny_inline_script` | Also refuse a script given to an interpreter as an argument or a heredoc once it holds a quote, a backslash or a pattern, and `python -` with nothing to read. | `false` |
+| `deny_skipped_git_hook` | Also refuse a commit or a push that tells git to run no hook, where a hook that could stop it is installed. | `false` |
 | `allowed_forms` | A list of `{tool, folder, then}`: the one shape a strict project lets through although it starts with `cd`. | none |
 | `deny_piped_check` | A list of the project's build, test and publish commands, such as `["uv run pytest"]`: also refuse one of them piped into a filter. | none |
 
 Before you add a key, update the kit for everyone who shares the file: a hook that does not know a key
-(1.4.0 or older for `deny_misread_shell`, 1.5.0 or older for the login, script and check keys) warns on
-each call and judges nothing, the `cd` rule included.
+(1.4.0 or older for `deny_misread_shell`, 1.5.0 or older for the login, script and check keys, and every
+release whose README does not name `deny_skipped_git_hook` for that one) warns on each call and judges
+nothing, the `cd` rule included.
 
 Each option names the spelling it governs, so a project that wants no relative moves sets both
 `deny_relative_cd` and `deny_set_location`. A lax project is `{"enabled": true}`: a relative `cd`
@@ -267,10 +269,10 @@ A few kinds of correct commands are refused as well; the module docstring names 
 `set -o pipefail; a && b | tail || echo $?`, which also tells of a failed `b`, or, for the result of
 `a` only, `if a; then b | tail; else echo $?; fi`. Both pass.
 
-#### Three options on commands
+#### Four options on commands
 
-The login, script and check options read each command of a call, in both shell tools, also in a pipe, in
-parentheses and in a `$( )` inside double quotes. A text that only names such a command passes: an
+The login, script, check and git hook options read each command of a call, in both shell tools, also in a
+pipe, in parentheses and in a `$( )` inside double quotes. A text that only names such a command passes: an
 argument, a commit message, a comment, a heredoc that no interpreter reads.
 
 - **A stored login.** Refused: git's question to its credential helpers, the token of `gh`, printing,
@@ -292,8 +294,16 @@ argument, a commit message, a comment, a heredoc that no interpreter reads.
   not. Write `<command> > <file> 2>&1; rc=$?; echo "exit $rc"` and look into the file. A call that names
   `pipefail`, or in PowerShell `$LASTEXITCODE` without `-First`, passes, and so do the help and the version
   of a command, a list of its tests (`--collect-only`, `--listTests`) and a dry run.
+- **A skipped git hook.** Refused: `git commit` with `--no-verify` or `-n`, `git push --no-verify`, and either
+  one with `-c core.hooksPath=` and another folder, but only where the repository has a hook that this passes
+  over: `pre-commit` or `commit-msg` for a commit, `pre-push` for a push. The refusal names those hooks. It
+  says to repair what they report or, where that is not the session's to repair, to leave the commit undone and
+  tell the person, who can skip a hook in a terminal of their own. The guard reads the repository's own files
+  for that and starts no program. It does not see a hooks folder that only the person's global settings name, a
+  hook manager that is switched off by a variable (`HUSKY=0`), an alias, or another command such as
+  `git merge`. No case of a skipped hook is on record here; the option is there for a project whose hooks matter.
 
-A command that holds a `case` is not read by the three.
+A command that holds a `case` is not read by the four.
 
 A hook wired into a settings file reached windows that were already open, on their next call, in one
 recorded case in another consumer: the delay was not timed, and for a plugin registration it is

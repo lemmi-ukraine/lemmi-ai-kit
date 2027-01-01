@@ -7,7 +7,8 @@ hook grew over several review rounds: the original 50-shape probe, then the shap
 found. Every row states the decision it REQUIRES, and the ALLOW rows matter as much as the DENY
 rows: a hook that blocks unrelated work is worse than no hook. The option `deny_misread_shell` has
 a table of its own (`_MISREAD_ROWS`), because its decisions depend on the shell, and so have the
-three options that read each command of a call (`_COMMAND_ROWS`).
+three options that read each command of a call (`_COMMAND_ROWS`) and the one on skipped git hooks
+(`_SKIP_ROWS`), whose answer depends on the repository that the call works in.
 
 Row = (name, tool, command, configuration, decision). The configuration names the project file
 the row runs under (`_CONFIGS`); the decision is `allow`, a denial family (`move`, `shadow`,
@@ -82,6 +83,7 @@ _OPENINGS: tuple[tuple[str, str], ...] = (
     ("Write the script to a file", "inline"),
     ("Nothing feeds this Python", "unfed"),
     ("Do not pipe this check into a filter", "piped"),
+    ("Do not skip a git hook", "skip"),
 )
 
 _LAX_CONFIG: dict[str, Any] = {"enabled": True}
@@ -89,6 +91,7 @@ _LAX_CONFIG: dict[str, Any] = {"enabled": True}
 _LOGIN_KEY = "deny_stored_login"
 _INLINE_KEY = "deny_inline_script"
 _PIPED_KEY = "deny_piped_check"
+_SKIP_KEY = "deny_skipped_git_hook"
 _NONE = "none"
 _OFF = "off"
 _LAX = "lax"
@@ -3003,7 +3006,7 @@ def test_the_header_and_the_table_name_the_same_limits() -> None:
     for kind, prefix in (("ALLOWED", "allowed:"), ("REFUSED", "refused:")):
         in_table = {
             row[4][len(prefix) :]
-            for row in (*_ALL_ROWS, *_MISREAD_ROWS, *_COMMAND_ROWS)
+            for row in (*_ALL_ROWS, *_MISREAD_ROWS, *_COMMAND_ROWS, *_SKIP_ROWS)
             if row[4].startswith(prefix)
         }
         in_header = _header_ids(kind)
@@ -3013,7 +3016,7 @@ def test_the_header_and_the_table_name_the_same_limits() -> None:
         )
         counts[kind] = len(in_header)
     # In numbers too: a limit dropped from the header and from the table together is still a change here.
-    assert counts == {"ALLOWED": 45, "REFUSED": 12}, counts
+    assert counts == {"ALLOWED": 49, "REFUSED": 13}, counts
 
 
 def test_the_header_names_the_switch_file_and_every_key() -> None:
@@ -3029,6 +3032,7 @@ def test_the_header_names_the_switch_file_and_every_key() -> None:
         "deny_misread_shell",
         _LOGIN_KEY,
         _INLINE_KEY,
+        _SKIP_KEY,
         "allowed_forms",
         _PIPED_KEY,
     )
@@ -3609,7 +3613,9 @@ def _denial(
     return _reason(_decide_in(tmp_path, tool, command))
 
 
-def test_the_openings_tell_the_families_apart(tmp_path: Path) -> None:
+def test_the_openings_tell_the_families_apart(
+    repositories: dict[str, Path], tmp_path: Path
+) -> None:
     """One text per rule family, and its first words say which family it is."""
     texts = {
         "move": _denial(tmp_path, "Bash", "cd /x"),
@@ -3627,6 +3633,10 @@ def test_the_openings_tell_the_families_apart(tmp_path: Path) -> None:
         _PIPED_ROWS[0],
     ):
         texts[family] = _reason(_decide_in(tmp_path, tool, command))
+    _write_config(tmp_path, _SKIP_ON)
+    skipped = _skip_verdict(repositories, tmp_path, *_SKIP_ROWS[0][1:3])
+    texts["skip"] = _reason(skipped)
+    for family in ("login", "inline", "unfed", "piped", "skip"):
         assert texts[family].isascii() and len(texts[family]) < 1400
     for opening, family in _OPENINGS:
         assert texts[family].startswith(opening), (family, texts[family][:60])
@@ -5863,6 +5873,471 @@ def test_a_hostile_command_is_read_by_the_three_options_in_bounded_time(
     _decide_in(tmp_path, tool, command)
     elapsed = time.perf_counter() - started
     assert elapsed < _SCRIPT_BOUND, f"{name}: {elapsed:.2f}s, {len(command)} long"
+
+
+# --------------------------------------------- a commit or a push that tells git to run no hook
+
+# Row = (name, tool, command, what the hook says with the option on, limit). Each call is made in the repository
+# `hooked`, which has the hooks in its git folder, but for those in `_SKIP_FROM`. What the others are, the fixture
+# `repositories` says; their paths stand in the places of `{own}` and the like.
+_SKIP_FROM = {"a move to a repository with hooks before": "bare_of_hooks"}
+_SKIP_ROWS: list[Row] = [
+    ("a commit, the long option", "Bash", "git commit --no-verify -m x", "skip", ""),
+    (
+        "a commit, behind the message",
+        "Bash",
+        "git commit -m 'a b' --no-verify",
+        "skip",
+        "",
+    ),
+    ("a commit, the option cut short", "Bash", "git commit --no-veri -m x", "skip", ""),
+    ("a commit, the letter", "Bash", "git commit -n -m x", "skip", ""),
+    ("a commit, the letter among others", "Bash", "git commit -anm x", "skip", ""),
+    (
+        "a commit, behind a letter with a value",
+        "Bash",
+        "git commit -am 'x' -n",
+        "skip",
+        "",
+    ),
+    (
+        "a commit, its message from a heredoc",
+        "Bash",
+        "git commit -n -F - <<'EOF'\nx\nEOF",
+        "skip",
+        "",
+    ),
+    (
+        "a commit without a hooks folder",
+        "Bash",
+        "git -c core.hooksPath=/dev/null commit -m x",
+        "skip",
+        "",
+    ),
+    (
+        "a commit, the setting empty",
+        "Bash",
+        "git -c core.hookspath= commit -m x",
+        "skip",
+        "",
+    ),
+    ("a push, the long option", "Bash", "git push --no-verify", "skip", ""),
+    (
+        "a push, behind its words",
+        "Bash",
+        "git push origin main --no-verify",
+        "skip",
+        "",
+    ),
+    (
+        "a push with another hooks folder",
+        "Bash",
+        "git -c core.hooksPath=.other push",
+        "skip",
+        "",
+    ),
+    ("a commit after a command", "Bash", "ls && git commit -n -m x", "skip", ""),
+    ("a commit in a subshell", "Bash", "(git commit -n -m x)", "skip", ""),
+    ("a commit behind a wrapper", "Bash", "timeout 60 git commit -n -m x", "skip", ""),
+    ("a commit by git's path", "Bash", "/usr/bin/git commit -n -m x", "skip", ""),
+    ("a commit from a subfolder", "Bash", "git -C docs commit -n -m x", "skip", ""),
+    (
+        "a commit, two folders deep",
+        "Bash",
+        "git -C docs -C deep commit -n -m x",
+        "skip",
+        "",
+    ),
+    ("a linked worktree", "Bash", "git -C {worktree} commit -n -m x", "skip", ""),
+    (
+        "a hooks folder in the settings",
+        "Bash",
+        "git -C {own}/docs commit -n -m x",
+        "skip",
+        "",
+    ),
+    (
+        "the settings' folder left for another",
+        "Bash",
+        "git -C {own} -c core.hooksPath=.git/hooks commit -m x",
+        "skip",
+        "",
+    ),
+    ("PowerShell a commit", "PowerShell", "git commit --no-verify -m x", "skip", ""),
+    (
+        "PowerShell a commit, the letter",
+        "PowerShell",
+        "git.exe commit -n -m 'a b'",
+        "skip",
+        "",
+    ),
+    ("PowerShell a push", "PowerShell", "$r = git push --no-verify 2>&1", "skip", ""),
+    (
+        "PowerShell a commit without a hooks folder",
+        "PowerShell",
+        "git -c core.hooksPath=NUL commit -m x",
+        "skip",
+        "",
+    ),
+    # nothing is skipped
+    ("a plain commit", "Bash", "git commit -m x && git push", "allow", ""),
+    ("a message that is the letter", "Bash", "git commit -m -n", "allow", ""),
+    ("a message that begins with the letter", "Bash", "git commit -mno", "allow", ""),
+    (
+        "a message behind the long option that begins with a dash",
+        "Bash",
+        'git commit --message "- a new line"',
+        "allow",
+        "",
+    ),
+    ("no untracked files", "Bash", "git commit -uno -m x", "allow", ""),
+    (
+        "a message about the option",
+        "Bash",
+        "git commit -m 'no --no-verify'",
+        "allow",
+        "",
+    ),
+    (
+        "a heredoc about the option",
+        "Bash",
+        "git commit -F - <<'EOF'\ngit commit --no-verify\nEOF",
+        "allow",
+        "",
+    ),
+    ("a file of that name", "Bash", "git commit -m x -- -n", "allow", ""),
+    (
+        "another option that begins so",
+        "Bash",
+        "git commit --no-edit --amend",
+        "allow",
+        "",
+    ),
+    ("a push that is a dry run", "Bash", "git push -n origin main", "allow", ""),
+    ("another command with the letter", "Bash", "git log -n 5", "allow", ""),
+    ("a text about a commit", "Bash", "echo 'git commit --no-verify'", "allow", ""),
+    (
+        "the hooks folder that is in force",
+        "Bash",
+        "git -C {own} -c core.hooksPath=.githooks commit -m x",
+        "allow",
+        "",
+    ),
+    ("no hook is there", "Bash", "git -C {bare_of_hooks} commit -n -m x", "allow", ""),
+    (
+        "no hook for a push is there",
+        "Bash",
+        "git -C {own} push --no-verify",
+        "allow",
+        "",
+    ),
+    ("no repository", "Bash", "git -C .. commit -n -m x", "allow", ""),
+    ("PowerShell a plain commit", "PowerShell", "git commit -m '-n'", "allow", ""),
+    # what the option does not see
+    (
+        "a merge that skips its hook",
+        "Bash",
+        "git merge --no-verify side",
+        "allow",
+        "allowed:skipped-other-command",
+    ),
+    (
+        "an alias of a commit",
+        "Bash",
+        "git ci -n -m x",
+        "allow",
+        "allowed:skipped-other-command",
+    ),
+    (
+        "a commit in a string",
+        "Bash",
+        'bash -c "git commit -n -m x"',
+        "allow",
+        "allowed:skipped-other-command",
+    ),
+    (
+        "the switch of a hook manager",
+        "Bash",
+        "ls && HUSKY=0 git commit -m x",
+        "allow",
+        "allowed:skipped-by-a-switch",
+    ),
+    (
+        "the setting, changed before",
+        "Bash",
+        "git config core.hooksPath /dev/null && git commit -m x",
+        "allow",
+        "allowed:skipped-by-a-switch",
+    ),
+    (
+        "the setting out of a variable",
+        "Bash",
+        "git --config-env=core.hooksPath=NONE commit -m x",
+        "allow",
+        "allowed:skipped-by-a-switch",
+    ),
+    (
+        "a folder in a variable",
+        "Bash",
+        'git -C "$R" commit -n -m x',
+        "allow",
+        "allowed:skipped-folder-not-known",
+    ),
+    (
+        "a move to a repository with hooks before",
+        "Bash",
+        "cd ../hooked && git commit -n -m x",
+        "allow",
+        "allowed:skipped-folder-not-known",
+    ),
+    (
+        "a hooks folder in the person's own settings",
+        "Bash",
+        "git -C {by_the_person} commit -n -m x",
+        "allow",
+        "allowed:skipped-hook-not-seen",
+    ),
+    # what it refuses although nothing is lost by the skip
+    (
+        "a hook that has nothing to do",
+        "Bash",
+        "git -C {idle} push --no-verify",
+        "skip",
+        "refused:skipped-idle-hook",
+    ),
+]
+
+
+def _git_ok(folder: Path, *args: str) -> str:
+    who = ("-c", "user.name=T", "-c", "user.email=t@example.invalid")
+    done = subprocess.run(
+        ["git", *who, *args], cwd=folder, capture_output=True, text=True, check=False
+    )
+    assert done.returncode == 0, done.stderr
+    return done.stdout
+
+
+def _add_hooks(folder: Path, *names: str) -> None:
+    """Hooks that say that they ran, in a file above the repository."""
+    folder.mkdir(parents=True, exist_ok=True)
+    ran = (folder.parents[1] / "ran.txt").as_posix()
+    for name in names:
+        hook = folder / name
+        hook.write_text(f"#!/bin/sh\necho {name} >> '{ran}'\n", newline="\n")
+        hook.chmod(0o755)
+
+
+@pytest.fixture(scope="module")
+def repositories(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
+    """Made by git: `hooked` has the three hooks in its git folder; `worktree` is linked to it; the settings
+    of `own` name a hooks folder of its own, without a hook for a push; `bare_of_hooks` has the samples
+    that git puts there; the hooks of `by_the_person` lie in a folder that only global settings name; and
+    `idle` has a hook for a push that does nothing."""
+    base = tmp_path_factory.mktemp("repositories")
+    found: dict[str, Path] = {}
+    for name in ("hooked", "own", "bare_of_hooks", "by_the_person", "idle"):
+        found[name] = base / name / "top"
+        (found[name] / "docs" / "deep").mkdir(parents=True)
+        _git_ok(found[name], "init", "-q", "-b", "main")
+        _git_ok(found[name], "commit", "-q", "--allow-empty", "-m", "first")
+    assert (found["bare_of_hooks"] / ".git/hooks/pre-commit.sample").is_file()
+    found["worktree"] = base / "worktree"
+    _git_ok(found["hooked"], "worktree", "add", "-q", str(found["worktree"]))
+    _add_hooks(
+        found["hooked"] / ".git" / "hooks", "pre-commit", "commit-msg", "pre-push"
+    )
+    _git_ok(found["own"], "config", "core.hooksPath", ".githooks")
+    _add_hooks(found["own"] / ".githooks", "pre-commit")
+    idle = found["idle"] / ".git" / "hooks" / "pre-push"
+    idle.write_text("#!/bin/sh\nexit 0\n", newline="\n")
+    idle.chmod(0o755)
+    return found
+
+
+def _skip_verdict(
+    repositories: dict[str, Path],
+    project: Path,
+    tool: str,
+    command: str,
+    start: str = "hooked",
+) -> str:
+    """What the hook prints for `command`, in a session of `project` whose shell stands in `start`."""
+    for name, folder in repositories.items():
+        command = command.replace(f"{{{name}}}", folder.as_posix())
+    return _real_decide(
+        _payload(tool, command, repositories[start]),
+        {"CLAUDE_PROJECT_DIR": str(project)},
+    )
+
+
+_SKIP_ON = json.dumps({"enabled": True, _SKIP_KEY: True})
+
+
+@pytest.mark.parametrize("row", _SKIP_ROWS, ids=[row[0] for row in _SKIP_ROWS])
+def test_a_call_that_skips_a_git_hook_is_refused_where_one_is_installed(
+    row: Row, repositories: dict[str, Path], tmp_path: Path
+) -> None:
+    name, tool, command, want, _limit = row
+    _write_config(tmp_path, _SKIP_ON)
+    start = _SKIP_FROM.get(name, "hooked")
+    assert _family(_skip_verdict(repositories, tmp_path, tool, command, start)) == want
+
+
+def test_the_option_on_git_hooks_is_off_until_its_key_is_on(
+    repositories: dict[str, Path], tmp_path: Path
+) -> None:
+    for config in (
+        _LAX_CONFIG,
+        {**_LAX_CONFIG, _SKIP_KEY: False},
+        {_SKIP_KEY: True},
+        _COMMANDS_ON,
+    ):
+        _write_config(tmp_path, json.dumps(config))
+        for name, tool, command, _want, _limit in _SKIP_ROWS:
+            said = _family(_skip_verdict(repositories, tmp_path, tool, command))
+            assert said != "skip", (name, config)
+
+
+@pytest.mark.parametrize(
+    ("args", "skips"),
+    [
+        (["commit", "--no-verify", "-m", "x"], True),
+        (["commit", "--no-veri", "-m", "x"], True),
+        (["commit", "-n", "-m", "x"], True),
+        (["commit", "-anm", "x"], True),
+        (["-c", "core.hookspath=", "commit", "-m", "x"], True),
+        (["-c", "core.hooksPath=.other", "commit", "-m", "x"], True),
+        (["commit", "-m", "-n"], False),
+        (["commit", "-mno"], False),
+        (["commit", "-uno", "-m", "x"], False),
+        (["push", "--no-verify", "../remote.git", "main"], True),
+        (["push", "-n", "../remote.git", "main"], False),
+    ],
+)
+def test_git_itself_passes_over_the_hook_in_each_refused_form(
+    args: list[str], skips: bool, tmp_path: Path
+) -> None:
+    """And runs it in the forms that hold the letter and mean something else."""
+    top = tmp_path / "repository"
+    top.mkdir()
+    _git_ok(tmp_path, "init", "-q", "--bare", "remote.git")
+    _git_ok(top, "init", "-q", "-b", "main")
+    _git_ok(top, "commit", "-q", "--allow-empty", "-m", "first")
+    _add_hooks(top / ".git" / "hooks", "pre-commit", "commit-msg", "pre-push")
+    (top / "a.md").write_text("one\n")
+    _git_ok(top, "add", "a.md")
+    _git_ok(top, *args)
+    ran = top / "ran.txt"
+    assert ran.exists() is not skips, args
+    project = tmp_path / "project"
+    _write_config(project, _SKIP_ON)
+    said = _real_decide(
+        _payload("Bash", " ".join(["git", *args]), top),
+        {"CLAUDE_PROJECT_DIR": str(project)},
+    )
+    assert _family(said) == ("skip" if skips else "allow")
+
+
+def test_a_refusal_names_the_hooks_and_the_way_left(
+    repositories: dict[str, Path], tmp_path: Path
+) -> None:
+    """An agent that is refused sends the same call without the option, and that one passes."""
+    _write_config(tmp_path, _SKIP_ON)
+    for command, hooks in (
+        ("git commit --no-verify -m x", "pre-commit and commit-msg"),
+        ("git push --no-verify", "pre-push"),
+        ("git -C {own} commit -n -m x", "pre-commit"),
+    ):
+        reason = _reason(_skip_verdict(repositories, tmp_path, "Bash", command))
+        assert reason.endswith(f" Installed here: {hooks}."), reason
+        for phrase in ("the same command without it", "repair what it names"):
+            assert phrase in reason, phrase
+        assert "tell the person" in reason
+        left = command.replace(" --no-verify", "").replace(" -n ", " ")
+        assert _skip_verdict(repositories, tmp_path, "Bash", left) == ""
+
+
+@pytest.mark.skipif(
+    os.name == "nt", reason="git on Windows runs a hook without that mark"
+)
+def test_a_hook_that_git_would_not_run_is_none(tmp_path: Path) -> None:
+    """git passes over a file that is not executable and says so."""
+    top = tmp_path / "repository"
+    top.mkdir()
+    _git_ok(top, "init", "-q")
+    _add_hooks(top / ".git" / "hooks", "pre-commit")
+    _write_config(top, _SKIP_ON)
+    assert _family(_decide_in(top, "Bash", "git commit -n -m x")) == "skip"
+    (top / ".git" / "hooks" / "pre-commit").chmod(0o644)
+    assert _decide_in(top, "Bash", "git commit -n -m x") == ""
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the spelling of Git Bash on Windows")
+def test_a_folder_as_git_bash_spells_it_is_found(
+    repositories: dict[str, Path], tmp_path: Path
+) -> None:
+    _write_config(tmp_path, _SKIP_ON)
+    drive, _, rest = repositories["hooked"].as_posix().partition(":")
+    command = f"git -C /{drive.lower()}{rest} commit -n -m x"
+    said = _skip_verdict(repositories, tmp_path, "Bash", command, "bare_of_hooks")
+    assert _family(said) == "skip"
+
+
+@pytest.mark.skipif(
+    os.name != "nt", reason="two slashes lead to another computer there"
+)
+@pytest.mark.parametrize(
+    "folder", ["//other/share", "'\\\\other\\share'", "//./pipe/x"]
+)
+def test_a_folder_on_another_computer_is_not_opened(
+    folder: str,
+    repositories: dict[str, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The hook runs before anybody has allowed the call, and Windows sends the person's name and a proof
+    of the password to a computer whose folder is opened."""
+    _write_config(tmp_path, _SKIP_ON)
+    opened: list[str] = []
+    far = ("//", "\\\\")
+    for name in ("isdir", "isfile"):
+        real = getattr(os.path, name)
+
+        def look(path: str, real: Callable[[str], bool] = real) -> bool:
+            opened.append(str(path))
+            return not str(path).startswith(far) and real(path)
+
+        monkeypatch.setattr(os.path, name, look)
+    for option in (f"-C {folder}", f"-C docs -C {folder}", f"-C {folder} -C sub"):
+        command = f"git {option} commit -n -m x"
+        assert _skip_verdict(repositories, tmp_path, "Bash", command) == ""
+    assert opened, "the recorder saw nothing at all"
+    assert not [path for path in opened if path.startswith(far)]
+
+
+@pytest.mark.parametrize(
+    "pointer",
+    [b"", b"gitdir: ", b"gitdir: ../nowhere\n", b"\xff\xfe\0", b"gitdir: a\0b\n"],
+)
+def test_a_git_folder_that_cannot_be_read_lets_the_call_pass(
+    pointer: bytes, tmp_path: Path
+) -> None:
+    """The guard says nothing of a repository that it cannot read, and git will say it by itself."""
+    top = tmp_path / "repository"
+    top.mkdir()
+    (top / ".git").write_bytes(pointer)
+    _write_config(top, _SKIP_ON)
+    assert _decide_in(top, "Bash", "git commit -n -m x") == ""
+
+
+def test_a_skipped_hook_is_refused_in_a_process_of_its_own(
+    repositories: dict[str, Path], tmp_path: Path
+) -> None:
+    _write_config(tmp_path, _SKIP_ON)
+    call = _payload("Bash", "git commit -n -m x", repositories["hooked"])
+    done = _script(call, tmp_path)
+    assert (done.returncode, done.stderr) == (0, b"")
+    assert _family(done.stdout.decode("ascii")) == "skip"
 
 
 def _script(

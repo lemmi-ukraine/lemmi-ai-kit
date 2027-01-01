@@ -1175,6 +1175,7 @@ GATE_DENIAL_ANCHORS = {
     "inline-denial": "Write the script to a file with your file tool",
     "unfed-denial": "Nothing feeds this Python",
     "piped-denial": "Do not pipe this check into a filter",
+    "skip-denial": "Do not skip a git hook",
 }
 # What else the host itself refused or stopped, each by the opening of the text it writes, read from
 # one transcript store (2026-12-30, 6,238 files) and never behind a hook's prefix:

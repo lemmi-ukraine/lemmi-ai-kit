@@ -1120,6 +1120,7 @@ note = [
     "Local override, 2027-01-01 (a moved settings folder, keys not read): SKILL.md and references/extractor-output-schema.md say where the sessions lie when CLAUDE_CONFIG_DIR is set, and references/kit-usage.md names Coverage's line on the keys of a record whose value the usage table could not read. SKILL.md has as many lines as before. Re-apply on the next sync.",
     "Local override, 2027-01-01 (the plugins of a moved settings folder, keys of older records): references/extractor-output-schema.md says that the plugin cache is looked for below the home directory only, so that a skill read from the plugins of a moved settings folder counts as outsideRoot and a shell read of one is not counted; the row Coverage of references/kit-usage.md says that the keys of the older records which Mandated skills reads count too. Re-apply on the next sync.",
     "Local override, 2027-01-01 (no file monitor): scripts/memory_routing_join.py and scripts/check_report.py give each git call an empty core.fsmonitor, so that git starts no program that the repository names as its file monitor. tests/test_git_file_monitor.py finds each call. Re-apply on the next sync.",
+    "Local override, 2027-01-01 (the shell guard can refuse a commit that skips a git hook): references/extractor-output-schema.md names skip-denial in the paragraph on v16 and in the row environment. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -1353,6 +1354,7 @@ note = [
     "Local override, 2026-12-31 (the shell guard refuses a Python call that nothing feeds): scripts/extract_sessions.py knows unfed-denial by the opening of its text (GATE_DENIAL_ANCHORS), without a new schema version. Re-apply on the next sync.",
     "Local override, 2027-01-01 (a moved settings folder): scripts/extract_sessions.py looks for the session folder in projects/ of CLAUDE_CONFIG_DIR when that is set, an empty value counted as not set and a relative one taken as written, as Core's memory-lesson hook does. Re-apply on the next sync.",
     "Local override, 2027-01-01 (where a transcript lies): SKILL.md, Step 0, items 1 and 4, name projects/ of CLAUDE_CONFIG_DIR beside ~/.claude/projects/. The file has as many lines as before. Re-apply on the next sync.",
+    "Local override, 2027-01-01 (the shell guard can refuse a commit that skips a git hook): scripts/extract_sessions.py knows skip-denial by the opening of its text (GATE_DENIAL_ANCHORS), without a new schema version. Re-apply on the next sync.",
 ]
 
 [[skills]]
