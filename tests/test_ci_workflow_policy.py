@@ -15,8 +15,8 @@ appears in the workflow, and a workflow with no such job fails, because a check 
 nothing proves nothing; where the key sits in `include` cells, every cell has it. A fourth
 holds the report job `portability` to its shape: the job itself carries
 `continue-on-error: true` and none of its steps does, and each cell differs from the gate
-job `checks` in one thing, its system or its Python (the one `.python-version` pins), so
-that a red cell names its cause. A fifth holds the job `newest-python` to being a gate:
+job `checks` in one of two things, its system or its Python (the one `.python-version`
+pins), so that a red cell names its cause. A fifth holds the job `newest-python` to being a gate:
 neither the job nor a step of it carries `continue-on-error` or an `if:`, because a
 skipped job or step fails no run, and it runs the suite on `checks`'s system with one
 other Python, which each of its uv commands names as a literal.
@@ -534,7 +534,7 @@ def _python_findings(where: str, text: str) -> list[str]:
 
 
 def _report_job_findings(where: str, text: str, pinned: str) -> list[str]:
-    """The report job reports and never gates, and each cell changes one thing from the gates.
+    """The report job reports and never gates, and each cell has the gates' system or their Python.
 
     The flag sits on the job: on a step, the cell would show green while that step fails.
     Each cell differs from the gate job in its system or in its Python, the one `pinned`
@@ -1643,9 +1643,9 @@ def test_the_report_cells_test_the_python_they_name() -> None:
 _PORTABILITY = r"(?s)^(  portability:\n.*?"
 _PYTHON_PLANTS: dict[str, tuple[str, str, str]] = {
     "run-without-python": (
-        r"^(\s+run: uv run --locked) --python \$\{\{ matrix\.python \}\}( pytest)$",
+        r"^(\s+run: uv run --locked) --python \$\{\{ matrix\.python \}\}( pytest -v .*)$",
         r"\1\2",
-        "`uv run --locked pytest`",
+        "`uv run --locked pytest -v ",
     ),
     "sync-without-python": (
         r"^(\s+run: uv sync --dev --locked) --python \$\{\{ matrix\.python \}\}$",
@@ -1653,7 +1653,7 @@ _PYTHON_PLANTS: dict[str, tuple[str, str, str]] = {
         "`uv sync --dev --locked`",
     ),
     "python-after-the-program": (
-        r"^(\s+run: uv run --locked) (--python \$\{\{ matrix\.python \}\}) (pytest)$",
+        r"^(\s+run: uv run --locked) (--python \$\{\{ matrix\.python \}\}) (pytest) -v .*$",
         r"\1 \3 \2",
         "pytest --python",
     ),
@@ -1689,14 +1689,14 @@ _PYTHON_PLANTS: dict[str, tuple[str, str, str]] = {
         "runs `uv pip install --python",
     ),
     "a-word-before-uv-run": (
-        r"^(\s+run:) (uv run --locked --python \$\{\{ matrix\.python \}\} pytest)$",
+        r"^(\s+run:) (uv run --locked --python \$\{\{ matrix\.python \}\} pytest -v .*)$",
         r"\1 cd . && \2",
         "runs `cd . && uv run",
     ),
     "a-suffix-on-the-matrix-value": (
-        r"(run: uv run --locked --python \$\{\{ matrix\.python \}\})( pytest)$",
+        r"(run: uv run --locked --python \$\{\{ matrix\.python \}\})( pytest -v )",
         r"\1t\2",
-        "}}t pytest`",
+        "}}t pytest -v ",
     ),
     "a-cell-without-python": (
         r"^(\s+- os: macos-latest\n)\s+python: .*\n",

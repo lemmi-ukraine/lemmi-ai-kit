@@ -239,4 +239,7 @@ jobs:
         if: ${{ !cancelled() }}
         # 180, not 120: on 2026-12-26 the limit cut 20 of 64 Windows runs, the worst at 88% of its tests.
         timeout-minutes: 180
-        run: uv run --locked --python ${{ matrix.python }} pytest
+        # Side by side on every processor of the machine, a whole file at a time, as a maintainer's own runs: in one
+        # process Windows took about two hours. The gates stay in one process. `-v` names each test as it starts
+        # and ends, because side by side the log otherwise shows dots and no file.
+        run: uv run --locked --python ${{ matrix.python }} pytest -v -n logical --dist loadfile

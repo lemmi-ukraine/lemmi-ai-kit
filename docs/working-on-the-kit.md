@@ -958,14 +958,16 @@ asks for runs on [the machine's own](https://docs.astral.sh/uv/concepts/python-v
 whatever its patch: the `platform` line of its log, below, names the one that ran.
 
 The `portability` job in `.github/workflows/ci.yaml` runs the same suite on Windows and macOS with the
-pinned Python, on every pull request and every push to `main`. The job carries `continue-on-error`, so
+pinned Python, on every pull request and every push to `main`, side by side on all processors of the
+machine (`-n logical --dist loadfile`), while each gate runs it in one process. `-v` names each test as it
+starts and ends, so a run that its limit cuts still says where it stood. The job carries `continue-on-error`, so
 nothing it finds fails a run, though GitHub can still show a red mark beside a cell. Each uv command in
 the job names the cell's Python with `--python`, never with `UV_PYTHON`: a bare `uv run` goes back to
 the pinned Python, and `UV_PYTHON` reaches the suite's own nested `uv run` calls.
 `tests/test_ci_workflow_policy.py` fails on either slip. It also fails when the flag moves from the job
 to a step, where the cell would show green while its suite fails, and when a cell changes both its
 system and its Python from `checks`, or neither: a cell that changes one of the two names its cause
-when it turns red.
+when it turns red, unless the failed test passes alone on that system. Then the cause is what ran beside it.
 
 Before the suite, each cell runs `tests/test_interpreter_traps.py` as a step of its own, `Interpreter
 trap test`, with a 10-minute limit. That test starts the hooks, the search server, the form the skills
@@ -1007,7 +1009,8 @@ inside itself, which reads as one more failure of the cell.
 While the run is still going, the first command already shows each finished job's result, and the same
 JSON holds every step's (`.jobs[].steps`). The second, like the API's log address, answers "still in
 progress; logs will be available when it is complete" until the whole run ends, also for a cell that
-failed long ago: plan the log read after the slowest cell, Windows, at about two hours (2026-12-26).
+failed long ago: plan the log read after the slowest cell, Windows. In one process it took about two hours
+(2026-12-26); side by side no time is known yet.
 To save a log through `gh api`, pass `--allow-escape-sequences`.
 
 To judge a cell over time, list its conclusion in each green run on `main`, oldest first, with the
