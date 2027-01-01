@@ -160,7 +160,8 @@ test id, a path or a message that a terminal acts on is printed as its escape
         | killed, not for its reason (failed: <node id>[, ...])
     first message under <id>: <text>
         behind the verdict on a fault from a commit under which a test
-        failed; cut after 200 characters
+        failed: the message's first line and, where the test has words of
+        its own there, " / " and what was compared; each up to 200 characters
     not counted under <id>, failed at no assertion: <node id>[, ...]
         behind that line
     older tests fail under <id> too, so the old file does not fit today's code,
@@ -289,7 +290,7 @@ REPLACED = ("old", "new", "count")
 # How pytest's report begins the message of a failed assertion, whatever the style of its tracebacks: an
 # `assert`, an AssertionError, a check of pytest's own. Any other message begins with its error's name.
 ASSERTIONS = ("assert ", "AssertionError", "Failed: ")
-SHOWN_OF_A_MESSAGE = 200
+SHOWN_OF_A_LINE = 200
 COLLECTION_FAILURE = "collection failure"
 NOT_GREEN = "only tests failed that were not green in the baseline"
 GIT = "git"
@@ -586,7 +587,8 @@ def read_mutant(path: Path, position: int, raw: object) -> Mutant:
 def load_definitions(path: Path) -> Definitions:
     """Read and validate the definitions file; every refusal names the file, the mutant and the field."""
     try:
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
+        # `-sig`: Windows PowerShell writes a byte order mark, which TOML does not know.
+        data = tomllib.loads(path.read_text(encoding="utf-8-sig"))
     except OSError as exc:
         raise Refusal(f"{path}: cannot be read ({exc.strerror})") from exc
     except (UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
@@ -1457,10 +1459,14 @@ class Runner:
         older = [case for case in failed if new and case.node not in new]
         expected = selected(mutant.expect_tests, self.baseline_ids)
         proof = at and not older and all(node in killers for node in expected)
-        line = (at if proof else older or off or failed)[0].text.partition("\n")[0]
-        cut = line[:SHOWN_OF_A_MESSAGE]
-        more = "..." if cut != line else ""
-        notes = [f"first message under {mutant.id}: {cut}{more}"]
+        lines = (at if proof else older or off or failed)[0].text.split("\n")
+        # A test's own message stands in front of the line that says what was compared.
+        compared = [line for line in lines[1:] if line.startswith("assert ")][-1:]
+        shown = [
+            line[:SHOWN_OF_A_LINE] + "..." * (len(line) > SHOWN_OF_A_LINE)
+            for line in (lines[0], *compared)
+        ]
+        notes = [f"first message under {mutant.id}: {' / '.join(shown)}"]
         if off:
             said = f"not counted under {mutant.id}, failed at no assertion"
             notes.append(f"{said}: {names(off)}")
@@ -1680,6 +1686,10 @@ def full_options(given: Sequence[str]) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     given = sys.argv[1:] if argv is None else argv
+    # A test's message can hold any letter, and `python -E` passes over PYTHONUTF8.
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if callable(reconfigure):
+        reconfigure(encoding="utf-8", errors="replace")
     if sys.platform != "win32":
         for name in STOP_SIGNALS:
             signal.signal(getattr(signal, name), stop_run)

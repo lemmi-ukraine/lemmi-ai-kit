@@ -470,9 +470,34 @@ def test_each_way_to_assert_counts_and_a_long_message_is_cut(tmp_path: Path) -> 
     counted = killers(verdict_of(report, "before"))
     assert counted == {f"test_mod.py::{name}" for name in names}
     assert TRIPPED not in report.stdout, "one part of a test asserted, and that will do"
-    message = line_with(report, FIRST)[len(FIRST) :]
-    assert message.startswith("AssertionError: mmm")
-    assert len(message) == 203 and message.endswith("...")
+    # A test's own message comes first, and behind it stands what was compared, which is what a person has to see.
+    own, _, compared = line_with(report, FIRST)[len(FIRST) :].partition(" / ")
+    assert own.startswith("AssertionError: mmm")
+    assert len(own) == 203 and own.endswith("...")
+    assert compared == "assert 0 == 3"
+
+
+def test_a_message_in_letters_that_the_console_lacks_is_printed(tmp_path: Path) -> None:
+    """A test can compare any text. The kit's own form of the call, `python -E`, passes over PYTHONUTF8, so the script
+    says itself how it writes; before, the run ended with an error of Python's behind the verdict."""
+    hello = "\u043f\u0440\u0438\u0432\u0456\u0442 \u2192"
+    source = 'def greet():\n    return "{}"\n'
+    ask = "from words import greet\n\n\ndef test_greet():\n    assert greet() == "
+    now = {"words.py": source.format(hello), "test_words.py": f'{ask}"{hello}"\n'}
+    silent = mutant("P", "return", "return None and", file="words.py", kind="plant")
+    fx = build(
+        tmp_path,
+        [silent, old_file("HEAD~1", file="words.py")],
+        tests=["test_words.py::test_greet"],
+        files=now,
+    )
+    history(fx, {**now, "words.py": source.format("hello")}, now)
+    # The plainest console that each system has: cp1252 on Windows, ASCII elsewhere.
+    plain = {"PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0", "LC_ALL": "C"}
+    report = run_runner(fx, env=plain)
+    assert report.returncode == 0, report.stdout + report.stderr
+    message = f"AssertionError: assert 'hello' == '{hello}'"
+    assert line_with(report, FIRST) == f"{FIRST}{message}"
 
 
 # --- a version that is right too --------------------------------------------------------------------

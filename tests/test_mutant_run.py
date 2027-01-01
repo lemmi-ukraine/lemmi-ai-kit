@@ -45,7 +45,8 @@ plant <id>: not killed by <node id>[, <node id>...]     the named tests the plan
 mutant <id>: killed by <node id>[, <node id>...]
 mutant <id>: survived
 mutant <id>: killed, not for its reason (failed: <node id>[, ...])
-first message under <id>: <text>                behind the verdict on a fault from a commit under which a test failed, and behind it, where it was so,
+first message under <id>: <text>                behind the verdict on a fault from a commit under which a test failed: its first line, and behind " / " what
+                                                was compared, where the test has words of its own there; then, where it was so,
                                                 "not counted under <id>, failed at no assertion: <node id>[, ...]" and "older tests fail under <id>
                                                 too, so the old file does not fit today's code, or the fix changed these tests: <node id>[, ...]"
 harmless <id>: green                            a version that is right too; or "red, so a test depends on how the code is written, or
@@ -893,6 +894,16 @@ def test_an_invalid_definitions_file_is_refused_naming_file_mutant_and_field(
     assert_names(error_line(report), re.escape(DEFS_NAME), *refusal.names)
     assert_nothing_ran(report, fx)
     assert snapshot(tmp_path, skip=fx.work) == before
+
+
+def test_a_definitions_file_with_a_byte_order_mark_is_read(tmp_path: Path) -> None:
+    """Windows PowerShell 5.1 writes one in front of a file that it saves as UTF-8, and the refusal named line 1,
+    which looks right to everybody."""
+    fx = build(tmp_path, [plant(), mutant("M1", ADD_BODY, "return a + b + 1")])
+    fx.defs.write_bytes(b"\xef\xbb\xbf" + fx.defs.read_bytes())
+    report = run_runner(fx)
+    assert report.returncode == 0, report.stdout + report.stderr
+    assert killers(verdict_of(report, "M1")) == set(BOTH_TESTS)
 
 
 def test_a_run_never_writes_the_project(tmp_path: Path) -> None:

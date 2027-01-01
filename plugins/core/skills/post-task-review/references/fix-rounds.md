@@ -323,7 +323,8 @@ reason = "tax was added twice to the parts"
 ```
 
 Run it in the project's folder. `<python>` is the one that runs the project's tests, such as `.venv/bin/python`, on Windows
-`.venv/Scripts/python.exe`. With a `uv.lock` in the project leave `--python` out: the script then builds an environment in the copy.
+`.venv/Scripts/python.exe`. With a `uv.lock` in the project leave out the last `--python`: the script then has uv build an
+environment in the copy, for which uv may fetch packages.
 
 ```sh
 uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/mutant_run.py" --defs <file> --python <python>
@@ -333,9 +334,10 @@ uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/mutant_r
 |---|---|
 | `mutant before-the-fix: killed by ...` | The test would have caught the bug, if the next line, `first message under before-the-fix`, shows the bug's own wrong result, such as `assert 144.0 == 120.0`. Read it: `assert 2 == 0` can be an old script that does not know a new option. |
 | `mutant before-the-fix: survived` | The test passes on the old file too. If the fix changed a second file, name that one and run again: the bug may lie there. Else the test does not hold the fix: mend the test. |
-| `mutant before-the-fix: killed, not for its reason`, and `failed at no assertion` | The test broke, which says nothing yet. Read the first message. A name, a field or a parameter that the old file does not have says nothing of the bug: give the fault as `old` and `new` text in today's file. Only when it is the very crash that you fixed, or a line of the test that could not take the wrong result apart, put its words into `expect_message` and run again. |
+| `mutant before-the-fix: killed, not for its reason`, and `failed at no assertion` | The test broke, which says nothing yet. Read the first message. A name, a field or a parameter that the old file does not have says nothing of the bug: give the fault as `old` and `new` text in today's file. Only when it is the very crash that you fixed, or a line of the test that could not take the wrong result apart, put its words into that table, such as `expect_message = "KeyError: 'vat'"`, and run again. |
 | the same, and `older tests fail under before-the-fix too` | The old file does not fit today's code any more: give the fault as `old` and `new` text. If the fix changed those tests, list them under `new_tests` as well. |
 | `mutant before-the-fix: unusable: collection error` | The missing name again, at the test file's import. |
+| `mutant before-the-fix: unusable: timed out ...` | The test does not come to its end on the old file. If the bug was that it hangs or crawls, this is it. A test with a limit of its own says so with an assertion. |
 | `plant control: not killed by ...` | These tests do not see even the gross fault. If one never reaches that line, name the others in the control's `expect_tests`. Else they import the project from elsewhere: under `[run]` add `import_roots = ["src"]`, the folder that holds your packages, or `["."]`. |
 | `baseline: ...`, and it is not green | The tests do not pass as they are, so mend that first. With `No module named pytest`, `--python` names another Python than the one that runs them. |
 | `error: ...` | Nothing was measured. The line names the field and the way out. |
