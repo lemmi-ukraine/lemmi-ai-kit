@@ -3424,6 +3424,7 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
         ai_folder=ai_folder,
         docs_home=docs_home,
     )
+    stopped: OSError | whole_file.ChangedMeanwhile | None = None
     try:
         # One question to git for both runs: the first only names what the second replaces, and a file
         # that changes between the two stops the second.
@@ -3436,7 +3437,15 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
             ]
             _print_block(prefix, REPLACED_KIT_NEW_HEADING, replaced)
             if not dry_run:
-                report = run(dry_run=False, first=report)
+                first, report = report, scaffold.Report()
+                try:
+                    run(dry_run=False, first=first, report=report)
+                except (OSError, whole_file.ChangedMeanwhile) as exc:
+                    if not any(result.replaced for result in report.results):
+                        raise
+                    # The next run calls a file that this one replaced unchanged, so what it held is
+                    # named here, and shown with --diff, or nowhere.
+                    stopped = exc
     except ValueError as exc:
         # A team setup whose kit cannot read its own release, or a place that cannot be made.
         print(checks.ascii_safe(f"error: could not measure: {exc}; nothing written"))
@@ -3460,6 +3469,9 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
         _print_as_typed(f"\n{prefix}not recorded: {report.not_recorded}")
     if args.diff:
         _print_overwrite_diffs(report, prefix)
+    if stopped is not None:
+        _print_as_typed(f"error: stopped after the files above: {stopped}")
+        return 2
     return 0
 
 

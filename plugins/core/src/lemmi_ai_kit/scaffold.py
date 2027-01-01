@@ -89,7 +89,7 @@ from lemmi_ai_kit.spec_tables import CouldNotMeasure, parse_document, shown
 from lemmi_ai_kit.team_project import (
     _checked_docs_home,  # pyright: ignore[reportPrivateUsage]
 )
-from lemmi_ai_kit.whole_file import ChangedMeanwhile, write_whole
+from lemmi_ai_kit.whole_file import ChangedMeanwhile, stop_if_changed, write_whole
 
 Action = Literal[
     "written",
@@ -765,8 +765,14 @@ def _decide_adaptable(
 
 
 def _held(path: Path) -> bytes | None:
-    """What the file at `path` holds, None where there is none, as behind a link that leads to nothing."""
-    return path.read_bytes() if path.exists() else None
+    """What the file at `path` holds, None where there is none, as behind a link that leads to nothing.
+    Raises `ValueError` for anything but a plain file, which is never opened: a read of a named pipe that
+    nobody writes to does not end."""
+    if not path.exists():
+        return None
+    if not path.is_file():
+        raise ValueError(f"{path.name}: it is no plain file; move it or take it away")
+    return path.read_bytes()
 
 
 def _decide(
@@ -1137,6 +1143,7 @@ def scaffold(
     ai_folder: bool = True,
     docs_home: str | None = None,
     first: Report | None = None,
+    report: Report | None = None,
 ) -> Report:
     """Place the project-owned files into `target`. Returns a per-file report. With
     `team_packs`, a team setup's, the team kit file is placed too; without `ai_folder`, only
@@ -1150,9 +1157,11 @@ def scaffold(
 
     A write goes only over what the run read there: a file that somebody saved, made or deleted since
     stays as it is, and `ChangedMeanwhile` ends the run at it, the files before it written. With `first`,
-    the report of a dry run of the same call, so does a file that changed since that run read it.
+    the report of a dry run of the same call, so does a file that changed since that run read it, and each
+    is looked at before the first write, so that such a change ends the run with nothing written. What
+    was done stands in `report`, the caller's own where one is given, when an error ends the run too.
     """
-    report = Report()
+    report = Report() if report is None else report
     home: str | None = None
     if docs_home is not None:
         linked = _link_reason(target, team_project.TEAM_KIT_FILE) is not None
@@ -1161,6 +1170,9 @@ def scaffold(
     if home is not None:
         planned += _team_places(target, home)
     _refuse_what_is_in_the_way(target, planned)
+    if first is not None:
+        for relative, was in first.held.items():
+            stop_if_changed(target / relative, was)
     for item in planned:
         was = _held(target / item.relative)
         action = _decide(was, item, force=force, reseed=reseed)

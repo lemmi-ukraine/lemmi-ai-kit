@@ -664,9 +664,8 @@ def reflog_commits(trees: list[Tree], epoch: float) -> list[str]:
     for tree in trees:
         if tree.prunable or tree.head is None:
             continue
-        for sha in text(
-            git(tree.path, "reflog", "show", "--format=%H", since, "HEAD")
-        ).split():
+        kept = ("reflog", "show", "--no-show-signature", "--format=%H", since, "HEAD")
+        for sha in text(git(tree.path, *kept)).split():
             seen[sha] = None
     return list(seen)
 

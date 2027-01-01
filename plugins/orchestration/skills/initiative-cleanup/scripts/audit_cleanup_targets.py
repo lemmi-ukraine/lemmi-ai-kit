@@ -856,8 +856,9 @@ def _was_file(path: Path) -> bool:
     folder, name = _git_name(path)
     found = git(folder, "ls-files", "-z", "--", name) or git(
         folder,
-        *("log", "-n1", "--no-merges", "--full-history", "--no-renames"),
-        *("--format=", "--name-only", "--relative", "-z", "HEAD", "--", name),
+        *("log", "-n1", "--no-show-signature", "--no-merges", "--full-history"),
+        *("--no-renames", "--format=", "--name-only", "--relative", "-z"),
+        *("HEAD", "--", name),
     )
     return path.relative_to(folder).as_posix() in found
 

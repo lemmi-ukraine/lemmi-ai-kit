@@ -4859,9 +4859,10 @@ def test_a_tip_leaves_no_folder_behind_and_starts_no_program_of_the_person(
 
     assert done.returncode == 0, done.stdout + done.stderr
     assert list(folder.iterdir()) == []
-    # Git asks the program that watches a folder about the project too, so only the copy is looked at.
+    # Git's file monitor is off for the project too. The project's own hooks and filters stay on.
     told = {path.name: path.read_text("utf-8") for path in ran.iterdir()}
     assert not {name for name, where in told.items() if "/review-" in where}, told
+    assert "watch" not in told, told
     assert str(folder) not in done.stdout, (
         "a path of the copy means nothing to a reader"
     )

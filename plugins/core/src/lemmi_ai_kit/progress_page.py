@@ -22,9 +22,9 @@ comparison is printed in place of the page. Four rules hold:
    message are shown as code. Only a slug, which holds nothing but letters, digits and hyphens, is
    the text and the target of a link.
 4. **Only the kit's own page is replaced.** Its first line is `MARK`. A page without that line, a
-   link, and a page that changed while the run was at work, are left as they are: exit 2. So is a page
-   that would differ in its commit and its day alone, which is no error. A page is written whole or not
-   at all.
+   link, and a page that changed after the run looked at it, which it does last, are left as they are:
+   exit 2. So is a page that would differ in its commit and its day alone, which is no error. A page is
+   written whole or not at all.
 """
 
 from __future__ import annotations

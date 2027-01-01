@@ -32,14 +32,27 @@ class ChangedMeanwhile(Exception):
         self.path = path
 
 
+def _is_as_read(path: Path, was: bytes | None) -> bool:
+    """Whether a plain file with the bytes `was` is at `path`, or nothing where `was` is None."""
+    try:
+        return stat.S_ISREG(os.lstat(path).st_mode) and path.read_bytes() == was
+    except FileNotFoundError:
+        return was is None
+
+
 def stop_if_changed(path: Path, was: bytes | None) -> None:
     """Raise `ChangedMeanwhile` unless the file at `path` is still as the caller read it: a plain file
-    that holds the bytes `was`, or no file where `was` is None."""
-    try:
-        plain = stat.S_ISREG(os.lstat(path).st_mode)
-        same = plain and path.read_bytes() == was
-    except FileNotFoundError:
-        same = was is None
+    that holds the bytes `was`, or no file where `was` is None. On Windows another program can hold the
+    file so that nobody reads it, so a `PermissionError` is tried again after each pause in `SWAP_WAITS`,
+    as in `swap_in`, and raised as it is after the last try."""
+    for wait in SWAP_WAITS:
+        try:
+            same = _is_as_read(path, was)
+            break
+        except PermissionError:
+            time.sleep(wait)
+    else:
+        same = _is_as_read(path, was)
     if not same:
         raise ChangedMeanwhile(path)
 
@@ -110,10 +123,11 @@ def write_whole(
     removed and the error raised again; nothing this run did not make is removed.
 
     The new copy of an existing file is made for its owner alone and gets the old file's permission
-    bits before its first byte, so who may not read the old file cannot read the new one while it is
-    written. Windows keeps who may read a file in an access list, which no permission bit changes: there
-    the new file has the list of its folder from the start, and one that the old file had of its own is
-    lost with the swap.
+    bits before its first byte, so it is never open to more than those bits say. It belongs to whoever
+    runs the command, and to the group that a new file gets there: where the old file had another group,
+    the bits for the group hold for the new one, while it is written and after the swap. Windows keeps who
+    may read a file in an access list, which no permission bit changes: there the new file has the list of
+    its folder from the start, and one that the old file had of its own is lost with the swap.
     """
     mode: int | None = None
     if dest.exists():
@@ -137,6 +151,9 @@ def write_whole(
             if mode is not None:
                 os.chmod(temporary, mode)
             stream.write(content)
+        if mode is not None and mode & (stat.S_ISUID | stat.S_ISGID):
+            # The write of an ordinary user took these two bits away.
+            os.chmod(temporary, mode)
         if not isinstance(was, EllipsisType):
             stop_if_changed(dest, was)
         try:

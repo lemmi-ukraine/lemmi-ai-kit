@@ -7076,11 +7076,22 @@ def _written(
     the reason. The lines of what was done (`CLAUDE.md`'s first), the move when there was one,
     then the line naming an older kit's line 3 of `AGENTS.md` when that line is still there,
     `AGENTS.md`'s last; and what stopped it, if anything did. A file that somebody changed since the run
-    read it stops it too: it is neither written nor removed."""
+    read it stops it too: it is neither written nor removed. Each is looked at before the first write, so
+    that such a change stops the run with nothing written, and once more right before its own."""
     root = prepared.workspace
     claude = root / CLAUDE_FILE
     done: list[str] = []
+    rewritten = [(prepared.agents, prepared.agents_before)]
+    if composed.map_file is not None or prepared.found.map_file is not None:
+        rewritten.append((prepared.map_file, prepared.map_before))
+    if composed.claude is not None:
+        rewritten.append((claude, composed.claude_before))
     try:
+        # All of them before the first write. A table that moves is written into its new file from the
+        # rows of the old one, so a stop at the old one leaves two tables that differ, and the next run
+        # can take the one without the person's edit.
+        for path, was in rewritten:
+            workspace.refuse_changed(root, path, was)
         if composed.claude is not None and not composed.team_block_removed:
             size = workspace.write_file(
                 root, claude, composed.claude, composed.claude_before

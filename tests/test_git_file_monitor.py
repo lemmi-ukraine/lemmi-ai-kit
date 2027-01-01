@@ -4,7 +4,7 @@ Git asks such a program which files changed, before it reads its list of them, a
 setting `core.fsmonitor` that names it lies in the repository: whoever packed a folder with its `.git`
 chose it. An empty value on the command line, `-c core.fsmonitor=`, switches it off for one call. Each
 place in a shipped Python file that starts git has it, but for a few that a list names. Three things are
-held here:
+held here, and a fourth of another program that a repository can name:
 
 - The scan reads those files and finds each place by its `find_program("git")`, the only way a start of
   the kit names git (tests/test_program_lookup.py). A place without the switch stands in `EXCEPTIONS`,
@@ -17,10 +17,14 @@ held here:
   that off too, because they run unasked and a list of files is all they need. Of the twelve, eight compare
   with another version or read the history, which such a clone has to fetch: `review_core.py`,
   `pre_switch_backup.py`, `landing_gate.py`, `audit_cleanup_targets.py`, `buffer_table.py`,
-  `drain_audit.py`, `cite-check` and `publish-check`. The other four, `mutant_run.py`,
+  `drain_audit.py`, `cite-check` and `publish-check`. The second and the third are not run in such a
+  clone here. The other four, `mutant_run.py`,
   `memory_routing_join.py`, the check of the instruction files and the share of usage counts, ask for a
   list alone. There git fetches a folder that a sparse index holds as one entry, where its object is
   missing, and the answer that they get so today stays.
+- With `log.showSignature` on, `git log` and `git reflog show` check the signature of each commit, by the
+  program that `gpg.program` names in the repository. Each place that writes one of the two has
+  `--no-show-signature`.
 """
 
 from __future__ import annotations
@@ -28,6 +32,7 @@ from __future__ import annotations
 import ast
 import json
 import re
+import shlex
 import subprocess
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -168,6 +173,21 @@ class _Reading:
             )
         return found
 
+    def logs_that_check_signatures(self) -> list[int]:
+        """The lines with a `log` or a `reflog` in a function, or a module, that never names the option."""
+        found: list[int] = []
+        for node in ast.walk(self.tree):
+            if isinstance(node, ast.Constant) and node.value in ("log", "reflog"):
+                scope = (*self._around(node), self.tree)[0]
+                words = [
+                    each.value
+                    for each in ast.walk(scope)
+                    if isinstance(each, ast.Constant)
+                ]
+                if "--no-show-signature" not in words:
+                    found.append(node.lineno)
+        return sorted(found)
+
 
 _PLANT = """\
 GIT = "git"
@@ -296,6 +316,32 @@ def test_every_start_of_git_switches_the_file_monitor_off_or_says_why_not() -> N
     assert all(each.reason for each in EXCEPTIONS.values())
 
 
+def test_the_look_at_logs_sees_one_without_the_option() -> None:
+    """The guard, fired."""
+    source = (
+        'def good(ask):\n    ask("log", "--no-show-signature", "-1")\n\n\n'
+        'def bad(ask):\n    ask("log", "-1")\n    ask("reflog", "show")\n'
+    )
+    assert _Reading("PLANT", source).logs_that_check_signatures() == [6, 7]
+
+
+@pytest.mark.whole_surface
+def test_no_read_of_the_history_starts_the_program_that_checks_signatures() -> None:
+    found = {
+        path: lines
+        for path in _listed_surface()
+        if path.endswith(".py")
+        and (
+            lines := _Reading(
+                path, (_ROOT / path).read_text(encoding="utf-8")
+            ).logs_that_check_signatures()
+        )
+    }
+    assert found == {}, (
+        'write "--no-show-signature" behind "log" and behind "reflog", "show"'
+    )
+
+
 # --- the scripts in a repository that names a program --------------------------------------------
 
 _MUTANT = '[[mutant]]\nid = "{}"\nfile = "a.py"\nold = "1"\nnew = "{}"\nreason = "x"\n'
@@ -386,7 +432,7 @@ def _made(tmp_path: Path, env: Mapping[str, str], case: _Case) -> Path:
 
 def _name_a_monitor(root: Path, env: Mapping[str, str]) -> Path:
     """Name a program as the file monitor of `root`; returns the file that it leaves when it runs. Git
-    gives the name to a shell, so its path holds no blank and no backslash."""
+    gives the name to a shell, so its path is quoted and holds no backslash."""
     mark, program = root.parent / "started", root.parent / "monitor.sh"
     _write(
         program.parent,
@@ -394,7 +440,7 @@ def _name_a_monitor(root: Path, env: Mapping[str, str]) -> Path:
         f"#!/bin/sh\necho started >> '{mark.as_posix()}'\nexit 1\n",
     )
     program.chmod(0o755)
-    _git(root, env, "config", "core.fsmonitor", program.as_posix())
+    _git(root, env, "config", "core.fsmonitor", shlex.quote(program.as_posix()))
     return mark
 
 
@@ -454,7 +500,7 @@ def test_a_program_that_names_no_file_hides_no_edit_from_the_review(
     silent = root.parent / "silent.sh"
     _write(silent.parent, silent.name, "#!/bin/sh\nprintf 'token\\0'\n")
     silent.chmod(0o755)
-    _git(root, env, "config", "core.fsmonitor", silent.as_posix())
+    _git(root, env, "config", "core.fsmonitor", shlex.quote(silent.as_posix()))
     for _ in range(2):  # the second one finds each file noted as seen
         _git(root, env, "status")
     _write(root, "a.py", "def alpha(x, y):\n    return x\n")

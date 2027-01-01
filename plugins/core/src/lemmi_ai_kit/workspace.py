@@ -1898,6 +1898,23 @@ def write_file(workspace: Path, path: Path, data: bytes, was: bytes | None) -> i
         ) from None
 
 
+def refuse_changed(workspace: Path, path: Path, was: bytes | None) -> None:
+    """Could not measure when the file at `path` no longer holds `was`, the bytes that the caller read
+    there, None for no file. A run that writes more than one file asks it of each before its first write,
+    so that a save which is there by then stops it with nothing written."""
+    opened = guard(workspace, path).path
+    if opened is None:
+        raise CouldNotMeasure(path, None, NOT_OPENED)
+    try:
+        stop_if_changed(opened, was)
+    except ChangedMeanwhile:
+        raise CouldNotMeasure(path, None, CHANGED) from None
+    except OSError as error:
+        raise CouldNotMeasure(
+            path, None, f"the file could not be read ({type(error).__name__})"
+        ) from None
+
+
 def missing_folder(workspace: Path, path: Path) -> bool:
     """Whether no folder sits at `path` yet, so a file goes in only after one is made. Could not
     measure when something else sits there, or when it resolves outside the workspace or cannot

@@ -179,7 +179,9 @@ project: such a file is left alone and listed, with its reason, in the report's 
 is the `CLAUDE.md` that `AGENTS.md` is a link to, whose import would name itself.
 
 Nor does it write over a file that changed while it was at work, because somebody saved, made or
-deleted it: it stops at that file with exit 2, the files before it written, and says to run it again.
+deleted it: it stops with exit 2 and says to run it again. It looks at every file before its first write,
+so nothing is written then; where the change comes later still, the report names the files it replaced,
+with their diffs under `--diff`, because the next run calls them unchanged.
 
 A message, document or skill that names a scaffold run as the remedy for a kit-managed file
 is tested from three starting states: the file absent, present and right, present and wrong.
@@ -287,8 +289,9 @@ read files or a repository the package did not write.
   call carries (`tests/test_remind_readme_reads.py` has both).
   Each place in a shipped Python file that starts git has `-c core.fsmonitor=`, in that spelling:
   `tests/test_git_file_monitor.py` finds the places, and one without it goes into a list there with its
-  reason. The fetch stays on where a script compares with an older version, which a partial clone has to
-  fetch, and filters and hooks stay on, since in a person's own checkout they are that person's.
+  reason. The fetch is off in the calls of the hooks, in `git_objects.py` and in `service_index.py`. It
+  stays on in the others: most of them compare with an older version, which a partial clone has to fetch.
+  Filters and hooks stay on, since in a person's own checkout they are that person's.
 - **A script that runs git in a repository it was not started in drops `GIT_DIR`, `GIT_WORK_TREE`,
   `GIT_COMMON_DIR` and `GIT_INDEX_FILE`:** `git commit -a`, `git commit -- <path>` and any commit in
   a linked worktree hand a hook an absolute index, so the script reads the wrong one there, while a

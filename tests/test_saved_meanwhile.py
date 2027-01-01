@@ -51,6 +51,10 @@ def _a_cell_filled(text: str) -> str:
     return text.replace("| api | - |", f"| api | {SAVED} |")
 
 
+def _an_owner_taken_out(text: str) -> str:
+    return text.replace("| api | team-a |", "| api | - |")
+
+
 def _a_line_in_the_block(text: str) -> str:
     """A write puts the kit's own lines there. The look for a line of somebody else's comes earlier."""
     return text.replace("<!-- lemmi-ai-kit:end", f"{SAVED}\n<!-- lemmi-ai-kit:end")
@@ -100,6 +104,8 @@ class Ended:
     again: (
         int | None
     )  # the exit code of the next run, after a save at the last moment alone
+    others: list[str]  # the files beside it that this run changed
+    unsaid: list[str]  # those among them that it replaced and that no line names
 
 
 # --- what the runs start from -------------------------------------------------------------------
@@ -161,6 +167,20 @@ def _team(root: Path) -> None:
     _write(root / "specs/tasks/FEATURE-one-more.md", _task("Two"))
 
 
+def _owned(root: Path) -> None:
+    """The team, whose map names the owner of its service."""
+    _team(root)
+    team_map = root / _MAP
+    text = team_map.read_text(encoding="utf-8")
+    _write(team_map, text.replace("| api | - |", "| api | team-a |"))
+
+
+def _in_the_rules(root: Path) -> None:
+    """The same team as an earlier release left it: the table stands in the rules."""
+    _owned(root)
+    assert main([word.replace("{root}", str(root)) for word in _WAY_BACK]) == 0
+
+
 def _rules_by_hand(root: Path) -> None:
     """The team, whose workspace folder has rules without the kit's block."""
     _team(root)
@@ -193,7 +213,7 @@ CASES = {
     "scaffold --reseed": Case(
         _project,
         "AGENTS.md",
-        ("scaffold", "{root}", "--reseed"),
+        ("scaffold", "{root}", "--reseed", "--diff"),
         moments=(OWN, f".design.md.*{SUFFIX}"),
         line="error: ",
     ),
@@ -228,6 +248,29 @@ CASES = {
     # The table goes back into the rules, and then the map file is taken away.
     "service-index, the map it takes away": Case(
         _team, _MAP, _WAY_BACK, _a_cell_filled, (f".AGENTS.md.*{SUFFIX}", SERVICE_READ)
+    ),
+    # The same file is the last to go here and the last to be written below. The other one is made from
+    # its rows first, so a stop at it leaves two tables, of which the next run takes the fuller.
+    "service-index, a map that loses an owner": Case(
+        _owned,
+        _MAP,
+        _WAY_BACK,
+        _an_owner_taken_out,
+        (f".AGENTS.md.*{SUFFIX}", SERVICE_READ),
+    ),
+    "service-index, the table that moves": Case(
+        _in_the_rules,
+        "specs/AGENTS.md",
+        _INDEX,
+        _an_owner_taken_out,
+        (OWN, SERVICE_READ),
+    ),
+    "service-index, the table in the rules": Case(
+        _in_the_rules,
+        "specs/AGENTS.md",
+        _WAY_BACK,
+        lambda text: text.replace("| api | team-a |", f"| api | {SAVED} |"),
+        every=True,
     ),
     "service-index, the block it takes out": Case(
         _team, "CLAUDE.md", _WAY_BACK, _the_title_last, every=True
@@ -311,6 +354,15 @@ class _Meanwhile:
         return code, said.getvalue().decode("utf-8")
 
 
+def _texts(folder: Path) -> dict[str, bytes]:
+    """What each file below `folder` holds, git's own folders left out."""
+    return {
+        path.relative_to(folder).as_posix(): path.read_bytes()
+        for path in folder.rglob("*")
+        if path.is_file() and ".git" not in path.relative_to(folder).parts
+    }
+
+
 def _runs(case: Case, first: Path, root: Path) -> list[Ended]:
     """Each change at each moment of the case: a run over `root`, made the same as `first` before it."""
     command = [word.replace("{root}", str(root)) for word in case.command]
@@ -319,6 +371,7 @@ def _runs(case: Case, first: Path, root: Path) -> list[Ended]:
     saved = case.edit(old).encode()
     assert saved != old.encode()
     named = [moment.format(name=file.name) for moment in case.moments]
+    held = _texts(first)
     meanwhile = _Meanwhile(root, target)
     sys.addaudithook(meanwhile.hear)
     ended: list[Ended] = []
@@ -327,6 +380,8 @@ def _runs(case: Case, first: Path, root: Path) -> list[Ended]:
         """One run; False when it opened fewer files than the number `moment`."""
         # No run writes into a repository's own folder, so that is copied once.
         ignored = shutil.ignore_patterns(".git") if ended else None
+        for name in _texts(root).keys() - held.keys():
+            (root / name).unlink()  # the run before this one made it
         shutil.copytree(first, root, ignore=ignored, dirs_exist_ok=True)
         if case.second_name:
             os.link(target, root / case.second_name)
@@ -345,10 +400,26 @@ def _runs(case: Case, first: Path, root: Path) -> list[Ended]:
         begins = case.line or f"{case.target}: {_NOT_MEASURED}"
         advised = [line.startswith(begins) and file.name in line for line in told]
         beside = [path.name for path in root.rglob(f"*{SUFFIX}")]
+        there = _texts(root)
+        changed = {
+            name for name in {*held, *there} if held.get(name) != there.get(name)
+        }
+        others = sorted(changed - {case.target, case.second_name})
+        unsaid = [name for name in others if name in held and name not in said]
         last = text is not None and fnmatch.fnmatch(opened, named[0])
         again = meanwhile.run(command, "", None)[0] if last else None
         ended.append(
-            Ended(change, opened, code, kept, advised == [True], beside, again)
+            Ended(
+                change,
+                opened,
+                code,
+                kept,
+                advised == [True],
+                beside,
+                again,
+                others,
+                unsaid,
+            )
         )
         return True
 
@@ -421,6 +492,9 @@ def test_what_is_saved_or_deleted_meanwhile_stays_so(
                 if each.change == change and fnmatch.fnmatch(each.opened, pattern)
             )
             assert (stopped.code, stopped.advised) == (2, True), stopped
+            # What is there before the first write stops the run before it.
+            assert moment != SERVICE_READ or not stopped.others, stopped
+    assert not [each for each in ended if each.unsaid]
     own_line = case.edit is _a_line_in_the_block
     assert {each.again for each in ended} - {None} == {2 if own_line else 0}
 

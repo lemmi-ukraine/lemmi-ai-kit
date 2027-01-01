@@ -136,6 +136,19 @@ def test_the_new_file_has_the_old_ones_rights_before_it_has_a_text(
     ]
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no such bits")
+@pytest.mark.parametrize("mode", [0o4755, 0o2755], ids=oct)
+def test_a_file_keeps_the_bits_that_a_write_takes_away(
+    tmp_path: Path, mode: int
+) -> None:
+    """Linux and macOS take them from a file that an ordinary user writes into; root keeps them."""
+    path = tmp_path / "page.md"
+    path.write_bytes(OLD)
+    path.chmod(mode)
+    write_whole(path, NEW, was=OLD)
+    assert stat.S_IMODE(path.stat().st_mode) == mode
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="the size limit is POSIX")
 @pytest.mark.parametrize(
     ("writer", "left"),
@@ -182,6 +195,11 @@ def _saved(path: Path) -> None:
     path.write_bytes(SAVED.encode())
 
 
+def _saved_as_long(path: Path) -> None:
+    """One letter for another, as in a name that somebody corrects."""
+    path.write_bytes(OLD.replace(b"old", b"odd"))
+
+
 def _a_folder(path: Path) -> None:
     path.unlink()
     path.mkdir()
@@ -200,6 +218,7 @@ def _a_link(path: Path) -> None:
     ("was", "change"),
     [
         pytest.param(OLD, _saved, id="saved"),
+        pytest.param(OLD, _saved_as_long, id="saved, as many bytes"),
         pytest.param(OLD, Path.unlink, id="deleted"),
         pytest.param(None, _saved, id="made"),
         pytest.param(OLD, _a_link, id="a link now"),
@@ -253,6 +272,32 @@ def test_a_swap_that_stays_refused_is_told_as_the_refusal(
     with pytest.raises(PermissionError, match="the test refuses the call"):
         write_whole(path, NEW, was=OLD)
     assert path.read_bytes() == OLD and os.listdir(tmp_path) == ["page.md"]
+
+
+def test_a_file_that_nobody_can_read_for_a_moment_is_compared_once_it_is_free(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another program can lock a file's bytes on Windows. The look at the file waits for it as the swap
+    does. The lock goes at the first pause, so no computer is too slow for this."""
+    if sys.platform != "win32":
+        pytest.skip("only Windows keeps a reader out of a locked file")
+    import msvcrt
+
+    path = tmp_path / "page.md"
+    path.write_bytes(OLD)
+    held = os.open(path, os.O_RDWR)
+    msvcrt.locking(held, msvcrt.LK_NBLCK, len(OLD))
+    pauses: list[float] = []
+
+    def let_go(wait: float) -> None:
+        if not pauses:
+            os.close(held)
+        pauses.append(wait)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(time, "sleep", let_go)
+        write_whole(path, NEW, was=OLD)
+    assert path.read_bytes() == NEW and len(pauses) == 1
 
 
 # --- a swap another program blocks ------------------------------------------------------------

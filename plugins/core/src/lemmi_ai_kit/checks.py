@@ -843,6 +843,7 @@ def rules_change_notes(
         code, log, _ = _history(
             root,
             "log",
+            "--no-show-signature",
             "--no-merges",
             "--diff-filter=M",
             "--name-only",
