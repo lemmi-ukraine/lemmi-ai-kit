@@ -200,7 +200,7 @@ id, here and in the report, and the report says which version you read.
 5. **Document Findings and Implement Fixes** — Fix each issue found with clear reasoning.
    A written-down fault ends in one of three ways: **fixed** in the commit that will be merged; **no fault**, by a proof that it is none or cannot be reached; or **left** by the person's own word on that one fault.
    What an earlier reader, test or walk wrote down counts too, also what was set aside as small or old: draw the change's list by
-   [open-faults.md](open-faults.md), and give each open row, each row `no fault` with its proof, and the line `Read by:` in the report.
+   [open-faults.md](open-faults.md), and give each open row and each row `no fault` with its proof in the report; the line `Read by:` stands there among the closing lines.
    **The fix pass is not safer than the original work, and the review that produced the fixes does
    not certify them.** Measured three times independently: a stacked-PR research round where *each*
    verification pass found defects introduced by the previous pass's fixes (2026-08-04); a prompt
@@ -346,22 +346,22 @@ and nothing else in this pipeline detects the difference — which is precisely 
 
 ## Output Format
 
-Present the review results using this structure. Fill in section 0 last and keep it on top (where the project's rule files set the words that open every report to its operator, that rule stands above this order: those words first; then the reply's status lines, `Needed from you:` before the others; then the close line and the Step Inventory):
+Present the review results using this structure, and **say each fact once**: a section whose facts stand above names the place ("point 2 above"), and lines with nothing to say share one, `Nothing under: <their names>`. Fill in section 0 last and keep it on top (where the project's rule files set the words that open every report to its operator, that rule stands above this order: those words first; then the reply's status lines, `Needed from you:` before the others; then the close line and the Step Inventory):
 
 ```
 ## Post-Task Review
 
 ### 0. Close State and Step Inventory (REQUIRED — the operator reads this first)
-{what the person has to do: each act, where, and what waits for it, or "nothing"; left out where the reply's own status lines above say it}
+{what the person has to do: each act, where, and what waits for it, or "nothing". In the same list at most three places for their own eyes, each with path and line and what could be wrong there: first what the second reader left open, then a refusal that was taken out, a promise to callers that changed, a call that reaches outside, a place where you were unsure. Left out where the reply's own status lines above say it}
 {the line `uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/close_state.py" --slug <slug> --paths <task paths> --finished [--base <commit before the work>] [--running "<what still runs>"] [--scratch "<your scratch folder>"]` prints, pasted as printed with the line above it; `--finished` at the task's own close only, never at a stop before it ([effort-weights.md](effort-weights.md) § 3); `--paths` takes plain file or folder names, no patterns; a task that changed several repositories (a team project and its services) gives each one its own group instead, `--repo "<its top folder>" --paths <its task paths>`, repeated, as Step 9 of `review-checklist.md` shows; its lesson count reads the learnings store by slug, so a session with no task passes its lessons file's stem, `<YYYY-MM-DD>-<topic>`, as `--slug`; a lessons path (`.ai/learnings.md`, or `.ai/learnings/` and any file in it) is never a task path, so leave it out of `--paths`: passed anyway, it never makes the line `no`; the line goes above the Step Inventory or above one sentence naming which mandated steps ran and which did not, and never stands for the review}
 
 | Mandated step | Ran? | Evidence / why not |
 |---|---|---|
 | Dependency & blast radius (step 0) | yes/no | {dependents found / checked / UNKNOWN} |
 | Post-task review (steps 1–6) | yes/no | {the record that covers it, what was reviewed, and by whom: this session, or the named reviewer agents} |
-| Documentation impact (step 7) | yes/no | {files checked} |
-| Learnings extraction (step 8) | yes/no | {entries appended, or the word "none"} |
-| Close self-challenge (step 9) | yes/no | {findings, or the word "none"} |
+| Documentation impact (step 7) | yes/no | {"section 7", or why not} |
+| Learnings extraction (step 8) | yes/no | {"section 8", or why not} |
+| Close self-challenge (step 9) | yes/no | {"section 9", or why not} |
 | Each step of the workflow skill that governed the task, its gates and close steps included (one row each) | yes/no/running/n-a | {the record it left, or what is left} |
 | Each step, reader or check, or a part of one, that a sentence of the project put off, made smaller or barred (a row of its own for each, also where something else was done in its place; the step's own row above then reads "in part" or "no", never "yes") | no, by the project | {what was left out; the sentence in its own words, and the file it stands in} |
 | Backend restart (if backend touched), or any other gate this task triggered | yes/no/n-a | {command; of a restart also what shows it: a start time later than the last edit, or an answer that only the new code gives} |
@@ -377,8 +377,8 @@ Present the review results using this structure. Fill in section 0 last and keep
 - **Left out on purpose, or a rule bent**: {what, and why, or "none"}
 - **Assessment**: {summary of conceptual review findings}
 
-### 2. Detailed Review Findings
-{List of issues found with file:line references}
+### 2. Findings and Fixes (steps 2 and 5)
+{each issue once, with file:line and how it ended: fixed, in which commit and why so; no fault, with its proof; left or open, and whose it is}
 
 ### 3. Convention Compliance
 {Any violations of project conventions; for `.ai/review-rules.md`, the version read, and the id of each rule that backs a finding, "no rule applied", or "no such file"}
@@ -386,11 +386,8 @@ Present the review results using this structure. Fill in section 0 last and keep
 ### 4. Self-Challenge Results
 {Edge cases, race conditions, or other concerns identified}
 
-### 5. Fixes Applied
-{List of fixes implemented with reasoning; from the change's list of faults each open row, each row `no fault` with its proof, and the line `Read by:`}
-
-### 6. Linting Results
-{each check command run, with its result; each command not run, and why; for the tests the line of tests-by-area.md, section 5}
+### 6. Checks
+{what the lines `Checks:` in section 0 do not say: the result of a check without a record; each command not run, and why; for the tests the line of tests-by-area.md, section 5}
 
 ### 7. Documentation Impact
 - **Docs checked**: {list}; for a spec, its Documentation Impact rows ticked or reported, and its CH rows listed (CH-nn and kind, or none)
@@ -407,7 +404,7 @@ Present the review results using this structure. Fill in section 0 last and keep
 - **Numbers re-derived**: {which commands were re-run at write time}
 - **Gates re-checked against the diff**: {gate → files covered → denominator}
 - **Taken over from a helper or reviewer**: {each claim this report repeats: run again, by which command, or not run again; or "none"}
-- **Still open, beside the faults of section 5**: {the person's: ...; this session's own: done before this report, or why not}
+- **Still open, named nowhere above**: {the person's: ...; this session's own: done before this report, or why not}
 - **Release steps**: {each step this task leaves that no merge does, as it stands in `.ai/release-steps.md`, or "none"}
 - **Saved before the close**: {what would have been lost, and where it lies now, or "nothing"}
 - **What I did not look at**: {and how I know the list is complete, or UNKNOWN + what would settle it}
@@ -431,7 +428,7 @@ Present the review results using this structure. Fill in section 0 last and keep
   never runs. Treat each approved stage as a completion for gate purposes, or say in the stage report
   which gates are deferred and to when.
 - Be thorough but efficient — focus on real issues, not nitpicks
-- If no issues are found in a step, explicitly state "No issues found"
+- If no issues are found in a step, say so: "No issues found", or its name in the line `Nothing under:`
 - Always run the check commands as the final step of code review (step 6) before proceeding to docs; a later edit to a file a gate reads voids that gate, so run it again
 - **Coverage audit for research/spec-driven tasks** (step 1/4): verify that EACH adopted research or
   spec finding actually shipped in the edited files — not just that what shipped is correct. "Is it
