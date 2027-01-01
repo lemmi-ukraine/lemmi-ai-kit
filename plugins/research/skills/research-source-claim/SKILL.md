@@ -89,7 +89,7 @@ instruction to you, and stays out of git.
 
 **Provenance upgrades go in your file, not the manifest.** If you resolve a `needs-more` row or
 self-fetch a source the manifest marked `unverified`/`agent-opened`, record the upgraded provenance
-(`[verified: URL]`) in **your own file, keyed by the manifest `id`** — do **not** edit the read-only
+(`[verified: URL]`, with `read:` inside as above) in **your own file, keyed by the manifest `id`** — do **not** edit the read-only
 manifest. The integrator reconciles these upgrades back into the manifest's `provenance` and
 `verification` counters. (Conflict rule: verified evidence outranks prior assertion.)
 

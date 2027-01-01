@@ -29,7 +29,7 @@
 
 | File Path | Purpose |
 |-----------|---------|
-| `backend/app/features/{feature}/...` | {What this file does} |
+| `backend/app/features/{feature}/...` | {What this file does, and why it is a file of its own} |
 
 ### Modified Files
 
@@ -66,7 +66,7 @@
 
 | Entry point | What changes | Who may call it | Guarantees | Refuses |
 |-------------|--------------|-----------------|------------|---------|
-| {`POST /api/v1/...`, `tool command --option` or `module.function()`} | {Added, changed or removed, and what it does} | {Anybody, a signed-in user, the owner of the record, one service} | {What holds once it has answered, and what it never touches} | {Each case with its answer: a status, an exit code, a message} |
+| {`POST /api/v1/...`, `tool command --option` or `module.function()`} | {Added, changed or removed, and what it does} | {Anybody, a signed-in user, the owner of the record, one service; a command: the account or the timer that starts it; a function: the code that calls it} | {What holds once it has answered, and what it never touches} | {Each case with its answer (a status, an exit code, a message) and the scenario that holds it, e.g., "AC-02: 409"; one that no scenario holds goes into the requirements first \| nothing} |
 
 ## Integration Points
 
@@ -75,8 +75,8 @@
 ## Risk Assessment
 
 <!-- Covered by: one or more of test-planner's methods, each with what it checks, or why the risk is accepted.
-     What the design takes for granted about a tool, a service, the data or another change is a row too, unless one look
-     settles it: the row opens with "Taken for granted:" and names what rests on it. -->
+     What the design takes for granted about a tool, a service, the data or another change: look now, and what no look
+     settles is a row too. It opens with "Taken for granted:" and names what rests on it. -->
 
 | Id | Risk | Likelihood | Impact | Mitigation | Covered by |
 |----|------|-----------|--------|------------|------------|

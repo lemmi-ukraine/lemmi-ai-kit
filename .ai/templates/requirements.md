@@ -96,7 +96,7 @@ Feature: {Feature title — one capability area}
     And {shared precondition 2}
 
   @AC-01
-  Scenario: {Happy path: the promise in one sentence with its condition, e.g., "A member renews a loan nobody waits for"}
+  Scenario: {Happy path: the promise in one sentence, with its condition if it has one, e.g., "A member renews a loan nobody waits for"}
     Given {additional context specific to this scenario, if any}
     When {the actor performs an action or an event occurs}
     Then {observable outcome 1}
@@ -107,7 +107,7 @@ Feature: {Feature title — one capability area}
     Given {context that sets up the error condition}
     When {the same or related action}
     Then {expected error behavior}
-    And {what is exactly as it was before, e.g., "the due date and the reservation are as they were"}
+    And {what is exactly as it was before, e.g., "the due date and the reservation are as they were"; a program that only reads: what the caller does not get, e.g., "no number is printed"}
 
   @AC-03
   Scenario Outline: {The promise that holds for every row}
@@ -142,7 +142,7 @@ Feature: {Feature title — one capability area}
      - Keep Main Success Scenario to ≤10 steps; split longer flows into sub-use-cases
 -->
 
-### UC-{ID}: {Name}
+### UC-{ID}: {The promise in one sentence, e.g., "Expired holds are released before the library opens"}
 
 | Field | Value |
 |-------|-------|

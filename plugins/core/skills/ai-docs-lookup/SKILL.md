@@ -114,10 +114,12 @@ The pin is read wherever the project pins it; the two greps are the Python examp
 
 **No hit is not yet "the pinned version cannot do it".** Search the same way for a name that must be there: no hit for
 it either, or `No such file or directory`, means that the search failed (on Windows a virtual environment keeps its
-packages in `<venv>/Lib/site-packages/`). Where a design depends on the answer, try the call once on the installed
-version. A trial that fails for want of an import, a sign-in or a right says nothing about the package, unless the same
-call works without the part in doubt. Where one that ran and the provider's page differ, the trial is right for this
-project: give both.
+packages in `<venv>/Lib/site-packages/`). Where a design depends on the answer and no line of the installed source
+settles it, try the call on the installed version, on made-up data; a call that costs money or reaches others waits for
+the person's yes. A trial speaks for the call you made and not for the package: before you write "cannot", look once in
+its own help or signature for another call, and name the one you tried. One that fails for want of an import, a sign-in
+or a right says nothing, unless the same call works without the part in doubt. Where one that ran and the provider's page
+differ, the trial is right for this project: give both.
 
 The installed source is both **authoritative for this repo** and cheaper than a fetch. Use `main`
 only when the package is not installed, or when the question really is about the current API.

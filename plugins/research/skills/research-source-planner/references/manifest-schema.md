@@ -100,7 +100,8 @@ A duplicate, merged away (kept for audit, no owner needed):
 ## Coexistence with existing conventions
 
 - The manifest does **not** replace `_sources/` (read-only provenance) or the inline
-  `[unverified]` → `[verified: URL]` / `[refuted: URL]` tags consumers use in their analysis files.
+  `[unverified]` → `[verified: URL]` / `[refuted: URL]` tags consumers use in their analysis files
+  (`[verified: URL, read: abstract]` where less than the whole was read).
   It **indexes** them: an analysis file cites a source by manifest `id`, then carries its own
   inline verification tag.
 - The manifest **plans and indexes sources** — it does not hold the research *findings*. The per-source

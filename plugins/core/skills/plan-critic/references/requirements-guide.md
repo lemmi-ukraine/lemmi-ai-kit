@@ -55,7 +55,7 @@ For "send customers their invoice again":
 ```gherkin
 Feature: {One capability area}
 
-  Scenario: {The promise in one sentence, with its condition}
+  Scenario: {The promise in one sentence, with its condition if it has one}
     Given {system state or context}
     When {single action or event}
     Then {observable outcome}
@@ -167,7 +167,7 @@ Use the following rule to pick the right format for each feature area. Both form
 ### Use Case Format Reference
 
 ```markdown
-### UC-{ID}: {Name}
+### UC-{ID}: {The promise in one sentence, e.g., "Expired holds are released before the library opens"}
 
 | Field | Value |
 |-------|-------|
@@ -207,7 +207,7 @@ Use the following rule to pick the right format for each feature area. Both form
 ### Worked Example
 
 ```markdown
-### UC-01: Execute Feedback Generation Job
+### UC-01: A queued feedback job ends with its feedback stored, or as failed with the reason
 
 | Field | Value |
 |-------|-------|
@@ -301,9 +301,9 @@ Main Success Scenario:
   15. Session closed
 
 # Right — split into focused use cases
-UC-01: Establish WebSocket Session (steps 1–4)
-UC-02: Process Conversation Turn (steps 5–10)
-UC-03: Close Session and Finalize Transcript (steps 11–14)
+UC-01: A client with a valid token gets an open session (steps 1–4)
+UC-02: Each turn of the user is answered (steps 5–10)
+UC-03: A closed session leaves its whole transcript (steps 11–14)
 ```
 
 ### Mixing Both Formats in One Document
@@ -316,13 +316,13 @@ A single `requirements.md` can and should use the right format for each feature 
 ### Story: As a user, I want to request feedback...   ← Gherkin (human actor, simple flow)
 [Gherkin Feature block]
 
-### UC-01: Execute Feedback Generation Job            ← Use Case (system actor, complex flow)
+### UC-01: A queued feedback job ends with its feedback stored, or as failed with the reason  ← Use Case (system actor, complex flow)
 [Use Case table and steps]
 
 ### Story: As an admin, I want to view session history...  ← Gherkin (human actor)
 [Gherkin Feature block]
 
-### UC-02: Reconnect Dropped WebSocket Session        ← Use Case (system actor, branching)
+### UC-02: A dropped session goes on where it stopped  ← Use Case (system actor, branching)
 [Use Case table and steps]
 ```
 
@@ -330,7 +330,7 @@ A single `requirements.md` can and should use the right format for each feature 
 
 ## Adversarial Scenario Generation Protocol
 
-After writing happy-path scenarios, run this protocol for **every Feature block**. A scenario of a refusal ends with what is exactly as it was before, in the stored data above all: a change half done behind a correct message passes every test that reads the message alone.
+After writing happy-path scenarios, run this protocol for **every Feature block**. A scenario of a refusal ends with what is exactly as it was before, in the stored data above all: a change half done behind a correct message passes every test that reads the message alone. A program that only reads changes nothing anyway, so "the file is as it was" can never fail there: say what the caller does not get ("no number is printed").
 
 Answer each question. A non-trivial answer becomes a Scenario. "N/A — this feature has no {boundary}" is an acceptable skip.
 

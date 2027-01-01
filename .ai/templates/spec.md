@@ -28,7 +28,7 @@
 Feature: {Feature title}
 
   @AC-01
-  Scenario: {Happy path: the promise in one sentence with its condition}
+  Scenario: {Happy path: the promise in one sentence, with its condition if it has one}
     Given {what is true before}
     When {the one action or event}
     Then {what can be observed}
@@ -38,7 +38,7 @@ Feature: {Feature title}
     Given {what sets up the error}
     When {the same or a related action}
     Then {what the person or the caller gets}
-    And {what is exactly as it was before}
+    And {what is exactly as it was before; a program that only reads: what the caller does not get, e.g., "no number is printed"}
 ```
 
 ## Screens
@@ -80,7 +80,9 @@ Feature: {Feature title}
 
 ## Technical Approach
 
-<!-- Longer than about 60 lines: move it to design.md and link it here. -->
+<!-- Longer than about 60 lines: move it to design.md and link it here. Of each endpoint, command or shared
+     function that this adds or changes, say who calls it and what it answers in each case, a refusal with its
+     scenario: the table under "API Changes" in design.md shows how. -->
 
 - **The smallest version that would do:** {what it is, and what it leaves out}
 - **What is built, and why:** {that version, or what is built beyond it and the reason for each addition}
@@ -124,8 +126,8 @@ Feature: {Feature title}
 ## Risk Assessment
 
 <!-- At least one row. The last column names the check that would catch it, or why the risk is taken. What
-     this work takes for granted about a tool, a service, the data or another change is a row too, unless one look
-     settles it: the row opens with "Taken for granted:" and names what rests on it. -->
+     this work takes for granted about a tool, a service, the data or another change: look now, and what no look
+     settles is a row too. It opens with "Taken for granted:" and names what rests on it. -->
 
 | Id | Risk | Likelihood | Impact | Mitigation | Covered by |
 |----|------|-----------|--------|------------|------------|

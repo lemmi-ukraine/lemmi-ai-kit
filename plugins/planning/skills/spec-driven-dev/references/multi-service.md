@@ -620,9 +620,10 @@ C1's decisions is a row of its own.
 
 plan-critic runs it on the design and again on the tasks (its Step 2.8). Run it yourself after any
 change to a table or a diagram, and once more when the spec closes: a repository that was added or
-renamed while you built changes neither and shows only then. Every path is absolute, because the
-command runs from the plugin's folder. The last two lines are the kit's other checks, which in a
-workspace need `--project`.
+renamed while you built changes neither and shows only then. A team that keeps an accepted-findings file
+adds `--baseline` to the first command, as plan-critic does, or each finding it accepted comes back as new.
+Every path is absolute, because the command runs from the plugin's folder. The last two lines are the kit's
+other checks, which in a workspace need `--project`.
 
 ```bash
 uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit spec-check --workspace "<absolute workspace folder>" --spec "<absolute spec folder>"
