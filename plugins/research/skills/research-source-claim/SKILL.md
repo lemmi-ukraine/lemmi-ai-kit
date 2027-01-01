@@ -77,7 +77,8 @@ For each row:
 
 Write findings to your own analysis file (your step folder, or the file the orchestrator told you to
 write). Reference each source by manifest `id`, and carry an inline provenance tag:
-`[verified: URL]` (you fetched the primary) / `[refuted: URL]` / `[unverified]`. Never write into
+`[verified: URL]` (you fetched the primary) / `[refuted: URL]` / `[unverified]`. Read less than the
+whole? Say so inside: `[verified: URL, read: abstract]` or `[verified: URL, read: part]`. Never write into
 another owner's file or into `_sources/`. When you refute a claim, **annotate — don't delete** the
 source.
 

@@ -73,6 +73,7 @@ orchestrator will assign it.
         { "claim": "concrete checkable statement", "evidence": "quote or API value", "confidence": "high|medium|low", "importance": "central|supporting|tangential" }
       ],
       "provenance": "verified|agent-opened|secondary|unverified",
+      "read": "whole|part|abstract",
       "analysis_outcome": "complete|needs-more-unresolved|blocked"
     }
   ],

@@ -99,12 +99,9 @@ The tables above point at the provider's **`main` branch**. That is the right so
 this API do *now*", and the **wrong** source for "what does the code in this repo do" — the two
 disagree exactly when it matters, and `main` always looks more capable.
 
-Measured: a reconnect question was answered from `main`, where the realtime client carries
-`max_retries`, `initial_delay`, `max_delay`, `on_reconnecting` and `max_queue_size`. The project
-pinned an earlier version, and grepping the **installed** source for every one of those symbols
-returned **nothing** — the entire reconnect layer post-dated the pin. A scenario's verdict turned on
-that behaviour, and reading `main` would have documented a capability the deployed code does not
-have.
+Measured: a reconnect question was answered from `main`, whose realtime client carries
+`max_retries`, `on_reconnecting` and three more such names. The version that the project pinned
+holds **none** of them: the entire reconnect layer came later, and a scenario's verdict turned on it.
 
 So, before any `WebFetch`:
 
@@ -114,6 +111,14 @@ grep -rn "<symbol>" <venv>/lib/*/site-packages/<package>/    # does the PIN have
 ```
 
 The pin is read wherever the project pins it; the two greps are the Python example.
+
+**No hit is not yet "the pinned version cannot do it".** Search the same way for a name that must be there: no hit for
+it either, or `No such file or directory`, means that the search failed (on Windows a virtual environment keeps its
+packages in `<venv>/Lib/site-packages/`). Where a design depends on the answer, try the call once on the installed
+version. A trial that fails for want of an import, a sign-in or a right says nothing about the package, unless the same
+call works without the part in doubt. Where one that ran and the provider's page differ, the trial is right for this
+project: give both.
+
 The installed source is both **authoritative for this repo** and cheaper than a fetch. Use `main`
 only when the package is not installed, or when the question really is about the current API.
 

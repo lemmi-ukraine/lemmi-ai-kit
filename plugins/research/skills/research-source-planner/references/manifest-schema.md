@@ -59,8 +59,8 @@ the owners as subagents.
 | `topic_cluster` | yes | The MECE bucket label (usually a Step-1 angle). |
 | `owner` | yes** | **Exactly one** owner id, or empty (= the unclaimed pool — ordinary Sources-table rows with empty `owner`, *not* a separate table). The disjointness guarantee. |
 | `claim_state` | yes | `unclaimed` \| `claimed` \| `in-progress` \| `done` \| `blocked`. Static assignment defaults kept rows to `claimed` (terminal in the manifest — see the vocab note below); pool rows start `unclaimed`. When a consumer claims a pool row it writes the **composite** form `in-progress:<owner>` (state + claimant in one cell, so the CAS `Edit` is atomic). |
-| `provenance` | yes | `verified` (you fetched it) \| `agent-opened` (a subagent did) \| `secondary` (a source quotes it) \| `unverified`. |
-| `notes` | no | Triangulation, block reason, late-source origin, hand-off. e.g. "403 Cloudflare — triangulated via indexed title". Agreed grep-able flag for an unconfirmed near-duplicate: `possible dup of S-00X — unconfirmed`. **Never state an *unverified* figure as fact here** — an unconfirmed number MUST be prefixed `UNVERIFIED HINT:` (the owner confirms it at source); a figure confirmed at the authority may appear **with its provenance** (as in the worked-example row's `54.8k★ confirmed via GitHub API`). The manifest still locks no *unverified* number. |
+| `provenance` | yes | `verified` (you fetched it) \| `agent-opened` (a subagent did) \| `secondary` (a source quotes it) \| `unverified`. It says who opened the source, not how much of it was read: when that was less than the whole, `notes` says `read: abstract` or `read: part`. |
+| `notes` | no | Triangulation, block reason, how much was read, late-source origin, hand-off. e.g. "403 Cloudflare — triangulated via indexed title". Agreed grep-able flag for an unconfirmed near-duplicate: `possible dup of S-00X — unconfirmed`. **Never state an *unverified* figure as fact here** — an unconfirmed number MUST be prefixed `UNVERIFIED HINT:` (the owner confirms it at source); a figure confirmed at the authority may appear **with its provenance** (as in the worked-example row's `54.8k★ confirmed via GitHub API`). The manifest still locks no *unverified* number. |
 
 \* required when applicable.  \*\* every `keep`, non-`duplicate_of` row is either assigned to exactly one `owner` **or** sits in the unclaimed pool (empty `owner`, `claim_state: unclaimed`) — never neither.
 
@@ -113,6 +113,6 @@ A duplicate, merged away (kept for audit, no owner needed):
 - **Provenance upgrades happen out-of-band, then reconcile in.** A consumer that self-fetches a source
   the manifest marked `unverified`/`agent-opened` (e.g. resolving a `needs-more`) records the upgraded
   provenance in **its own analysis file, keyed by the manifest `id`** — it does **not** edit the
-  read-only manifest. The integrator folds those upgrades back into `provenance` and the `verification`
-  counters during reconciliation. (This keeps the manifest single-writer while still letting verified
-  status reach the integrator.)
+  read-only manifest. Where it did not read the whole source, that file also says `read: abstract` or
+  `read: part`. The integrator folds both back into `provenance`, `notes` and the `verification` counters
+  during reconciliation: a claim that rests on an abstract is never given as the study's.

@@ -18,8 +18,9 @@ source to exactly one owner. Rules:
 3. For `needs-more` rows: resolve first (re-check an implausible number via an authoritative API;
    triangulate a 403/blocked page; leave unstable numbers blank), then analyze.
 4. **Write findings to your own file only**, citing each source by its manifest `id` and tagging
-   provenance inline: `[verified: URL]` / `[refuted: URL]` / `[unverified]`. Annotate refutations —
-   don't delete sources.
+   provenance inline: `[verified: URL]` / `[refuted: URL]` / `[unverified]`. Read less than the whole?
+   Say so inside: `[verified: URL, read: abstract]` or `[verified: URL, read: part]`. Annotate
+   refutations — don't delete sources.
 5. **Found a new source?** Do NOT analyze it directly (another owner may find it too). Append it to the
    manifest's **Unclaimed pool** with `claim_state: unclaimed`, or hand it off in a note.
 6. **Dynamic pool only:** to take an `unclaimed` row, `Edit` its `claim_state` `unclaimed` →

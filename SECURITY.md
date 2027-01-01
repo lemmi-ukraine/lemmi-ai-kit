@@ -149,7 +149,9 @@ Worth knowing, none of it a vulnerability report:
    before a line under Project rules in your `AGENTS.md` allows that company by
    name: an instruction, not a barrier. Some skills also use the
    network by design. The research and documentation look-up skills use your
-   agent's own web search and fetch. The skills that work with branches, pull
+   agent's own web search and fetch, and so does `product-brief` when it looks
+   at how other products solve the same problem.
+   The skills that work with branches, pull
    requests, releases or a team's repositories run the GitHub CLI, `gh`, and git
    commands that reach your project's own remotes, such as `git fetch`,
    `git ls-remote`, `git clone` and `git push`. The Google Cloud examples of

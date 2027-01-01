@@ -88,20 +88,20 @@ If the user disagrees, accept their override without argument.
 
 Then, before the task's first file (a spec document counts), record the review's start: `review_weight.py start --slug <task slug>` of `post-task-review` (its `references/effort-weights.md`, section 3, has the whole command). With no record every stop runs the full review, the spec's own gates included.
 
-## Step 1.5 — External Dependency Research (when applicable)
+## Step 1.5 — What the Spec Takes from Outside
 
 Before writing any spec document, if the task involves integrating **new external services or AI providers**, perform upfront research:
 
-1. For each new external provider: fetch official API docs, verify SDK method signatures
-   against source, document capabilities and constraints.
-2. Verify SDK parameter names against the actual SDK source — parameter names change between
-   versions (e.g., `speech_model` vs `speech_models`).
-3. Document findings as notes for the spec, not assumptions.
-4. If multiple providers serve the same capability, force an explicit **Multi-Provider Strategy**
+1. For each new external provider: fetch official API docs, verify SDK method signatures and parameter names
+   against source (they change between versions: `speech_model`, `speech_models`), document capabilities and constraints.
+2. If multiple providers serve the same capability, force an explicit **Multi-Provider Strategy**
    decision: single active provider (config-switchable), fallback chain, A/B test, or parallel
    comparison. Default to the simplest model (single active) unless the user escalates complexity.
 
-Skip this step if the task uses only providers already integrated in the codebase.
+**Any tool, new or not: "it cannot do that" is shown, not remembered.** Where the design rests on such a sentence, or on
+its opposite, name the line of the installed version that shows it, or try it once; what nobody can show yet is a row of
+the risk table. A trial that fails for want of an import, a sign-in or a right says nothing about the tool, unless the
+same call works without the part in doubt; one that ran outranks the vendor's page on what the tool does today.
 
 ## Step 1.6 — Ambiguity Scan (Medium and Large tasks; for a Small one the last row only)
 
