@@ -260,7 +260,8 @@ THE FRESH READER AT A FINISHED TASK
 -----------------------------------
 `--finished` also asks for the fresh reader's report, `.ai/tmp/readers/<slug>.md` in the main
 checkout of the repository (with groups, of the first group's), or in the kit project when that
-checkout has no `.ai/`; the slug must then match `[a-z0-9][a-z0-9-]{0,50}`, so that the stem of a
+checkout has no `.ai/` of its own (none, or one that holds working folders only, such as the `tmp/` of
+a start record); the slug must then match `[a-z0-9][a-z0-9-]{0,50}`, so that the stem of a
 lessons file, `<YYYY-MM-DD>-<topic>` with a topic of up to 40 characters, is one too. A reader
 is owed by names and size (`review_weight.py`, "who gets a second reader"): a changed path of the list,
 a test in a test folder and a settings file whose only change is its version line left out (a test
@@ -3458,12 +3459,12 @@ def report_place(
     folder: Path, kit: Path | None, slug: str, shelf: Sequence[str] = READERS
 ) -> Path:
     """The reader's report: `.ai/tmp/readers/<slug>.md` in the main checkout of the repository
-    `folder` is in, beside the start records; for one without its own `.ai/`, that of the kit
-    project. With another `shelf`, the task's file there."""
+    `folder` is in, beside the start records; for one without a `.ai/` of its own (`_kp_own`), that
+    of the kit project. With another `shelf`, the task's file there."""
     import review_weight  # the neighbour in this folder, which Python searches first
 
     main = review_weight.main_worktree(folder) or folder
-    if not (main / ".ai").is_dir() and kit is not None:
+    if kit is not None and not _kp_own(str(main)):
         main = review_weight.main_worktree(kit) or kit
     return main.joinpath(*shelf, f"{slug}.md")
 

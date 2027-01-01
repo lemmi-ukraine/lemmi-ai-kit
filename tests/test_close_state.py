@@ -28,6 +28,7 @@ import pytest
 from test_kit_project import (
     linked_worktree,
     load_copy,
+    plant_kit_folder,
     specs_team_layout,
     team_layout,
 )
@@ -6508,6 +6509,42 @@ def test_tc21_a_service_without_ai_keeps_it_in_the_kit_project(tmp_path: Path) -
         "Reader: owed (hooks: hooks/hooks.json) by a fresh agent, "
         f"no report at {_REPORT}"
     )
+
+
+@pytest.mark.usefixtures("isolated_git")
+@pytest.mark.parametrize(
+    ("held", "its_own"),
+    [
+        ((), False),
+        (("tmp",), False),
+        (("tmp", "handoffs"), False),
+        (("tmp", "README.md"), True),
+    ],
+)
+def test_a_listed_services_report_lies_where_the_kit_keeps_its_files(
+    tmp_path: Path, held: tuple[str, ...], its_own: bool
+) -> None:
+    """`review_weight.py start` makes `.ai/tmp/` in a service that a team map lists. The kit passes
+    over a `.ai/` that holds working folders only, and the look for the reader's report does too: it
+    lies in the team project. One file more there makes the service a kit project of its own."""
+    team = team_layout(tmp_path)
+    orders = team / "orders"
+    if held:
+        plant_kit_folder(orders, held)
+    _git(orders, "config", "user.name", "fixture")
+    _git(orders, "config", "user.email", "fixture@example.invalid")
+    _git(orders, "commit", "-q", "--allow-empty", "-m", "base")
+    _lines(orders, "hooks/hooks.json", 3)
+    _git(orders, "add", "--", "hooks")
+    _git(orders, "commit", "-q", "-m", "work")
+    flags = ("--paths", "hooks", "--base", "HEAD~1", "--no-fetch", "--finished")
+    place = orders if its_own else team
+    shown = _REPORT if its_own else str(team / _REPORT)
+
+    reader, _ = _reader(_run(orders, *flags))
+    assert reader is not None and reader.endswith(f"no report at {shown}"), reader
+    _report(place, "Verdict: pass", age=100)
+    assert _reader(_run(orders, *flags))[0] == f"Reader: pass ({shown})"
 
 
 def test_tc21_a_slug_with_a_slash_is_refused_with_finished_only(tmp_path: Path) -> None:
