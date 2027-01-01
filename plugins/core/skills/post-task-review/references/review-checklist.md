@@ -1,9 +1,7 @@
 # Post-Task Review Checklist
 
 Quick-reference checklist for the review process, Step 0 through Step 9. Use this to verify
-completeness. **It is the whole pipeline or it is not a review** (the light stop of `effort-weights.md` § 3 is the one exception; a Small task owes the six checks of the first page of SKILL.md instead, and a tiny change owes no review) — this checklist previously
-listed only Steps 1–8, so the blast-radius step and the mandatory CLOSE self-challenge were
-invisible to anyone working from it.
+completeness. **It is the whole pipeline or it is not a review** (the light stop of `effort-weights.md` § 3 is the one exception; a Small task owes the six checks of the first page of SKILL.md instead, and a tiny change owes no review).
 
 ## Step 0: Dependency & Blast Radius
 
@@ -46,7 +44,7 @@ invisible to anyone working from it.
 - [ ] Every removed or changed assertion in an edited test or shared test helper (the script's test-changes section lists them) has what covers it now and a broken version that passes the old test and fails the new one, or the word "none"; a "none" is a finding (see `claim-boundaries.md`, the paragraph on a mutant that survives)
 - [ ] Default values that the change pins were tried together, where one check joins them, and an effect is put down to a setting only after its value was read from the running process
 - [ ] A changed deploy file was tried once before the merge, outside production, on the person's word and with the old form beside it as the control; not tried stands in the report
-- [ ] For each package, MCP server and tool of a CI step that the change adds, the report says who publishes it, since when, where its maker names it, and the exact version ([code-from-outside.md](code-from-outside.md)). Where it does not, nobody looked before the install: look now, and little history that nobody agreed to is a finding
+- [ ] For each package, MCP server and tool of a CI step that the change adds, the report says who publishes it, since when, where its maker names it, and the exact version ([code-from-outside.md](code-from-outside.md)). Where it does not, nobody looked before the install: look now, and little history that nobody agreed to is a finding. For a package raised to a new major release, or one that runs something at its install, the report says what changed between the two releases, read without installing either: a new install script, a new outside address, code that unpacks and runs itself, another publisher, or none of them. Nobody compared them: it says that
 - [ ] Each check that the change skips, silences, narrows or loosens stands in the report at its own line: a test, a lint, type or build rule, a limit, an exception for a path. Beside it: the reason, who agreed, and what now covers what it guarded. With nothing in its place it is a finding, and so is an exemption for a whole file. The script's test-changes section prints the tests that are gone or renamed, the added marks that switch a test off and the added comments that silence a check; limits, settings and exceptions are read in the diff
 - [ ] A stored expected result that was written anew (a snapshot, a golden file) was opened, called meant, and is named in the report
 - [ ] The test files that changed match the plan's list of test files that may change: each changed test path the plan does not list, and each listed one left alone, is explained
