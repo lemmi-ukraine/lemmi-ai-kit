@@ -349,6 +349,9 @@ uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/mutant_r
   before a change that only tidied up) and give it `kind = "harmless"`, with the control in the same file. `green`: the test holds
   what the code does. `red`: it holds how the code is written, so loosen it or say why it has to be so strict; or your version is
   not harmless after all.
+- **Keep each file small.** Every test under `tests` runs again for every fault, so name only those that have to notice it. 17 faults
+  took 13 to 18 minutes here while each ran all 14 tests. In small files, each with the control, a few faults and the one or two
+  tests that have to notice them, they come to about eight, one file after the other. Several faults at once saved no more.
 - **In a round of fixes** list its tests under `new_tests` too: the report ends with each one that no fault failed. Keep the file,
   because its faults run again at each new tip (2a). `--help` has every key.
 
