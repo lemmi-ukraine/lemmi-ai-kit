@@ -152,7 +152,7 @@ EXIT CODES
        lists no file on disk, that lies outside the repository or whose `..` a link leads elsewhere, a
        --tests entry that matches no such file and no changed path, a changed file or a folder this
        account may not open, or a repository inside this one that no section read (above). A blank
-       --roots or --tests entry is refused, exit 2 too, and so is any option given twice but --symbol
+       --roots, --tests or --symbol is refused, exit 2 too, and so is any option given twice but --symbol
        and --assertion: argparse would keep the last one and drop the first unsaid.
        Cannot-measure is never a pass, so gate on `!= 0`.
 """
@@ -176,6 +176,7 @@ import unicodedata
 import warnings
 from collections import Counter, defaultdict, deque
 from collections.abc import Iterable, Iterator
+from itertools import islice
 from pathlib import Path
 from typing import NamedTuple, NoReturn
 
@@ -516,7 +517,7 @@ _OFF_MARK = re.compile(
     r"\.(?:skip|skipIf|runIf|todo|fixme|fails|failing|only)\b"
     r"|(?<![\w.])(?:x(?:it|test|describe)|(?<!def )f(?:it|describe))\(|\bthis\.skip\(\)|\bt\.Skip(?:f|Now)?\("
     r"|@(?:Disabled|Ignore)\b|\[Ignore\b|\bSkip\s*=(?!=)|#\[ignore\b"
-    r"|\{[^{}]*\b(?:(?:skip|only)\s*:\s*true\b|skip\s*:\s*[\"'`])|\bt\.skip\(|\bAssert\.Skip\w*\("
+    r"|\{[^{}]*\b(?:(?:skip|only|todo|fails)\s*:\s*true\b|skip\s*:\s*[\"'`])|\bt\.(?:skip|todo)\(|\bAssert\.Skip\w*\("
 )
 # Ruby has them as bare words, which are names in other languages.
 _RUBY_OFF_MARK = re.compile(
@@ -526,11 +527,18 @@ _RUBY_OFF_MARK = re.compile(
 # that says so, any function.
 _TEST_NAME = re.compile(
     rf"\s*{_MODIFIERS}(?:def|func|function|fun)\s+(?:\([^)]*\)\s*)?(?P<name>[tT]est\w*)"
-    r"|\s*(?:it|test|specify|scenario)(?:\.\w+)*\s*(?:\(\s*)?(?P<mark>[\"'`])(?P<text>.+?)(?P=mark)"
+    r"|\s*(?:it|test|specify|scenario)(?:\.\w+)*\s*(?:\(\s*)?(?P<mark>[\"'`])(?P<text>(?:\\.|(?!(?P=mark)|\\).)+)(?P=mark)"
 )
-_ATTRIBUTES = re.compile(r"\s*(?:(?:@[\w.]+(?:\([^()]*\))?|#?\[[^\]]*\])\s*)+")
+_ESCAPED_QUOTE = re.compile(r"\\(?=[\"'`])")
+# The start of an attribute; what its bracket holds can go on below the line.
+_ATTRIBUTE = re.compile(r"\s*(?:@[\w.]+|#?(?=\[))")
 _TEST_ATTRIBUTE = re.compile(
-    r"@(?:Test|ParameterizedTest|RepeatedTest)\b|\[(?:Fact|Theory|Test|TestCase|TestMethod)\b|#\[(?:\w+::)?test\b"
+    r"@(?:Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate)\b"
+    r"|[\[,]\s*(?:Fact|Theory|Test|TestCase|TestCaseSource|TestMethod|DataTestMethod)\b(?!\.)|#\[(?:\w+::)?test\b"
+)
+# A text that no quote closes ends with the line, so that a long one is read once.
+_BRACKET_OR_TEXT = re.compile(
+    r"\"(?:[^\"\\]|\\.)*(?:\"|\\?$)|'(?:[^'\\]|\\.)*(?:'|\\?$)|[()\[\]{}]"
 )
 _BEFORE_BRACKET = re.compile(r"(?<![\w`])(\w+|`[^`]+`)\s*(?:<[^()<>]*>)?\(")
 # A comment by which a linter, a type checker or a scanner passes over a line or a file.
@@ -2164,18 +2172,49 @@ def _is_off_mark(text: str, path: str) -> bool:
     return bool(ruby or _OFF_MARK.search(line))
 
 
+def _past_brackets(text: str, at: int, still: int) -> tuple[int, int]:
+    """The column behind the bracket that closes the last of the `still` open ones, and 0; else the line's
+    end and how many stay open. A bracket in a text between quotes does not count."""
+    for found in _BRACKET_OR_TEXT.finditer(text, at):
+        if found[0] in ("(", "[", "{"):
+            still += 1
+        elif found[0] in (")", "]", "}"):
+            still -= 1
+            if still <= 0:
+                return found.end(), 0
+    return len(text), still
+
+
 def _tests_in(lines: list[str]) -> set[str]:
-    """The name of each test that the lines of a file open."""
+    """The name of each test that the lines of a file open, but for one in a block comment that starts on a
+    line of its own."""
     names: set[str] = set()
     said = False  # by an attribute, on this line or above it, that the next function is a test
-    for text in lines:
-        if marks := _ATTRIBUTES.match(text):
-            said = said or _TEST_ATTRIBUTE.search(marks[0]) is not None
-            text = text[marks.end() :]
-        if not text.strip() or text.lstrip().startswith(_COMMENT_STARTS):
+    still = 0  # open brackets of an attribute below the one that said so
+    hidden = False  # by a block comment
+    ends = max((n for n, text in enumerate(lines) if "*/" in text), default=0)
+    for number, text in enumerate(lines):
+        if hidden:
+            hidden = "*/" not in text
+            continue
+        if still and _TEST_ATTRIBUTE.match(
+            text.lstrip()
+        ):  # the next test: one never closed
+            said, still = False, 0
+        at, still = _past_brackets(text, 0, still) if still else (0, 0)
+        while not still and (mark := _ATTRIBUTE.match(text, at)):
+            start, at = at, mark.end()
+            if text[at : at + 1] in ("(", "["):
+                at, still = _past_brackets(text, at, 0)
+            said = said or _TEST_ATTRIBUTE.search(text, start, at) is not None
+        text = text[at:]
+        opened = text.lstrip()
+        hidden = opened.startswith("/*") and "*/" not in opened and number < ends
+        still = still if said else 0
+        if still or not opened or opened.startswith(_COMMENT_STARTS):
             continue
         if found := _TEST_NAME.match(text):
-            names.add(found["name"] or found["text"])
+            names.add(found["name"] or _ESCAPED_QUOTE.sub("", found["text"]))
         elif said and (opened := _BEFORE_BRACKET.search(text)):
             names.add(opened[1])
         said = False
@@ -2188,6 +2227,7 @@ def _print_tests_gone(
     """One line for each test file of `read` with the tests that it held at the base and holds no more, but
     for those that another one gained: they moved there, and are only counted."""
     lost: dict[str, set[str]] = {}
+    new: dict[str, int] = {}
     gained: set[str] = set()
     for path in read:
         file = root / path
@@ -2199,14 +2239,15 @@ def _print_tests_gone(
             at = hunk.new_line - (1 if hunk.added else 0)
             before[at : at + len(hunk.added)] = hunk.removed
         here, there = _tests_in(now), _tests_in(before)
-        lost[path] = there - here
+        lost[path], new[path] = there - here, len(here - there)
         gained |= here - there
     for path, names in lost.items():
-        if gone := [harmless(_clip(name)) for name in sorted(names - gained)]:
+        if gone := [f'"{harmless(_clip(name))}"' for name in sorted(names - gained)]:
             rest = len(gone) - _TESTS_NAMED
             more = f" and {rest} more" if rest > 0 else ""
             print(
-                f"tests gone\t{harmless(path)}\t{', '.join(gone[:_TESTS_NAMED])}{more}"
+                f"tests gone or renamed\t{harmless(path)}\t{', '.join(gone[:_TESTS_NAMED])}{more}"
+                f"\t{new[path]} new in this file"
             )
     if moved := sum(len(names & gained) for names in lost.values()):
         print(f"tests that another changed test file holds now: {moved}")
@@ -2226,32 +2267,46 @@ def _print_silenced(
     max_rows: int,
 ) -> None:
     """Each comment by which the change newly silences a linter, a type checker or a scanner, one row for the
-    same words in one file. One whose words went from the same file is not new: its line changed around it.
-    One whose words went from another file moved, and is only counted."""
-    gone = Counter(
-        (hunk.path, said)
-        for hunk in hunks
-        for text in hunk.removed
-        if (said := _muting(text))
-    )
-    new: dict[tuple[str, str], list[int]] = defaultdict(list)
+    same words in one file. One whose words the same hunk took out is not new: its line changed around it.
+    One whose whole line went from another place moved, and is only counted. Blanks make no difference."""
+    new: dict[str, dict[int, tuple[str, str]]] = defaultdict(dict)
     for path, number, text in added:
         if said := _muting(text):
-            new[path, said].append(number)
+            new[path][number] = said, "".join(text.split())
     left: Counter[str] = Counter()
-    for (path, said), count in gone.items():
-        here = new.get((path, said), [])
-        kept = min(count, len(here))
-        del here[:kept]
-        left[said] += count - kept
+    for hunk in hunks:
+        lost = [text for text in hunk.removed if _muting(text)]
+        here = new[hunk.path]
+        stay: dict[str, deque[int]] = defaultdict(deque)
+        for number in range(
+            hunk.new_line, hunk.new_line + len(hunk.added) * bool(lost)
+        ):
+            if number in here:
+                stay["".join(here[number][0].split())].append(number)
+        for text in lost:
+            line = "".join(text.split())
+            if same := stay["".join(_muting(text).split())]:
+                # Of several, the line most like it from its start on; twenty are looked at.
+                alike = {
+                    n: len(os.path.commonprefix((here[n][1], line)))
+                    for n in islice(same, 20)
+                }
+                stayed = max(alike, key=lambda n: alike[n])
+                same.remove(stayed)
+                del here[stayed]
+            else:
+                left[line] += 1
     moved, rows = 0, list[str]()
-    for (path, said), lines in new.items():
-        went = min(len(lines), left[said])
-        left[said] -= went
-        moved += went
-        times = len(lines) - went
-        if not times:
-            continue
+    placed: dict[tuple[str, str], list[int]] = defaultdict(list)
+    for path, here in new.items():
+        for number, (said, line) in here.items():
+            if left[line]:
+                left[line] -= 1
+                moved += 1
+            else:
+                placed[path, said].append(number)
+    for (path, said), lines in placed.items():
+        times = len(lines)
         behind = [" ".join(part.split()) for part in _MUTE.split(said)]
         words = ["no reason"] if all(map(_ONLY_RULES.fullmatch, behind)) else []
         words += ["whole file"] if _WHOLE_FILE.search(said) else []
@@ -2606,25 +2661,37 @@ def _test_changes(
         "comment, so a "
         "data-driven pin, an assertion built by a helper and the later lines of a multi-line "
         "assertion are seen by their token lines only (a needle table shows in the other removed "
-        "lines count: open it by hand); stronger or weaker is not judged; a mark "
-        "that switches a test off (skip, xfail, only, Ignore and the like) is seen in its usual "
-        "forms; a test switched off by a setting, a condition, a return above its checks or a "
-        "file name is not, nor is a raised limit or a rule switched off in a settings file, nor a "
-        "mark whose own line stayed while the test under it was deleted; a gone test is known by "
-        "the name on its own line, or behind or below an attribute, so a renamed one counts as gone "
-        "and one of two that share a name does not; a comment that silences a check is listed for "
-        "every changed code file, in its usual forms, also inside a text; switched off? means an "
-        "identical mark was removed at the place "
-        "named, not that it stood on the same test: read the test at both places; "
-        "MOVED? means identical text was added elsewhere, not that it still guards "
-        "the same thing; what covers it now and the broken version are for the review to fill in "
-        "and stay UNKNOWN until read."
+        "lines count: open it by hand); stronger or weaker is not judged. MOVED? means identical text was "
+        "added elsewhere, not that it still guards the same thing; what covers it now and the broken version "
+        "are for the review to fill in and stay UNKNOWN until read.\n"
+        "LIMIT: a mark that switches a test off (skip, xfail, only, Ignore and the like) is seen in its usual "
+        "forms; a test switched off by a setting, a condition, a build tag, a return above its checks, a "
+        "later definition of its name or a file name is not, nor is a raised limit or a rule switched off in "
+        "a settings file, nor a mark whose own line stayed while the test under it was deleted. switched "
+        "off? means an identical mark was removed at the place named, not that it stood on the same test: "
+        "read the test at both places.\n"
+        "LIMIT: a gone test is known by the name on its own line, or behind or below an attribute, so a "
+        "renamed one counts as gone; one of two that share a name does not, and neither does one whose cases "
+        "stand before its name (it.each(...)), a sub-test (t.Run) or one named by a constant.\n"
+        "LIMIT: a comment that silences a check is listed for every changed code file, also inside a text, in "
+        "the forms of noqa, type: ignore, pyright: ignore, mypy: ignore-errors, nosec, pylint: disable, "
+        "eslint-disable, @ts-ignore, @ts-expect-error, @ts-nocheck, nolint, NOSONAR, rubocop: disable and "
+        "#pragma warning disable; another tool's (nosemgrep, biome-ignore, pragma: no cover, istanbul "
+        "ignore) and an attribute that silences one are not."
     )
 
 
 def _token(value: str) -> str:
     if not value:
         raise argparse.ArgumentTypeError("an assertion token cannot be empty")
+    return value
+
+
+def _name(value: str) -> str:
+    if not value.strip():
+        raise argparse.ArgumentTypeError(
+            "a name cannot be blank, as a variable that is not set gives it"
+        )
     return value
 
 
@@ -2668,7 +2735,7 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--base", action=_Once)
     parser.add_argument("--tip", action=_Once)
     parser.add_argument("--plan", action=_Once)
-    parser.add_argument("--symbol", action="append", default=[])
+    parser.add_argument("--symbol", action="append", default=[], type=_name)
     parser.add_argument("--roots", nargs="+", default=["."], type=_entry, action=_Once)
     parser.add_argument("--matrix", action=_Once)
     parser.add_argument("--max-symbols", type=int, default=150, action=_Once)
@@ -2700,15 +2767,18 @@ def _one_id(root: Path, name: str, kind: str) -> str | None:
 
 
 def _where_head_left(root: Path) -> tuple[str, str] | None:
-    """The commit where HEAD left the default branch of `origin`, and that branch, as
-    `review_weight.size_base` finds them; None where git does not know the branch, or HEAD shares no
-    commit with it, as in a shallow clone."""
+    """The commit where HEAD left the default branch of `origin`, as `review_weight.size_base` finds it,
+    and that branch with the number of commits since; None where git does not know the branch, or HEAD
+    shares no commit with it, as in a shallow clone."""
     asked = ("for-each-ref", "--format=%(symref)", "refs/remotes/origin/HEAD")
     branch = _git(root, *asked, ok=(0, 128)).decode("utf-8", "replace").strip()
     if not branch.startswith("refs/remotes/origin/"):
         return None
     parted = _git(root, "merge-base", "HEAD", branch, ok=(0, 1, 128)).decode().strip()
-    return (parted, branch.removeprefix("refs/remotes/")) if parted else None
+    if not parted:
+        return None
+    since = _git(root, "rev-list", "--count", f"{parted}..HEAD").decode().strip()
+    return parted, f"{branch.removeprefix('refs/remotes/')} ({since} commit(s) since)"
 
 
 def _names(paths: list[str]) -> str:

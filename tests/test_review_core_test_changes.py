@@ -493,7 +493,8 @@ def _case_limits(lines: list[str], facts: _Facts) -> list[str]:
     needed = (
         "token",
         "stronger or weaker is not judged",
-        "a test switched off by a setting, a condition, a return above its checks or a file name is not",
+        "a test switched off by a setting, a condition, a build tag, a return above its checks, a later "
+        "definition of its name or a file name is not",
         "nor is a raised limit or a rule switched off in a settings file",
         "a renamed one counts as gone",
         "a comment that silences a check is listed for every changed code file",
@@ -938,6 +939,9 @@ _MARK_LINES = (
     "test('adds', { skip: true }, () => {",
     "it('adds', { timeout: 5, only: true }, () => {",
     "test('adds', { skip: 'flaky' }, () => {",
+    "test('adds', { todo: true }, () => {",
+    "it('adds', { fails: true }, () => {",
+    "  t.todo('later');",
     "  t.skip();",
     "  t.skip('later');",
     '    Assert.Skip("later");',
@@ -1426,7 +1430,10 @@ def _where(row: _Row) -> tuple[str, int]:
 # Tests that are gone, and checks that were silenced.
 # ---------------------------------------------------------------------------------------------
 def _gone(run: _Run) -> list[str]:
-    heads = ("tests gone\t", "tests that another changed test file holds now: ")
+    heads = (
+        "tests gone or renamed\t",
+        "tests that another changed test file holds now: ",
+    )
     return [line for line in _section(run, 7) if line.startswith(heads)]
 
 
@@ -1446,6 +1453,16 @@ _TESTS_IN = {  # each test file with two tests, and the names that go when its s
         _CSHARP_TESTS.removesuffix("}\n").removesuffix(_DOUBLES),
         f"{_DOUBLES}}}\n",
         "Doubles",
+    ),
+    "tests/SumsTests.cs": (
+        "[Fact]\npublic void Adds()\n{\n}\n",
+        "[Theory]\n[InlineData(new[] { 1, 2 }, 3)]\n[InlineData(\n    new[] { 4 },\n    4)]\npublic void Sums(int[] a, int b)\n{\n}\n",
+        "Sums",
+    ),
+    "tests/RowsTest.java": (
+        "@Test void adds() {\n}\n",
+        '@ParameterizedTest\n@DisplayName("doubles (twice)")\n@CsvSource({\n    "1, 2",\n    "(, 4"\n})\nvoid doubles(int a, int b) {\n}\n',
+        "doubles",
     ),
     "tests/CalcTest.kt": (
         "@Test fun adds() {\n}\n",
@@ -1485,7 +1502,9 @@ def test_a_test_that_is_gone_is_named_in_each_language(
     first, second, name = _TESTS_IN[path]
     repo = _task_repo(tmp_path / "repo", {path: first + second}, {path: first})
     run = _run(repo)
-    assert _gone(run) == [f"tests gone\t{path}\t{name}"], run.lines
+    assert _gone(run) == [
+        f'tests gone or renamed\t{path}\t"{name}"\t0 new in this file'
+    ], run.lines
     _write(repo / path, f"{first}{second}\n")
     assert _gone(_run(repo)) == [], "the control: both are there"
 
@@ -1496,22 +1515,24 @@ _KEPT: _Cases = {
     "a whole file": (
         {"tests/test_a.py": _ONE + _TWO},
         {"tests/test_a.py": None},
-        ["tests gone\ttests/test_a.py\ttest_one, test_two"],
+        [
+            'tests gone or renamed\ttests/test_a.py\t"test_one", "test_two"\t0 new in this file'
+        ],
     ),
     "renamed": (
         {"tests/test_a.py": _ONE},
         {"tests/test_a.py": _ONE.replace("test_one", "test_first")},
-        ["tests gone\ttests/test_a.py\ttest_one"],
+        ['tests gone or renamed\ttests/test_a.py\t"test_one"\t1 new in this file'],
     ),
     "renamed below an attribute that stays": (
         {"tests/CalcTests.cs": _CSHARP_TESTS},
         {"tests/CalcTests.cs": _CSHARP_TESTS.replace("Adds", "Sums")},
-        ["tests gone\ttests/CalcTests.cs\tAdds"],
+        ['tests gone or renamed\ttests/CalcTests.cs\t"Adds"\t1 new in this file'],
     ),
     "while another file had one of that name before": (
         {"tests/test_a.py": _ONE + _TWO, "tests/test_b.py": _TWO},
         {"tests/test_a.py": _ONE, "tests/test_b.py": f"{_TWO}    assert three()\n"},
-        ["tests gone\ttests/test_a.py\ttest_two"],
+        ['tests gone or renamed\ttests/test_a.py\t"test_two"\t0 new in this file'],
     ),
     "moved to another file": (
         {"tests/test_a.py": _ONE + _TWO, "tests/test_b.py": "x = 1\n"},
@@ -1526,7 +1547,40 @@ _KEPT: _Cases = {
     "moved to a file that is no test": (
         {"tests/test_a.py": _ONE + _TWO, "src/app.py": "x = 1\n"},
         {"tests/test_a.py": _ONE, "src/app.py": f"x = 1\n{_TWO}"},
-        ["tests gone\ttests/test_a.py\ttest_two"],
+        ['tests gone or renamed\ttests/test_a.py\t"test_two"\t0 new in this file'],
+    ),
+    "put into a block comment": (
+        {"tests/a.test.ts": "it('one', () => {\n});\nit('two', () => {\n});\n"},
+        {"tests/a.test.ts": "it('one', () => {\n});\n/*\nit('two', () => {\n});\n*/\n"},
+        ['tests gone or renamed\ttests/a.test.ts\t"two"\t0 new in this file'],
+    ),
+    "a block comment that nothing closes is none": (
+        {"tests/test_a.py": _ONE},
+        {"tests/test_a.py": 'KEEP = """\n/*\n!/a\n"""\n\n' + _ONE},
+        [],
+    ),
+    "a formatter took another quote": (
+        {"tests/a.test.ts": "it('doesn\\'t add', () => {\n});\n"},
+        {"tests/a.test.ts": 'it("doesn\'t add", () => {\n});\n'},
+        [],
+    ),
+    "a row more, and the rows over lines now": (
+        {
+            "tests/CalcTest.java": '@ParameterizedTest\n@CsvSource({"1, 2"})\nvoid doubles(int a, int b) {\n}\n'
+        },
+        {
+            "tests/CalcTest.java": '@ParameterizedTest\n@CsvSource({\n    "1, 2",\n    "3, 6"\n})\nvoid doubles(int a, int b) {\n}\n'
+        },
+        [],
+    ),
+    "a bracket that no line closes costs one name at most": (
+        {
+            "tests/CalcTest.java": '@Test\n@CsvSource(textBlock = """\n    (1\n    """)\nvoid a() {\n}\n@Test\nvoid b() {\n}\n@Test\nvoid c() {\n}\n'
+        },
+        {
+            "tests/CalcTest.java": '@Test\n@CsvSource(textBlock = """\n    (1\n    """)\nvoid a() {\n}\n@Test\nvoid b() {\n}\n'
+        },
+        ['tests gone or renamed\ttests/CalcTest.java\t"c"\t0 new in this file'],
     ),
     "moved within its file": (
         {"tests/test_a.py": _ONE + _TWO},
@@ -1581,8 +1635,10 @@ def test_twelve_gone_tests_are_named_and_the_rest_is_counted(tmp_path: Path) -> 
     run = _run(
         _task_repo(tmp_path / "repo", {path: f"{whole}x = 1\n"}, {path: "x = 1\n"})
     )
-    named = ", ".join(f"test_{n:02}" for n in range(12))
-    assert _gone(run) == [f"tests gone\t{path}\t{named} and 2 more"]
+    named = ", ".join(f'"test_{n:02}"' for n in range(12))
+    assert _gone(run) == [
+        f"tests gone or renamed\t{path}\t{named} and 2 more\t0 new in this file"
+    ]
 
 
 def _silenced(run: _Run) -> list[str]:
@@ -1702,9 +1758,50 @@ _QUIET: _Cases = {
             "src/b.py": "import os  # noqa: F401\nimport re  # noqa: F401\n",
         },
         [
-            "silenced\tsrc/b.py:1\t# noqa: F401\tno reason",
+            "silenced\tsrc/b.py:2\t# noqa: F401\tno reason",
             "comments that silence a check and only moved: 1",
         ],
+    ),
+    "it stayed in one file and is new in another": (
+        {"src/a.py": "a = f(1)  # nosec\n", "src/b.py": "b = 1\n"},
+        {"src/a.py": "a = f(2)  # nosec\n", "src/b.py": "b = run(x)  # nosec\n"},
+        ["silenced\tsrc/b.py:1\t# nosec\tno reason"],
+    ),
+    "it went in one file, and another has it on other code": (
+        {"src/a.py": "a = f(1)  # nosec\n", "src/b.py": "b = 1\n"},
+        {"src/a.py": "a = f(1)\n", "src/b.py": "b = run(x)  # nosec\n"},
+        ["silenced\tsrc/b.py:1\t# nosec\tno reason"],
+    ),
+    "one went, and two other files have its line": (
+        {
+            "src/a.py": "import os  # noqa\n",
+            "src/b.py": "b = 1\n",
+            "src/c.py": "c = 1\n",
+        },
+        {
+            "src/a.py": None,
+            "src/b.py": "import os  # noqa\n",
+            "src/c.py": "import os  # noqa\n",
+        },
+        [
+            "silenced\tsrc/c.py:1\t# noqa\tno reason",
+            "comments that silence a check and only moved: 1",
+        ],
+    ),
+    "a new one above the one that stayed": (
+        {"src/a.py": "a = 1\nb = 2\nc = f(1)  # nosec\n"},
+        {"src/a.py": "a = run(x)  # nosec\nb = 2\nc = f(2)  # nosec\n"},
+        ["silenced\tsrc/a.py:1\t# nosec\tno reason"],
+    ),
+    "the same in one hunk": (
+        {"src/a.py": "b = 2\nc = f(1)  # nosec\n"},
+        {"src/a.py": "a = run(x)  # nosec\nc = f(2)  # nosec\n"},
+        ["silenced\tsrc/a.py:1\t# nosec\tno reason"],
+    ),
+    "a formatter set its blanks": (
+        {"src/a.py": "import os #noqa:F401\n"},
+        {"src/a.py": "import os  # noqa: F401\n"},
+        [],
     ),
     "eight times in one file": (
         {"src/a.py": "x = 1\n"},
@@ -1767,7 +1864,9 @@ def test_names_and_comments_are_written_without_control_characters(
     )
     run = _run(repo)
     assert "\x1b" not in run.result.stdout
-    assert _gone(run) == [rf"tests gone	{path}	a\x1b[31m"]
+    assert _gone(run) == [
+        rf'tests gone or renamed	{path}	"a\x1b[31m"	0 new in this file'
+    ]
     assert _silenced(run) == [rf"silenced	{path}:1	// @ts-ignore a\x1b[31mb"]
 
 

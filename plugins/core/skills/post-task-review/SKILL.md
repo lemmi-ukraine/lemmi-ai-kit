@@ -68,7 +68,7 @@ Owed only for:
 
 - What the change does: sign-in (a check of a session token too), permissions, secrets, money (a price too), personal data, deletion, a change of already stored data; or it prints a step that deletes, gives a right or shows a secret.
 - A file it touches: text that agents follow (AGENTS.md, CLAUDE.md, skills, rules, product prompts); a hook, pipeline, deploy, dependency or check settings file.
-- A weakened test or check; a new call that runs a program or text as code, or unpacks an object from outside.
+- A weakened test or check, a silenced one too; a new call that starts a program, or runs text or data as code (`eval`, `pickle.loads`).
 - Its size: more than 100 lines outside tests, or nothing but tests.
 
 The closing command knows only names and size: a reader it asks for is owed, and so is one it misses. Somebody else's written pull request review
@@ -81,11 +81,12 @@ Read ${CLAUDE_SKILL_DIR}/references/reader-brief.md and follow it: it is your wh
 Repository: <folder>
 Base: <commit before the work>
 Changed files: <paths>
-Report: <first that has an .ai/: main checkout (more than tmp/, handoffs/ in it, if a team project lists it), that team project, folder around it; else main checkout>/.ai/tmp/readers/<slug>.md
+Report: <folder>/.ai/tmp/readers/<slug>.md
 The person's words: "<words>"
 ```
 
-Several repositories: Repository, Base and Changed files once for each.
+`<folder>` is the main checkout. No `.ai/` there, or a team project lists it, or unsure: run the closing command first, and its line `Faults: no list at`
+names the folder. Several repositories: Repository, Base and Changed files once for each.
 
 Cannot start one? Ask for a new session or a waiver. Fix what it proves, or send it your proof against a finding. Only the reader writes the verdict,
 and a new one after every later edit. After two rounds the open findings go to the person. Only a person may waive the reader:

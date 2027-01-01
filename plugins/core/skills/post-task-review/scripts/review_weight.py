@@ -876,6 +876,8 @@ TEST_FILE = re.compile(
 # such a folder still is (`reader_kind`).
 TEST_FOLDER = re.compile(r"(^|/)(tests?|__tests__|spec)/")
 SETTINGS_FILE = re.compile(r"\.(json|toml|ya?ml|cfg|lock)$")
+# The whole line: a file written on one line holds more than its version there.
+VERSION_LINE = re.compile(r'\s*"?version"?\s*[:=]\s*"?[^"\s,{}]*"?\s*(?:,\s*)?(?:#.*)?')
 BINARY_PROBE = 8000  # bytes git reads for a NUL before it calls a file binary
 GIVE_BASE = "give --base <commit before the work>"
 
@@ -940,8 +942,7 @@ def only_version(folder: Path, base: str, tip: str | None, path: str) -> bool:
     old = [line[1:] for line in body if line[0] == "-"]
     new = [line[1:] for line in body if line[0] == "+"]
     return len(old) == len(new) > 0 and all(
-        '"version"' in line or line.lstrip().startswith("version")
-        for line in (*old, *new)
+        VERSION_LINE.fullmatch(line) for line in (*old, *new)
     )
 
 
@@ -1172,9 +1173,10 @@ READER_KINDS: tuple[tuple[str, re.Pattern[str]], ...] = (
         CHECK_SETTINGS,
         re.compile(
             _NO_TEST_DATA
-            + r"(pytest\.ini|tox\.ini|\.coveragerc|(jest|vitest|playwright)[^/]*\.config\.\w+"
+            + r"(\.?pytest\.(ini|toml)|tox\.ini|\.coveragerc|(jest|vitest|playwright)[^/]*\.config\.\w+"
             r"|\.?(ruff\.toml|mypy\.ini)|tsconfig[^/]*\.json|\.eslintrc[^/]*|\.eslintignore"
-            r"|eslint\.config\.\w+|\.golangci\.(ya?ml|toml|json)|\.(semgrep|gitleaks|trivy)ignore)$"
+            r"|eslint\.config\.\w+|\.golangci\.(ya?ml|toml|json)|\.(semgrep|gitleaks|trivy)ignore"
+            r"|\.gitattributes)$"  # a mark there takes a file's lines out of every diff and of the size
         ),
     ),
 )

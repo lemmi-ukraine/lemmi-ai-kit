@@ -4682,7 +4682,10 @@ def test_committed_and_uncommitted_work_are_read_together(
     _git(repo, "fetch", "-q")
     run = _run(repo)
     assert run.result.returncode == 0, run.lines
-    assert run.lines[0] == f"review_core: base={began[:7]}, where HEAD left origin/main"
+    since = 2 if all_committed else 1
+    assert run.lines[0] == (
+        f"review_core: base={began[:7]}, where HEAD left origin/main ({since} commit(s) since)"
+    )
     assert _listed(run) == {"tests/test_app.py", "src/app.py", "src/fresh.py"}
     removed = [
         x for x in _section(run, 7) if x.startswith("REMOVED\ttests/test_app.py")
@@ -4712,7 +4715,8 @@ def test_where_head_left_the_default_branch_is_found(
     _commit(repo, "done")
     run = _run(repo)
     assert (run.result.returncode, _listed(run)) == (0, {"src/done.py"}), run.lines
-    want = f"review_core: base={began[:7]}, where HEAD left origin/{branch}"
+    left = f"where HEAD left origin/{branch} (1 commit(s) since)"
+    want = f"review_core: base={began[:7]}, {left}"
     assert run.lines[0] == want
 
 
@@ -4765,7 +4769,9 @@ def test_work_on_another_branch_needs_its_start_by_hand(tmp_path: Path) -> None:
         _git(repo, "switch", "-q", "-c", branch)
         _write(repo / "src" / f"{branch}.py", f"{branch.upper()} = 1\n")
         _commit(repo, branch)
-    assert _listed(_run(repo)) == {"src/lower.py", "src/upper.py"}
+    whole = _run(repo)
+    assert _listed(whole) == {"src/lower.py", "src/upper.py"}
+    assert whole.lines[0].endswith("(2 commit(s) since)"), "one of them is not ours"
     lower = _git(repo, "rev-parse", "lower").strip()
     run = _run(repo, "--base", "lower")
     assert _listed(run) == {"src/upper.py"}, run.lines
@@ -4806,6 +4812,13 @@ def test_before_a_change_a_given_name_lists_its_readers(tmp_path: Path) -> None:
     lines = _section(run, 3)
     assert any(x.startswith("alpha (given): ") for x in lines), lines
     assert any(x.startswith("  UNKNOWN\tsrc/user.py\t") for x in lines), lines
+
+
+def test_a_blank_name_is_refused(tmp_path: Path) -> None:
+    """An unset variable gives one, and with it a run over nothing ended with exit 0."""
+    run = _run(_base_repo(tmp_path / "repo"), "--symbol", "")
+    assert run.result.returncode == 2, run.lines
+    assert "--symbol: a name cannot be blank" in run.result.stderr
 
 
 # --- a change that the working tree is not: --tip -----------------------------------------------

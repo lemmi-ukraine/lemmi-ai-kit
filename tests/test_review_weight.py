@@ -1703,6 +1703,9 @@ _KINDS = [
             "tests/conftest.py",
             "app/tests/unit/conftest.py",
             "pytest.ini",
+            ".pytest.ini",
+            "pytest.toml",
+            ".pytest.toml",
             "tox.ini",
             ".coveragerc",
             "jest.config.js",
@@ -1719,10 +1722,14 @@ _KINDS = [
             ".eslintignore",
             "eslint.config.js",
             ".golangci.yml",
+            ".golangci.yaml",
             ".golangci.toml",
+            ".golangci.json",
             ".semgrepignore",
             ".gitleaksignore",
             ".trivyignore",
+            ".gitattributes",
+            "src/.gitattributes",
         )
     ),
     *(
@@ -1756,7 +1763,9 @@ _KINDS = [
     ("Jenkinsfile.release", "pipeline and deploy"),
     ("deploy.sh", "pipeline and deploy"),
     ("scripts/deploy-all.ps1", "pipeline and deploy"),
+    ("scripts/deploy.bash", "pipeline and deploy"),
     ("serverless.yml", "pipeline and deploy"),
+    ("serverless.yaml", "pipeline and deploy"),
     ("fly.toml", "pipeline and deploy"),
     *(
         (path, "dependency files")
@@ -1794,6 +1803,8 @@ _KINDS = [
     # A page or a picture beside the migrations changes no data.
     ("app/migrations/README.md", None),
     ("db/migrate/schema.png", None),
+    ("db/migrate/plan.rst", None),
+    ("db/migrate/schema.SVG", None),
     ("app/migrations/CLAUDE.md", _AGENTS),
 ]
 
@@ -1951,6 +1962,22 @@ def test_a_conftest_is_tried_in_a_test_folder_too_and_its_lines_do_not_count(
     for size in (untracked, committed, weight.measure(root, base, [])):
         assert (size.tests, size.lines, size.tried) == (True, 0, ["tests/conftest.py"])
         assert weight.reader_kinds(size) == [(_CHECKS, "tests/conftest.py")]
+
+
+def test_a_settings_file_on_one_line_is_tried_when_more_than_its_version_changed(
+    tmp_path: Path,
+) -> None:
+    """`.vscode/tasks.json` always holds a version: on one line with it a changed command was taken for a
+    version line. A version line of its own is the control."""
+    root, _ = _seeded(tmp_path)
+    weight = _weight_module()
+    one = '{"version": "2.0.0", "tasks": [{"label": "x", "command": "%s"}]}\n'
+    _write(root, ".vscode/tasks.json", one % "true")
+    _write(root, "package.json", '{\n  "version": "1.0.0",\n  "name": "a"\n}\n')
+    base = _committed(root)
+    _write(root, ".vscode/tasks.json", one % "false")
+    _write(root, "package.json", '{\n  "version": "1.0.1",\n  "name": "a"\n}\n')
+    assert weight.measure(root, base, []).tried == [".vscode/tasks.json"]
 
 
 def _prompts(tmp_path: Path, text: str) -> list[str]:

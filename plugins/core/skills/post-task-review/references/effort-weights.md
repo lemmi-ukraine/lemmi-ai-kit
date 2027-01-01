@@ -209,7 +209,8 @@ session picks for itself becomes the default.
    `start` counts), and from 300 lines on prints `Size: … more than a small task` above the last line: the
    same number as in section 2, but text files count here, and the line ends `Owed: the full closing
    review`. A file that the change itself marks as binary in `.gitattributes` counts its lines; one that was
-   marked before, such as a generated file, counts none. `Size: could not measure: …` names what is
+   marked before, such as a generated file, counts none, and neither does one that git takes for binary by its
+   bytes (a picture, text in UTF-16, code with a NUL byte in it): read such a code file yourself. `Size: could not measure: …` names what is
    missing and what to give, most often `--base <commit
    before the work>`, and owes the same. Work of the task that is already on the default branch counts only
    when a start record holds this worktree: with no record anywhere, no `Size:` line says that it was not
