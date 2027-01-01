@@ -81,9 +81,11 @@ placeholders; do not improvise leaner prompts — the guardrails in them are the
   fork's above all: `git fetch <url of the link's repository> <baseRefOid>` brings it. In a
   fork's clone, read a branch's `<ref>` as `branch-diff-review` step 1 does.
 - Build a **review profile** — the domain-specific bar for this repo. **Start from
-  the team's review-rules register** (`.ai/review-rules.md`) when it exists: read it
-  whole, and each rule block that is not retired enters the profile as written, with
-  its id and severity (the commented-out block showing the shape is not a rule). Its
+  the team's review-rules register** (`.ai/review-rules.md`) when there is one: read it
+  whole, as it stood before the change
+  ([which version](../pr-review-concise/references/reading-the-change.md#which-version-of-the-rules-counts)),
+  and name that version in the report. Each rule block that is not retired enters the profile
+  as written, with its id and severity (the commented-out block showing the shape is not a rule). Its
   owner already accepted those rules, so they skip the filter below. Then mine
   `CLAUDE.md`, `AGENTS.md`, the learnings store (`.ai/learnings/`), and nearby docs for invariants the
   register does not cover. Keep a mined candidate only if ALL hold (DoorDash's profile filter):

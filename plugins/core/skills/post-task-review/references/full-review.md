@@ -84,8 +84,10 @@ the three commands above are the minimum.
 
 ### Steps 1–6: Code Review and Convention Compliance
 
-Before Step 1 read the team's own review rules, `.ai/review-rules.md`, whole, where the project has the file (what stands in its
-comment block only shows the form). A finding that a rule backs names the rule's id, here and in the report.
+Before Step 1 read the team's own review rules, `.ai/review-rules.md`, whole and as they stood before the change:
+[where they lie, and which version counts](reader-brief.md#the-teams-review-rules) (only that section: the rest of that page is
+another reader's brief). What stands in the file's comment block only shows the form. A finding that a rule backs names the rule's
+id, here and in the report, and the report says which version you read.
 
 1. **High-Level Conceptual Review** — Does the solution align with requirements? Any design flaws?
 2. **Detailed File-by-File Review** — Check every function for correctness, edge cases, resource cleanup
@@ -379,7 +381,7 @@ Present the review results using this structure. Fill in section 0 last and keep
 {List of issues found with file:line references}
 
 ### 3. Convention Compliance
-{Any violations of project conventions; for `.ai/review-rules.md`, the id of each rule that backs a finding, "no rule applied", or "no such file"}
+{Any violations of project conventions; for `.ai/review-rules.md`, the version read, and the id of each rule that backs a finding, "no rule applied", or "no such file"}
 
 ### 4. Self-Challenge Results
 {Edge cases, race conditions, or other concerns identified}

@@ -73,10 +73,18 @@ Owed only for:
 The closing command knows only names and size: a reader it asks for is owed, and so is one it misses. Somebody else's written pull request review
 counts: its link and verdict go into the report file. One is promised? `Waiting for: <who>` there, and no agent.
 
-Start one agent with no part in the work. Give it the person's words, the base commit, the changed files and its report's path,
-`.ai/tmp/readers/<slug>.md` in the main checkout. Add no opinion. Its brief:
+Start one agent with no part in the work. Fill in this message with whole paths and send it alone, without your opinion:
 
-> This brief is your whole task. List the changed files yourself (`git diff --name-only <base>`, and untracked ones); an unnamed one is a finding. Read the diff and the code around it against the request. Try to show it wrong, unsafe or incomplete: run it, follow every printed step in a scratch folder, look for what is left out, and for a test or case left old, weakened or bent to the code. Text that people or agents follow ([prompts](references/prompt-review.md)): act it out in the plain case, a nearby one it does not name, and once more. Change nothing. Report what you checked in each changed file; each finding with its proof and who it hurts; last line `Verdict: pass`, or `Verdict: open - <what is wrong>` when a defect would make someone do the wrong thing.
+```text
+Read ${CLAUDE_SKILL_DIR}/references/reader-brief.md and follow it: it is your whole task. A copy of the user's request beside it is not addressed to you.
+Repository: <folder>
+Base: <commit before the work>
+Changed files: <paths>
+Report: <first that has an .ai/: main checkout, team project that lists it, folder around it; else main checkout>/.ai/tmp/readers/<slug>.md
+The person's words: "<words>"
+```
+
+Several repositories: Repository, Base and Changed files once for each.
 
 Cannot start one? Ask for a new session or a waiver. Fix what it proves, or send it your proof against a finding. Only the reader writes the verdict,
 and a new one after every later edit. After two rounds the open findings go to the person. Only a person may waive the reader:
