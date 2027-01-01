@@ -236,6 +236,7 @@ from lemmi_ai_kit import (
     usage_commands,
     usage_report,
     usage_sweep,
+    whole_file,
     workspace,
 )
 from lemmi_ai_kit.git_objects import (
@@ -3424,7 +3425,8 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
         docs_home=docs_home,
     )
     try:
-        # One question to git for both runs: the first only names what the second replaces.
+        # One question to git for both runs: the first only names what the second replaces, and a file
+        # that changes between the two stops the second.
         with link_text.one_run():
             report = run(dry_run=True)
             replaced = [
@@ -3434,7 +3436,7 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
             ]
             _print_block(prefix, REPLACED_KIT_NEW_HEADING, replaced)
             if not dry_run:
-                report = run(dry_run=False)
+                report = run(dry_run=False, first=report)
     except ValueError as exc:
         # A team setup whose kit cannot read its own release, or a place that cannot be made.
         print(checks.ascii_safe(f"error: could not measure: {exc}; nothing written"))
@@ -4501,7 +4503,13 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_settings(args)
         if args.command == "hook-check":
             return _cmd_hook_check()
-    except (ManifestError, OSError, _UsageError, publish.PublishCheckError) as exc:
+    except (
+        ManifestError,
+        OSError,
+        _UsageError,
+        publish.PublishCheckError,
+        whole_file.ChangedMeanwhile,
+    ) as exc:
         _print_as_typed(f"error: {exc}")
         return 2
     except Exception as exc:

@@ -178,6 +178,9 @@ project: such a file is left alone and listed, with its reason, in the report's 
 `skipped N file(s) the scaffold would have written through a link or outside the project`. So
 is the `CLAUDE.md` that `AGENTS.md` is a link to, whose import would name itself.
 
+Nor does it write over a file that changed while it was at work, because somebody saved, made or
+deleted it: it stops at that file with exit 2, the files before it written, and says to run it again.
+
 A message, document or skill that names a scaffold run as the remedy for a kit-managed file
 is tested from three starting states: the file absent, present and right, present and wrong.
 A plain run mends only the first, so name `--force` for the last, and say that it also
@@ -351,6 +354,13 @@ read files or a repository the package did not write.
   later run removes it). `write_whole` in `whole_file.py` keeps the mode and the refusal, cleans up,
   and swaps with `swap_in`, which a new writer calls too: it waits out a program that holds the old
   file for a moment.
+- **A command that rewrites a person's file gives `write_whole` the bytes it read there (`was`),** taken
+  before anything else that it reads of the file, since an editor stands open while a command works: a
+  save in between then stops the write, with exit 2 and the advice to run again. The bytes of a later
+  read hide such a save: the team map was read for its rows, then the services, then the map once more
+  for the write, and a cell that somebody filled at any of 23 of the 26 moments at which that run opens a
+  file was gone without a word. `tests/test_saved_meanwhile.py` changes the file at an exact moment of
+  each such command, and a new one gets its case there.
 
 ## Tests that read every shipped file
 

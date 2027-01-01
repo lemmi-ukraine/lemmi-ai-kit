@@ -1,4 +1,5 @@
-"""Write a file whole or not at all: to a temporary file beside it, which then takes its place."""
+"""Write a file whole or not at all: to a temporary file beside it, which then takes its place. A file
+that changed since the caller read it is not written (`ChangedMeanwhile`)."""
 
 from __future__ import annotations
 
@@ -8,11 +9,39 @@ import stat
 import sys
 import time
 from pathlib import Path
+from types import EllipsisType
 
 # The temporary file is named `.<name>.<process id>` plus this suffix, so two runs never share one.
 _TEMPORARY_SUFFIX = ".lemmi-tmp"
 # The pauses before a refused swap is asked again, in seconds: under a third of a second in all.
 SWAP_WAITS = (0.02, 0.04, 0.08, 0.16)
+# What a command says of a file that it leaves alone for this reason: saved, made and deleted alike, since
+# each is somebody's act, and the next run goes by it.
+CHANGED = (
+    "it changed while this command was at work, so it stays as it is now; run the command "
+    "again"
+)
+
+
+class ChangedMeanwhile(Exception):
+    """The file at `path` is not as the caller read it, and nothing was written to it. No `OSError`: the
+    system refused nothing, and a command says something else of it (`CHANGED`), with exit 2."""
+
+    def __init__(self, path: Path) -> None:
+        super().__init__(f"{path}: {CHANGED}")
+        self.path = path
+
+
+def stop_if_changed(path: Path, was: bytes | None) -> None:
+    """Raise `ChangedMeanwhile` unless the file at `path` is still as the caller read it: a plain file
+    that holds the bytes `was`, or no file where `was` is None."""
+    try:
+        plain = stat.S_ISREG(os.lstat(path).st_mode)
+        same = plain and path.read_bytes() == was
+    except FileNotFoundError:
+        same = was is None
+    if not same:
+        raise ChangedMeanwhile(path)
 
 
 def _last_write(path: str | os.PathLike[str]) -> tuple[int, int] | None:
@@ -59,9 +88,17 @@ def remove_held(path: Path) -> None:
     path.unlink(missing_ok=True)
 
 
-def write_whole(dest: Path, content: bytes) -> None:
+def write_whole(
+    dest: Path, content: bytes, was: bytes | None | EllipsisType = ...
+) -> None:
     """Make `content` the bytes of the file `dest`, in a folder that exists. A link at `dest` is
     replaced, not followed: a caller that must keep it asks first.
+
+    A command that rewrites a person's file gives the bytes it read there as `was`, None where there
+    was no file. A file that is not so any more, as after a save, stays as it is, and
+    `ChangedMeanwhile` is raised (`stop_if_changed`). That is asked last, when the new file is
+    complete. What is saved in the instant between the answer and the swap is lost all the same, since
+    a swap does not compare. Without `was`, for a file of the kit's own, nothing is asked.
 
     The bytes go to a temporary file beside the destination, created exclusively, so nothing
     already at that name, a link included, is written through; it then replaces the
@@ -71,6 +108,12 @@ def write_whole(dest: Path, content: bytes) -> None:
     bits. A folder that refuses the temporary file stops the run with an error that names the
     destination. On any error after the temporary file was made, a Ctrl-C included, it is
     removed and the error raised again; nothing this run did not make is removed.
+
+    The new copy of an existing file is made for its owner alone and gets the old file's permission
+    bits before its first byte, so who may not read the old file cannot read the new one while it is
+    written. Windows keeps who may read a file in an access list, which no permission bit changes: there
+    the new file has the list of its folder from the start, and one that the old file had of its own is
+    lost with the swap.
     """
     mode: int | None = None
     if dest.exists():
@@ -82,7 +125,8 @@ def write_whole(dest: Path, content: bytes) -> None:
     if sys.platform == "win32":
         flags |= os.O_BINARY  # else the C runtime writes each LF as CRLF
     try:
-        handle = os.open(temporary, flags, 0o666)
+        # A file that was not there keeps what the umask leaves it, so it is made with that.
+        handle = os.open(temporary, flags, 0o666 if mode is None else 0o600)
     except FileExistsError:
         raise  # what sits at the temporary file's name is what the user must look at
     except OSError as error:
@@ -90,10 +134,18 @@ def write_whole(dest: Path, content: bytes) -> None:
         raise type(error)(error.errno, error.strerror, str(dest)) from error
     try:
         with os.fdopen(handle, "wb") as stream:
+            if mode is not None:
+                os.chmod(temporary, mode)
             stream.write(content)
-        if mode is not None:
-            os.chmod(temporary, mode)
-        swap_in(temporary, dest)
+        if not isinstance(was, EllipsisType):
+            stop_if_changed(dest, was)
+        try:
+            swap_in(temporary, dest)
+        except PermissionError:
+            # An editor can hold the file as it saves it. Then the change is what stopped the swap.
+            if not isinstance(was, EllipsisType):
+                stop_if_changed(dest, was)
+            raise
     except BaseException:
         # A Ctrl-C too: the name holds the process id, so no later run would remove the file.
         temporary.unlink(missing_ok=True)

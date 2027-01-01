@@ -4,6 +4,9 @@ rest: a refused replace, an interrupt, a link at the temporary name, the mode, a
 
 The swap of the new file for the old one is tried again while another program holds the old one,
 in every writer of the kit that swaps a file in.
+
+A file that is no longer as the caller read it stays as it is. tests/test_saved_meanwhile.py holds that
+for each command that rewrites a person's file.
 """
 
 from __future__ import annotations
@@ -15,6 +18,7 @@ import errno
 import importlib.util
 import io
 import os
+import stat
 import subprocess
 import sys
 import time
@@ -34,7 +38,7 @@ from lemmi_ai_kit.usage_sweep import (
     run_extractor,
     write_status,
 )
-from lemmi_ai_kit.whole_file import write_whole
+from lemmi_ai_kit.whole_file import ChangedMeanwhile, write_whole
 
 OLD = b"the old page\n"
 NEW = b"a line of the new page\n" * 100
@@ -78,6 +82,60 @@ def test_a_write_makes_the_file_and_replaces_it_and_leaves_nothing_beside_it(
         assert os.listdir(tmp_path) == ["page.md"]
 
 
+def test_the_new_file_has_the_old_ones_rights_before_it_has_a_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It is made for its owner alone, so nobody who may not read the old file can open it at any moment.
+    A new page is made with what the umask leaves, which it keeps. On Windows the mode says only whether a
+    file may be written, so there the test holds what is asked for, and the order."""
+    path = tmp_path / "page.md"
+    steps: list[tuple[str, int, int]] = []
+    make, set_rights, swap = os.open, os.chmod, os.replace
+
+    def made(file: str | os.PathLike[str], flags: int, mode: int) -> int:
+        steps.append(("made", 0, mode))
+        return make(file, flags, mode)
+
+    def noted(step: str, file: str | os.PathLike[str]) -> None:
+        status = os.stat(file)
+        steps.append((step, status.st_size, stat.S_IMODE(status.st_mode)))
+
+    def rights(file: str | os.PathLike[str], mode: int) -> None:
+        noted("rights", file)
+        set_rights(file, mode)
+
+    def swapped(file: str | os.PathLike[str], onto: str | os.PathLike[str]) -> None:
+        noted("swapped", file)
+        swap(file, onto)
+
+    old_umask = os.umask(0o022)
+    # Replaces functions to note the new file at each step (AGENTS.md, Testing model): each passes its
+    # call on.
+    with monkeypatch.context() as patched:
+        patched.setattr(os, "open", made)
+        patched.setattr(os, "chmod", rights)
+        patched.setattr(os, "replace", swapped)
+        try:
+            write_whole(path, OLD)
+            first = [*steps]
+            set_rights(path, 0o640)
+            steps.clear()
+            write_whole(path, NEW)
+        finally:
+            os.umask(old_umask)
+
+    posix = sys.platform != "win32"
+    assert first == [
+        ("made", 0, 0o666),
+        ("swapped", len(OLD), 0o644 if posix else 0o666),
+    ]
+    assert steps == [
+        ("made", 0, 0o600),
+        ("rights", 0, 0o600 if posix else 0o666),
+        ("swapped", len(NEW), 0o640 if posix else 0o666),
+    ]
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="the size limit is POSIX")
 @pytest.mark.parametrize(
     ("writer", "left"),
@@ -104,6 +162,97 @@ def test_a_write_that_stops_half_way_leaves_the_old_file_whole(
     assert (done.returncode, done.stderr) == (errno.EFBIG, b"")
     assert path.read_bytes() == left
     assert os.listdir(folder) == ["page.md"]
+
+
+# --- a file that changed since the caller read it ---------------------------------------------
+
+
+@pytest.mark.parametrize("was", [OLD, None], ids=["the old page", "no page"])
+def test_a_file_that_is_as_the_caller_read_it_is_written(
+    tmp_path: Path, was: bytes | None
+) -> None:
+    path = tmp_path / "page.md"
+    if was is not None:
+        path.write_bytes(was)
+    write_whole(path, NEW, was=was)
+    assert path.read_bytes() == NEW and os.listdir(tmp_path) == ["page.md"]
+
+
+def _saved(path: Path) -> None:
+    path.write_bytes(SAVED.encode())
+
+
+def _a_folder(path: Path) -> None:
+    path.unlink()
+    path.mkdir()
+
+
+def _a_link(path: Path) -> None:
+    """The file moved, and a link that leads to it: the text behind the name is the same."""
+    moved = path.rename(path.with_name("moved.md"))
+    try:
+        path.symlink_to(moved.name)
+    except OSError as error:
+        pytest.skip(f"no symlink here ({type(error).__name__})")
+
+
+@pytest.mark.parametrize(
+    ("was", "change"),
+    [
+        pytest.param(OLD, _saved, id="saved"),
+        pytest.param(OLD, Path.unlink, id="deleted"),
+        pytest.param(None, _saved, id="made"),
+        pytest.param(OLD, _a_link, id="a link now"),
+        pytest.param(OLD, _a_folder, id="a folder now"),
+    ],
+)
+def test_a_file_that_changed_since_the_caller_read_it_stays_as_it_is(
+    tmp_path: Path, was: bytes | None, change: Callable[[Path], None]
+) -> None:
+    """A deletion is somebody's act too: the caller's text was made from a file that is gone."""
+    path = tmp_path / "page.md"
+    if was is not None:
+        path.write_bytes(was)
+    change(path)
+    held = {
+        each.name: (stat.S_IFMT(os.lstat(each).st_mode), each.stat().st_mtime_ns)
+        for each in tmp_path.iterdir()
+    }
+
+    with pytest.raises(ChangedMeanwhile) as raised:
+        write_whole(path, NEW, was=was)
+
+    assert raised.value.path == path and str(path) in str(raised.value)
+    assert held == {
+        each.name: (stat.S_IFMT(os.lstat(each).st_mode), each.stat().st_mtime_ns)
+        for each in tmp_path.iterdir()
+    }
+
+
+def test_a_file_saved_while_the_swap_waits_is_told_as_changed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An editor that holds the file as it saves it has the swap refused first. What the person needs to
+    know is that the file changed, not that the system refused something."""
+    path = tmp_path / "page.md"
+    path.write_bytes(OLD)
+    refused = _refuse(monkeypatch, path, times=2, save=SAVED)
+    with pytest.raises(ChangedMeanwhile):
+        write_whole(path, NEW, was=OLD)
+    assert len(refused) == 1 and path.read_text(encoding="utf-8") == SAVED
+    assert os.listdir(tmp_path) == ["page.md"]
+
+
+def test_a_swap_that_stays_refused_is_told_as_the_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The file is as the caller read it, so nothing but the refusal is to be said."""
+    path = tmp_path / "page.md"
+    path.write_bytes(OLD)
+    _refuse(monkeypatch, path, times=1000)
+    with pytest.raises(PermissionError, match="the test refuses the call"):
+        write_whole(path, NEW, was=OLD)
+    assert path.read_bytes() == OLD and os.listdir(tmp_path) == ["page.md"]
 
 
 # --- a swap another program blocks ------------------------------------------------------------

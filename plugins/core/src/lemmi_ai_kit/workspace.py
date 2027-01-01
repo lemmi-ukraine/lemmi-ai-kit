@@ -42,7 +42,8 @@ bytes a file would hold with each block in place, replacing a block where it sta
 the blocks it is told to remove, and keeping every other byte, line endings included;
 `write_file` writes them through the guard, `make_folder` makes the map file's folder through
 it, and `remove_file` removes the map file through it on the way back to the old layout, after
-which `remove_empty_folder` removes the folder when the map file was all it held. A broken or
+which `remove_empty_folder` removes the folder when the map file was all it held. A file that changed
+since its caller read it is neither written nor removed. A broken or
 repeated marker is could not measure, so nothing is written over a block it cannot find, and so
 is a git merge conflict (`merge_conflict`): any in a map file, which only the kit writes, with
 the recovery that takes the file from one side; and in a file the team also writes by hand, one
@@ -108,7 +109,12 @@ from lemmi_ai_kit.spec_tables import (
     shown,
     split_values,
 )
-from lemmi_ai_kit.whole_file import write_whole
+from lemmi_ai_kit.whole_file import (
+    CHANGED,
+    ChangedMeanwhile,
+    stop_if_changed,
+    write_whole,
+)
 
 TEAM_MAP = "team-map"
 OVERVIEW = "workspace-overview"
@@ -1866,11 +1872,12 @@ def _inserted(
     return [*lines[:at], *_new(piece), *rest]
 
 
-def write_file(workspace: Path, path: Path, data: bytes) -> int:
+def write_file(workspace: Path, path: Path, data: bytes, was: bytes | None) -> int:
     """Write `data` to `path` through the guard and return the file's size on disk; a path
-    that resolves outside the workspace is could not measure and never opened. A write that
-    stops leaves the file as it was, except a file with a second name (a hard link), which is
-    written in place."""
+    that resolves outside the workspace is could not measure and never opened. So is a file that no
+    longer holds `was`, the bytes that the caller read there, None for no file: it stays as it is. A
+    write that stops leaves the file as it was, except a file with a second name (a hard link), which
+    is written in place."""
     opened = guard(workspace, path).path
     if opened is None:
         raise CouldNotMeasure(path, None, NOT_OPENED)
@@ -1878,10 +1885,13 @@ def write_file(workspace: Path, path: Path, data: bytes) -> int:
         if opened.exists() and opened.stat().st_nlink > 1:
             # `write_whole` renames, which would leave the old text under the other name, such
             # as a `CLAUDE.md` that is a hard link of `AGENTS.md`.
+            stop_if_changed(opened, was)
             opened.write_bytes(data)
         else:
-            write_whole(opened, data)
+            write_whole(opened, data, was)
         return os.path.getsize(opened)
+    except ChangedMeanwhile:
+        raise CouldNotMeasure(path, None, CHANGED) from None
     except OSError as error:
         raise CouldNotMeasure(
             path, None, f"the file could not be written ({type(error).__name__})"
@@ -1920,14 +1930,18 @@ def make_folder(workspace: Path, path: Path) -> bool:
     return True
 
 
-def remove_file(workspace: Path, path: Path) -> None:
+def remove_file(workspace: Path, path: Path, was: bytes | None) -> None:
     """Remove the file at `path` through the guard; a path that resolves outside the workspace is
-    could not measure and never touched, and so is one the system refuses to remove."""
+    could not measure and never touched, and so is one the system refuses to remove, and one that no
+    longer holds `was`, the bytes that the caller read there."""
     opened = guard(workspace, path).path
     if opened is None:
         raise CouldNotMeasure(path, None, NOT_OPENED)
     try:
+        stop_if_changed(opened, was)
         opened.unlink()
+    except ChangedMeanwhile:
+        raise CouldNotMeasure(path, None, CHANGED) from None
     except OSError as error:
         raise CouldNotMeasure(
             path, None, f"the file could not be removed ({type(error).__name__})"

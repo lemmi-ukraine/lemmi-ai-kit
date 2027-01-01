@@ -586,12 +586,13 @@ def _baselined(
     freshness = report.freshness
     unknown = freshness is not None and freshness.count(provenance.State.UNKNOWN) > 0
     try:
+        was = accepted_findings.held(root, place)
         accepted = accepted_findings.read(root, place)
         if mode is accepted_findings.Mode.WRITE:
             if unknown:
                 return stopped
             done = accepted_findings.merge(keys, scope, accepted or {})
-            accepted_findings.write(root, place, done.entries)
+            accepted_findings.write(root, place, done.entries, was)
             return replace(report, baseline=accepted_findings.written(file, done))
     except CouldNotMeasure as problem:
         return replace(stopped, unmeasured=problem.render(root))

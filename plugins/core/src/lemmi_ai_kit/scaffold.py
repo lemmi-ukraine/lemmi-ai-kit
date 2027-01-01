@@ -89,7 +89,7 @@ from lemmi_ai_kit.spec_tables import CouldNotMeasure, parse_document, shown
 from lemmi_ai_kit.team_project import (
     _checked_docs_home,  # pyright: ignore[reportPrivateUsage]
 )
-from lemmi_ai_kit.whole_file import write_whole
+from lemmi_ai_kit.whole_file import ChangedMeanwhile, write_whole
 
 Action = Literal[
     "written",
@@ -382,6 +382,8 @@ class FileResult:
 @dataclass
 class Report:
     results: list[FileResult] = field(default_factory=list)
+    # What each path that the run writes, or a dry run would write, held when it was read, None for no file.
+    held: dict[str, bytes | None] = field(default_factory=dict[str, "bytes | None"])
     # What to do about a docs home that no team kit file names once the run has ended.
     not_recorded: str = ""
 
@@ -762,11 +764,16 @@ def _decide_adaptable(
     return "kept-kit-new" if force else "skipped-exists"
 
 
-def _decide(target: Path, item: PlannedFile, *, force: bool, reseed: bool) -> Action:
-    dest = target / item.relative
-    if not dest.exists():
+def _held(path: Path) -> bytes | None:
+    """What the file at `path` holds, None where there is none, as behind a link that leads to nothing."""
+    return path.read_bytes() if path.exists() else None
+
+
+def _decide(
+    existing: bytes | None, item: PlannedFile, *, force: bool, reseed: bool
+) -> Action:
+    if existing is None:
         return "seeded" if item.kind == "seed" else "written"
-    existing = dest.read_bytes()
     if existing == item.content:
         return "unchanged"
     # The footer names the build that wrote the file, so an AGENTS.md that differs from the
@@ -880,15 +887,10 @@ def _inside(path: Path, root: Path) -> bool:
     return False
 
 
-def _write(target: Path, item: PlannedFile, action: Action) -> None:
-    """Carry out what `_decide` chose. A kept project file is never touched, nor is a
-    `skipped-link` one. Each file is written whole or not at all (`write_whole`)."""
-    relative = _written_relative(item, action)
-    if relative is None:
-        return
-    dest = target / relative
+def _write(dest: Path, content: bytes, was: bytes | None) -> None:
+    """Write one file whole or not at all, over what it held when the run read it (`write_whole`)."""
     dest.parent.mkdir(parents=True, exist_ok=True)
-    write_whole(dest, item.content)
+    write_whole(dest, content, was)
 
 
 def _read_as_text(content: bytes) -> str | None:
@@ -1134,6 +1136,7 @@ def scaffold(
     team_packs: Sequence[str] = (),
     ai_folder: bool = True,
     docs_home: str | None = None,
+    first: Report | None = None,
 ) -> Report:
     """Place the project-owned files into `target`. Returns a per-file report. With
     `team_packs`, a team setup's, the team kit file is placed too; without `ai_folder`, only
@@ -1141,10 +1144,13 @@ def scaffold(
     (`_team_places`), and the report says so when no team kit file names it (`_not_recorded`).
 
     A file whose write `_link_reason` refuses becomes `skipped-link`, on a dry run too, and
-    nothing is written to it. An `overwritten` file's bytes are read for `--diff` after that
-    check and before the write, on a dry run too, so they are the bytes the write replaces
-    and a linked file has none. Raises `ValueError`, with nothing written, for what `plan`,
+    nothing is written to it. What an `overwritten` file held is kept for `--diff`, on a dry run too; a
+    linked file has none. Raises `ValueError`, with nothing written, for what `plan`,
     `_team_places` and `_refuse_what_is_in_the_way` turn away.
+
+    A write goes only over what the run read there: a file that somebody saved, made or deleted since
+    stays as it is, and `ChangedMeanwhile` ends the run at it, the files before it written. With `first`,
+    the report of a dry run of the same call, so does a file that changed since that run read it.
     """
     report = Report()
     home: str | None = None
@@ -1156,7 +1162,8 @@ def scaffold(
         planned += _team_places(target, home)
     _refuse_what_is_in_the_way(target, planned)
     for item in planned:
-        action = _decide(target, item, force=force, reseed=reseed)
+        was = _held(target / item.relative)
+        action = _decide(was, item, force=force, reseed=reseed)
         diagnosis = _diagnose(target, item, action)
         relative = item.relative
         link_reason: LinkReason | None = None
@@ -1166,16 +1173,18 @@ def scaffold(
             if link_reason is not None:
                 action, relative = "skipped-link", written
         replaced: Replaced | None = None
-        if action == "overwritten":
-            replaced = Replaced((target / item.relative).read_bytes(), item.content)
+        if action == "overwritten" and was is not None:
+            replaced = Replaced(was, item.content)
         other_text = False
         if action == "kept-kit-new":
-            beside = target / kit_new_relative(item.relative)
-            other_text = beside.is_file() and not _same_once_lf(
-                beside.read_bytes(), item.content
-            )
-        if not dry_run:
-            _write(target, item, action)
+            was = _held(target / kit_new_relative(item.relative))
+            other_text = was is not None and not _same_once_lf(was, item.content)
+        if written is not None and link_reason is None:
+            if first is not None and (written, was) not in first.held.items():
+                raise ChangedMeanwhile(target / written)
+            report.held[written] = was
+            if not dry_run:
+                _write(target / written, item.content, was)
         report.results.append(
             FileResult(
                 relative,

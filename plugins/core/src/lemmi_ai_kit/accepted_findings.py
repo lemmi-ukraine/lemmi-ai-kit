@@ -38,8 +38,9 @@ as it is given, its separator included. The line of any other kind is the same w
 
 Nothing at the path means nothing is accepted. Anything that sits there is opened only by the path
 the workspace guard returns, and a file that cannot be read to the format is could not measure,
-never "nothing accepted". An entry's `file` is compared as text and never opened. Standard library
-only.
+never "nothing accepted". A write goes only over the file that the run read: one that changed
+meanwhile, as by a reason that a person adds, stays as it is. An entry's `file` is compared as text and
+never opened. Standard library only.
 """
 
 from __future__ import annotations
@@ -312,6 +313,14 @@ def read(workspace_folder: Path, path: Path) -> dict[Key, int] | None:
     Anything that sits there is opened only by the path the workspace guard returns. A path the
     guard turns away, anything but a regular file, and a file that cannot be read to the format
     are could not measure, naming the file and what is wrong; no value of the file is quoted."""
+    data = held(workspace_folder, path)
+    return None if data is None else _entries(path, data)
+
+
+def held(workspace_folder: Path, path: Path) -> bytes | None:
+    """The bytes of the file at `path`, or None when nothing sits there: what `write` asks for, taken
+    before `read`, so that whatever comes between the two stops the write. Could not measure as `read`
+    is, but for the format."""
     if not workspace.present(path):
         return None
     opened = workspace.guard(workspace_folder, path).path
@@ -320,12 +329,11 @@ def read(workspace_folder: Path, path: Path) -> dict[Key, int] | None:
     if not workspace.is_file(opened, path):
         raise CouldNotMeasure(path, None, "it is not a regular file")
     try:
-        data = opened.read_bytes()
+        return opened.read_bytes()
     except OSError as error:
         raise CouldNotMeasure(
             path, None, f"the file could not be read ({type(error).__name__})"
         ) from None
-    return _entries(path, data)
 
 
 def _entries(path: Path, data: bytes) -> dict[Key, int]:
@@ -493,10 +501,13 @@ def serialized(entries: Mapping[Key, int]) -> bytes:
     return f'{{\n  "format": {FORMAT},\n  "entries": {listed}\n}}\n'.encode("ascii")
 
 
-def write(workspace_folder: Path, path: Path, entries: Mapping[Key, int]) -> None:
-    """Write the whole file through the workspace guard. A path the guard turns away, a write the
+def write(
+    workspace_folder: Path, path: Path, entries: Mapping[Key, int], was: bytes | None
+) -> None:
+    """Write the whole file through the workspace guard. A file that no longer holds `was` (`held`), a
+    path the guard turns away, a write the
     system refuses, or a name that git keeps as a link and this checkout holds as text (`link_text`),
     also one deleted without a commit, is could not measure naming the file."""
     if link_text.takes_no_write(path):
         raise CouldNotMeasure(path, None, f"it {link_text.AS_TEXT}")
-    workspace.write_file(workspace_folder, path, serialized(entries))
+    workspace.write_file(workspace_folder, path, serialized(entries), was)

@@ -434,7 +434,8 @@ class ParentClaude:
     `block_there` is whether it holds a team block that says anything, whatever its text, and
     `block_current` whether that is the current one, the import aside; `rules_import`
     is None where there is no import to judge: the file is a link, or outside the specs layout it
-    is absent or no `AGENTS.md` lies beside it."""
+    is absent or no `AGENTS.md` lies beside it. `before` is what the file holds now, None for no file,
+    which a write compares."""
 
     path: Path
     current: bool
@@ -446,6 +447,7 @@ class ParentClaude:
     block_there: bool = False
     block_current: bool = False
     rules_import: RulesImport | None = None
+    before: bytes | None = None
 
 
 class ComposeParentClaude(Protocol):
@@ -2000,7 +2002,7 @@ def parent_claude(project: Path, write: bool, compose: ComposeParentClaude) -> O
             0,
         )
     try:
-        size = workspace.write_file(folder, parent.path, parent.after)
+        size = workspace.write_file(folder, parent.path, parent.after, parent.before)
     except CouldNotMeasure as problem:
         return Outcome(
             (
