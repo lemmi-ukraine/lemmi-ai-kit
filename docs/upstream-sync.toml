@@ -729,6 +729,7 @@ note = [
     "Local override, 2026-12-31 (the screens of a change): Dimension 4 of references/review-dimensions.md asks which part of the project's library each element of a screen is built from and looks it up in the catalogue, then in the code, and its question on the affected area names other screens with a changed part; references/dor-tables.md has a row on trial for a state of a screen without a row; references/requirements-guide.md says that a row of screens replaces no scenario. Re-apply on the next sync.",
     "Local override, 2026-12-31 (a walk through a visible change): the table in references/spec-folder.md has a row that keeps the pictures of a walk out of the spec folder, and the row on research and evidence points to it. Re-apply on the next sync.",
     "Local override, 2026-12-31 (what the last run found): the record line in references/finding-format.md says what the run still found and who read its fixes; references/review-dimensions.md asks of a planned wait which measured intervals it falls into. Re-apply on the next sync.",
+    "Local override, 2027-01-01 (plan forms): references/requirements-guide.md has the title of a scenario say its promise, a refusal end with what is exactly as it was before, and an item out of scope say later or not planned; its examples are retitled so. The section \"Migration from WHEN/THEN\" is gone on purpose: do not bring it back. Re-apply on the next sync.",
 ]
 
 [[skills]]

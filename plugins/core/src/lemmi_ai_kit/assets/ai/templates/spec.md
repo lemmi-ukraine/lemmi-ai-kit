@@ -28,16 +28,17 @@
 Feature: {Feature title}
 
   @AC-01
-  Scenario: {Happy path}
+  Scenario: {Happy path: the promise in one sentence with its condition}
     Given {what is true before}
     When {the one action or event}
     Then {what can be observed}
 
   @AC-02
-  Scenario: {Error case}
+  Scenario: {Error case: the refusal as a promise, e.g., "A loan somebody waits for is not renewed"}
     Given {what sets up the error}
     When {the same or a related action}
     Then {what the person or the caller gets}
+    And {what is exactly as it was before}
 ```
 
 ## Screens
@@ -75,7 +76,7 @@ Feature: {Feature title}
 
 ### Out of Scope
 
-- {What somebody could expect of it and does not get, and why}
+- {What somebody could expect of it and does not get, and why}: {later, with which task, or "no task yet" | not planned}
 
 ## Technical Approach
 

@@ -257,3 +257,37 @@ def test_the_comparison_of_the_lists_sees_a_changed_column() -> None:
     assert _screen_block(page) != _screen_block(page.replace("The person", "Who"))
     with pytest.raises(AssertionError):
         _screen_block("\n- **Goal:** <who>\n")
+
+
+# Both spec forms show how a scenario of a refusal is written, and a writer copies what they show. A
+# refusal that ends at its answer is also met by a program that refuses and leaves half of the change.
+_REFUSAL = "@AC-02"
+
+
+def _steps_of(text: str, tag: str) -> list[str]:
+    """The first word of each step of the one scenario that `tag` stands above, in the form's fence."""
+    _, fence, rest = text.partition("\n```gherkin\n")
+    scenarios = rest.partition("\n```")[0].split("\n  @")
+    found = [one.split("\n") for one in scenarios if one.startswith(tag[1:] + "\n")]
+    if not fence or len(found) != 1:
+        raise AssertionError(f"{len(found)} scenarios are tagged {tag}, not 1")
+    return [line.split()[0] for line in found[0][2:] if line.strip()]
+
+
+@pytest.mark.parametrize("form", ["requirements.md", "spec.md"])
+@pytest.mark.parametrize("copy", list(_FORMS))
+def test_the_refusal_in_each_spec_form_goes_on_after_its_answer(
+    form: str, copy: str
+) -> None:
+    steps = _steps_of(_read(_FORMS[copy].with_name(form)), _REFUSAL)
+    assert steps == ["Given", "When", "Then", "And"]
+
+
+def test_the_look_at_a_refusal_sees_one_that_ends_at_its_answer() -> None:
+    form = (
+        "\n```gherkin\nFeature: a\n\n  @AC-01\n  Scenario: b\n    Given c\n    And d\n\n"
+        "  @AC-02\n  Scenario: e\n    Given f\n    When g\n    Then h\n```\n"
+    )
+    assert _steps_of(form, _REFUSAL) == ["Given", "When", "Then"]
+    with pytest.raises(AssertionError):
+        _steps_of(form.replace("@AC-02", "@AC-03"), _REFUSAL)
