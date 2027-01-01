@@ -7,7 +7,7 @@ saved at each close. Every pack that requires Core finds its shared pages, scrip
 |---|---|
 | `kit-setup` | the kit's files in your project, filled in from what is there; also a team's map, the settings and an update of the packs |
 | `plan-critic` | a plan or a spec challenged before you see it |
-| `post-task-review` | finished work checked, its docs brought up to date, and a line from git that says what is left; a small task takes the short first page |
+| `post-task-review` | finished work checked, its docs brought up to date, and lines that say which checks ran and, from git, what is left; a small task takes the short first page |
 | `task-learnings` | what the task taught, saved in the project |
 | `commit-message` | a commit message from the change, after a look for keys and private files; runs only when you type it |
 | `branch-switch` | another branch, with your open changes kept |
@@ -22,7 +22,7 @@ Commands that a skill, or you through your agent, can run:
 | Command | What it says |
 |---|---|
 | `settings` | each setting of the kit in a project, its value and whose it is ([Settings](#settings)) |
-| `hook-check` | whether Core's hooks work on this computer ([After an update of the host](#after-an-update-of-the-host)) |
+| `hook-check` | whether Core's hooks work on this computer, and with `--project` when your client last called the guards ([After an update of the host](#after-an-update-of-the-host)) |
 | `leak-check` | which keys a commit would keep, by file and line, never the key itself; with `--history` in every commit there is |
 | `spec-lists` | where the lists that one spec keeps by hand disagree |
 

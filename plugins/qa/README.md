@@ -4,7 +4,7 @@ For whoever has to say what is tested and what is not.
 
 | Skill | What it gives you |
 |---|---|
-| `test-planner` | a test plan from a spec, or a checklist from one ticket, each case with its source |
+| `test-planner` | a test plan from a spec, or a checklist from one ticket, each case with its source; where the tests stand in for somebody else's service, also who has seen the real one do what they claim |
 | `requirements-review` | the gaps and contradictions in requirements somebody else wrote, with questions ready to send |
 | `test-case-review` | which requirements have no test case, and which cases cannot fail |
 | `change-walk` | what somebody who did not build a visible change saw in the running app, at which commit, and what nobody looked at |
