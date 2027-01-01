@@ -402,12 +402,19 @@ nothing. A find-and-replace of the old prefix works too.
 plugin, including four renamed skills and one removed skill. Then use
 [Migrating to 0.2.0](migrating-to-0.2.0.md) to retain the skills moved out of Core.
 
-## Every edit and shell call shows a hook error: "python was not found in the package registry"
+## A session starts with a hook error: "python was not found in the package registry"
 
-Your uv is too old: Core's hooks need uv 0.5.26 or newer. They start Python with
-`uv tool run --python "~=3.11" python`, and an older uv reads `python` there as the name of a
-package to install, finds none and exits 1. Claude Code reports that as a hook that failed
-without blocking, at each edit and shell call and when a session starts, with uv's message
+Your uv is too old: Core's hooks need uv 0.5.26 or newer. Update uv the way you installed it
+([uv's installation page](https://docs.astral.sh/uv/getting-started/installation/)), check that
+`uv --version` prints 0.5.26 or newer, and start a new session. Until then your calls run and the hooks
+guard nothing: the learnings guard does not stop a call that would remove lessons.
+
+**In the VS Code panel you do not see this error.** The panel has no place for it: that was read in the code
+of the extension 2.1.358, and no session was started there. If you work in the panel, run
+[this check](../plugins/core/README.md#after-an-update-of-the-host) once, or have the session run it. It says
+of each hook whether it works. Where it does not start, look at `uv --version` first.
+
+In the terminal Claude Code shows the error when a session starts, as a hook that failed, with uv's message
 under it:
 
 ```text
@@ -416,11 +423,26 @@ under it:
       python, we can conclude that your requirements are unsatisfiable.
 ```
 
-Offline the message says "was not found in the cache" instead. The calls still run, so until you
-update uv the hooks guard nothing: the learnings guard does not stop a call that would remove
-lessons. On Windows without Git Bash, where only exit code 0 or 2 counts as a hook's verdict, the
-exit 1 blocks every edit and shell call instead, until you update uv. Update uv the way you installed it ([uv's installation page](https://docs.astral.sh/uv/getting-started/installation/)),
-check that `uv --version` prints 0.5.26 or newer, and start a new session.
+Offline the message says "was not found in the cache" instead. The hooks start Python with
+`uv tool run --python "~=3.11" python`, and an older uv reads `python` there as the name of a package to
+install, finds none and exits 1.
+
+Another error of uv's at the start of a session, such as `No interpreter found for Python ~=3.11`, or a
+shell that does not find `uv`, means the same: no hook runs until `uv` works. Where uv finds no Python, run
+`uv python install 3.11` once while you have a network. Seeing no error does not prove that the hooks run:
+the terminal shows one only if uv gives up within ten seconds
+([what is off, and where you do not see it](../plugins/core/README.md#when-uv-does-not-work)).
+
+**Every edit and shell call is refused, or shows the error too?** That has one of two causes:
+
+- **Core is of release 1.5.0 or older.** There the hooks refuse each of these calls while uv finds no Python.
+  A uv that is too old shows its error at each call, and on Windows without Git Bash it stops the call. Set uv
+  right and update the plugin.
+- **You are on Windows without Git Bash, with no Python 3.11 or newer and no network.** There uv can look for
+  one for longer than the ten seconds that a hook may take, and then Claude Code refuses the call, by
+  [its hooks page](https://code.claude.com/docs/en/hooks#failed-hooks-on-windows-without-git-bash) with the words
+  `blocking because Git Bash wasn't found`. Run `uv python install 3.11` once while you have a network. An update
+  of the plugin does not help here.
 
 ## Our scan for machine paths reports `AGENTS.md`. Is something wrong there?
 

@@ -142,17 +142,17 @@ WHAT THE REGISTRATION AND THE SCRIPT FOLLOW
   1. Registered through the runtime path variable `${CLAUDE_PLUGIN_ROOT}`, in double quotes, never
      through a machine path.
   2. A fail-open registration: the registered command is a short launcher that checks that the
-     script file exists, runs it with `runpy` and passes its exit code on. A missing script is then
+     script file exists and runs it with `runpy`. A missing script is then
      an allow: exit 0 in sh, Git Bash and PowerShell, with one `systemMessage` per session that
      names the script, or no output when the payload holds no session id or the marker that keeps
      it to one cannot be made. Python's own exit 2 for a file it cannot open is read by the harness
-     as a block. The launcher runs under `python -P`,
+     as a block, and so is the 2 of a `uv` that cannot do its job: the command ends with `exit 0`, so
+     that only this script's reply refuses a call. The launcher runs under `python -P`,
      which keeps the working directory off the import path: with `-c` alone, a project file named
      like a standard module (`json.py`) would be run in its place. The flag also keeps the
      script's own folder off the import path, so a hook script is one file that imports only the
-     standard library: a sibling module would not be found, the script would exit 1 (a non-blocking
-     failure, except on Windows without Git Bash) and the hook would go quiet. A test pins that for
-     each hook script.
+     standard library: a sibling module would not be found, the script would exit 1, which blocks
+     nothing, and the hook would go quiet. A test pins that for each hook script.
   3. The decision is a JSON reply on stdout with exit 0, never an exit code.
   4. Stdin is read as bytes and decoded as UTF-8 with errors replaced, so a console code page
      changes nothing.

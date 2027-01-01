@@ -473,10 +473,15 @@ skill and your files.
   switches them on (a reminder also by [your own settings](docs/faq.md#can-i-change-how-the-kit-behaves)).
   [What each hook does](plugins/core/README.md#hooks). The pack Orchestration adds
   [one](plugins/orchestration/README.md#the-launch-gate), which does nothing until a project switches it on
-- **The hooks start through `uv`.** With a `uv` older than 0.5.26 they fail and guard nothing; on Windows without
-  Git Bash they then block every edit and shell call
-  ([what you see](docs/faq.md#every-edit-and-shell-call-shows-a-hook-error-python-was-not-found-in-the-package-registry)).
-  If `uv` can find no Python and fetch none, they can block edits and shell calls on any system until it can.
+- **The hooks start through `uv`.** When it is not there, is older than 0.5.26, or can find no Python and fetch
+  none, they guard nothing, and often nothing tells you. So run
+  [this check](plugins/core/README.md#after-an-update-of-the-host) once on each computer that has the kit: it says
+  of each hook whether it works. Where it does not start, look at `uv --version` first. The VS Code panel has no
+  place for `uv`'s error (read in the code of its version 2.1.358, not tried). In the terminal a new session shows
+  it at its start, if `uv` gives up within ten seconds; a forked session and one that is open when `uv` breaks do
+  not ([what you see](docs/faq.md#a-session-starts-with-a-hook-error-python-was-not-found-in-the-package-registry)).
+  On Windows without Git Bash, where there is no Python and no network, every edit and shell call can be refused
+  instead.
 - **Core brings a program that is not ours,** the file search FFF, for your client to start. Some skills download
   a tool when they first need it.
 

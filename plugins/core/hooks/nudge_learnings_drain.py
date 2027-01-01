@@ -180,6 +180,10 @@ relaying them. It calls `systemMessage`, which carries the update line and the w
 screen showed it as `SessionStart:startup says: ...`, and no request to the model held it. Not tried:
 the VS Code panel and Codex. The reference does say that Claude's first response waits for
 SessionStart hooks, so every session start pays one launcher start whether or not the switch is on.
+The registered command passes the runner's exit code on, where a guard's ends with 0: so in the terminal
+the start of a session can show the person that `uv` does not work and no hook runs, whether or not the
+switch is on. It shows nothing when `uv` needs longer than this hook's 10 seconds, or in the VS Code panel
+(the Core README, "When `uv` does not work").
 
 Contract: reads the SessionStart payload on stdin and prints either one JSON object (the nudge, or the
 warning about the switch file) or nothing. The nudge holds the session's lines in `additionalContext`

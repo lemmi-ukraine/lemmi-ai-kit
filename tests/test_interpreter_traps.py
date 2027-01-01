@@ -77,6 +77,7 @@ _POWERSHELLS = ("powershell", "pwsh")
 
 _DRAIN = "gate_learnings_drain.py"
 _PREFIX = "gate_shell_prefix.py"
+_NUDGE = "nudge_learnings_drain.py"
 
 # What the stand-in hook script prints, and the script itself.
 _REPLY = '{"stand-in": "the hook script ran"}'
@@ -1003,18 +1004,20 @@ def test_two_guards_started_at_once_on_one_empty_cache_both_answer(
     os.name == "nt",
     reason="uv also finds Pythons in the Windows registry, which no folder can hide",
 )
-def test_with_no_suitable_python_and_no_download_a_guard_stops_with_uv_s_message(
-    tmp_path: Path,
+@pytest.mark.parametrize(("script", "code"), [(_DRAIN, 0), (_NUDGE, 2)])
+def test_with_no_suitable_python_and_no_download_a_hook_stops_with_uv_s_message(
+    script: str, code: int, tmp_path: Path
 ) -> None:
-    """uv alone on PATH, an empty folder for uv's own Pythons, downloads off, offline: the guard
-    exits 2 with uv's message about Python 3.11 and runs nothing."""
+    """uv alone on PATH, an empty folder for uv's own Pythons, downloads off, offline: uv exits 2 with
+    its message about Python 3.11, and the hook runs nothing. Before a tool call a 2 would refuse the
+    call, so the guard's command ends with 0. The nudge's passes the 2 on, at a session's start."""
     uv = shutil.which("uv")
     if uv is None:
         _no_uv("every start begins with it")
     shell = _shells()[0]
-    (guard,) = [entry for entry in _hook_entries() if entry.script == _DRAIN]
-    root = _stand_in_root(tmp_path / "stand-in", _DRAIN)
-    argv = _hook_argv(shell, guard.command, root)
+    (hook,) = [entry for entry in _hook_entries() if entry.script == script]
+    root = _stand_in_root(tmp_path / "stand-in", script)
+    argv = _hook_argv(shell, hook.command, root)
     only_uv = tmp_path / "only-uv"
     only_uv.mkdir()
     (only_uv / "uv").symlink_to(Path(uv).resolve())
@@ -1038,7 +1041,7 @@ def test_with_no_suitable_python_and_no_download_a_guard_stops_with_uv_s_message
         check=False,
     )
     stderr = done.stderr.decode("utf-8", "replace")
-    assert done.returncode == 2, f"exit {done.returncode}: {stderr!r}"
+    assert done.returncode == code, f"exit {done.returncode}: {stderr!r}"
     assert "No interpreter found for Python ~=3.11" in stderr, stderr
     assert _REPLY.encode("utf-8") not in done.stdout, done.stdout
 

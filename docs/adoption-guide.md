@@ -162,9 +162,9 @@ Skills are managed by the plugin and update with it. Nothing is copied into your
 project by installing.
 
 **Before you install.** Core needs uv 0.5.26 or newer (it fetches Python 3.11 if
-none is installed), Git, and Claude Code or Codex. With an older uv, the hooks
-before and after tool calls and at session start exit 1; see the FAQ's
-[Every edit and shell call shows a hook error](faq.md#every-edit-and-shell-call-shows-a-hook-error-python-was-not-found-in-the-package-registry).
+none is installed), Git, and Claude Code or Codex. With an older uv, no hook of
+Core runs; see the FAQ's
+[A session starts with a hook error](faq.md#a-session-starts-with-a-hook-error-python-was-not-found-in-the-package-registry).
 
 Three more things are needed only for some work:
 

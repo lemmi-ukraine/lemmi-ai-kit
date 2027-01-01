@@ -217,11 +217,13 @@ _NO_ANSWER = {
 _ALLOWS = {"hookSpecificOutput": {"permissionDecision": "allow"}}
 _ANOTHER_ANSWER = {
     _DRAIN: _Dead(_reply(_ALLOWS), "another answer"),
-    _PREFIX: _Dead(_ends_badly, "with exit 1: "),
+    _PREFIX: _Dead(_script("print('a line that is no JSON')\n"), "another answer"),
     # It speaks, but not of the store that was planted.
     _NUDGE: _Dead(_reply(_context("The lessons store is due.")), "another answer"),
-    _MEMORY: _Dead(_reply(_context(" ")), "another answer"),
-    _README: _Dead(_script("print('a line that is no JSON')\n"), "another answer"),
+    # Its command passes the script's exit code on. A guard's ends with 0, so there the client takes the
+    # refusal all the same.
+    _MEMORY: _Dead(_ends_badly, "with exit 1: "),
+    _README: _Dead(_reply(_context(" ")), "another answer"),
     _CARD: _Dead(_script("print('# a card of another note')\n"), "another answer"),
     _COUNTER: _Dead(_script("print('counted')\n"), "another answer"),
 }

@@ -21,9 +21,9 @@ replaces it, through every shell the harness may use that exists on this machine
   empty marker folder in the temporary folder, and calls at once still print it once; with no
   usable session id, a marker that cannot be made or nobody reading the output, it prints nothing
   and still exits 0, and nothing is made in the project;
-- the script exists: its own stdout, its own exit code (a deny reply with 0, and an exit 2 with a
-  message on stderr) and the bytes it read from stdin reach the harness unchanged, in every shell,
-  and no marker is made;
+- the script exists: its own stdout (a deny reply with exit 0) and the bytes it read from stdin reach
+  the harness unchanged, in every shell, and no marker is made. Its exit code reaches the harness only
+  through a command whose event cannot block; every other command ends with 0;
 - a script that is there and fails, a fault planted inside each: the call goes on with exit 0, and one
   `systemMessage` a session names the script, in the launcher's words for a missing one. The session
   counter is the exception: it runs in the background and hands its child's output to nobody;
@@ -54,12 +54,15 @@ replaces it, through every shell the harness may use that exists on this machine
 - the old, unwrapped command exits non-zero on a missing script, which is the control that shows
   this probe can see the failure at all.
 
-A shell that is not on this machine is a visible skip with its reason, never a pass. What the
-registration still cannot protect (a `uv` that is missing or cannot find an interpreter) is pinned
-as measured behaviour at the end, so the README's account of it stays true. The README reminder and
-the compaction card end in `exit 0` rather than the shared tail, so a `uv` that exits 2 cannot
-block a prompt through the reminder, or put a message on every compaction through the card,
-switched on or off; that is pinned at the end too, beside a gate that still passes the 2 on.
+A shell that is not on this machine is a visible skip with its reason, never a pass. With a `uv`
+that is missing or cannot do its job no hook runs, and no registration can help that. What it costs is
+pinned as measured behaviour, so the README's account of it stays true: the commands of the guards,
+the README reminder and the compaction card end in `exit 0`, so such a `uv` stops no edit, no shell
+call and no prompt and puts no message on a compaction, switched on or off; the nudge's command passes
+the runner's exit code on, so in the terminal a session's start can show what is wrong.
+
+The last tests count the modules that one start of each hook loads, against a ceiling that stands
+beside the script's name.
 
 Every launch is a `uv` start plus a shell start, which costs a second on some machines, so all the
 launches run once, concurrently, from one module fixture, and the tests read their results. A launch
@@ -110,6 +113,11 @@ _RECORDER = "record_session_usage.py"
 _SHARED = (_DRAIN, _PREFIX, _NUDGE, _REMIND)
 # The hooks the Claude-only file registers, each ending in `exit 0`.
 _CLAUDE_ONLY = (_README_REMINDER, _COMPACT_CARD, _RECORDER)
+# The hooks whose command passes the runner's exit code on. Every other command ends in `exit 0`.
+_PASSING_ON = (_NUDGE, _REMIND)
+# The events of these: an exit 2 blocks nothing there (the hooks reference, "Exit code 2 behavior per
+# event", read on 2027-01-01). At a session's start the terminal shows the person what stands on stderr.
+_CANNOT_BLOCK = {"SessionStart", "PostToolUse"}
 
 # The memory-lesson hook is registered once for each file tool, because the host's `if` field
 # narrows a handler to matching paths and names one tool. The filter is the form tried in a
@@ -168,11 +176,13 @@ else:
 
 
 # A stand-in for a `uv` that starts but cannot do its job: a message on stderr and exit 2, as uv
-# gives for a Python it cannot find or a configuration file it cannot read. It is a shell script with
-# no file ending, which Windows cannot start as a program, and PowerShell launches with it ran out of
-# time there. So each job that uses it is `posix_only`.
-_FAILING_UV = "#!/bin/sh\necho 'error: planted uv failure' >&2\nexit 2\n"
-_FAILING_UV_FOLDER = "uv-exits-2"
+# gives for a Python it cannot find or a configuration file it cannot read. Windows cannot start the
+# shell script as a program, and PowerShell launches with it alone ran out of time there. So a batch
+# file stands beside it, which PowerShell takes first on Windows and no other shell looks for.
+_FAILING_UV = {
+    "uv": "#!/bin/sh\necho 'error: planted uv failure' >&2\nexit 2\n",
+    "uv.cmd": "@echo error: planted uv failure 1>&2\n@exit /b 2\n",
+}
 _FAILING_UV_MESSAGE = b"planted uv failure"
 
 
@@ -185,7 +195,7 @@ class _Registered(NamedTuple):
     event: str
     condition: str | None  # the handler's `if` field
     source: str  # the name of the hooks file it is registered in
-    on_failure: bool  # whether the handler has an `onFailure` key
+    keys: frozenset[str]  # every key of the handler
     background: bool  # the handler's `async` field: the session does not wait for it
 
 
@@ -234,7 +244,7 @@ def _registered() -> list[_Registered]:
                             event,
                             cast("str | None", hook.get("if")),
                             path.name,
-                            "onFailure" in hook,
+                            frozenset(hook),
                             hook.get("async") is True,
                         )
                     )
@@ -318,8 +328,7 @@ class _Job(NamedTuple):
     """One launch of a registered string: the string, the plugin root it is run with, the payload on
     stdin, and what to add to the environment. `documented_rewrite` runs the string the way the hooks
     reference says the harness writes it for PowerShell (the placeholder becomes `${env:NAME}` and is
-    resolved from the exported environment), so it is launched in PowerShell only. `posix_only` is for
-    a job that needs a POSIX shell, so it is launched in bash and sh only."""
+    resolved from the exported environment), so it is launched in PowerShell only."""
 
     command: str
     root: Path
@@ -327,14 +336,11 @@ class _Job(NamedTuple):
     env: dict[str, str]
     documented_rewrite: bool = False
     cwd: Path | None = None
-    posix_only: bool = False
 
 
 def _launch_shells(job: _Job) -> tuple[str, ...]:
     """The shells a job is launched in, where they exist."""
-    if job.documented_rewrite:
-        return _POWERSHELLS
-    return _POSIX_SHELLS if job.posix_only else _SHELLS
+    return _POWERSHELLS if job.documented_rewrite else _SHELLS
 
 
 def _mode(mode: str, text: str = "") -> bytes:
@@ -507,7 +513,7 @@ def _jobs(base: Path) -> dict[str, _Job]:
     card = _find(_COMPACT_CARD)
     old = f'uv run --no-project --python ">=3.11" python -B "{_PLACEHOLDER}/hooks/{_DRAIN}"'
     empty = _fixture_root(base, "empty")
-    both = _fixture_root(base, "both", _DRAIN, _PREFIX)
+    both = _fixture_root(base, "both", _DRAIN, _PREFIX, _NUDGE)
     no_path = _fixture_root(base, "nopath")
     real = _REPO_ROOT / "plugins" / "core"
     project = base / "project"
@@ -598,11 +604,11 @@ def _jobs(base: Path) -> dict[str, _Job]:
     # the scripts are each exercised by the scenarios that matter to them.
     if drain is not None:
         jobs["script missing, learnings guard"] = _Job(drain, empty, _mode("echo"), {})
-        jobs["script exits 2"] = _Job(drain, both, _mode("exit2"), {})
+        jobs["script exits 2, learnings guard"] = _Job(drain, both, _mode("exit2"), {})
         jobs["script prints a deny reply"] = _Job(drain, both, _mode("deny"), {})
         jobs["script echoes stdin"] = _Job(drain, both, _mode("echo", text), {})
         jobs["real learnings guard"] = _Job(drain, real, drain_call, project_env)
-        jobs["uv not on PATH"] = _Job(
+        jobs["uv not on PATH, learnings guard"] = _Job(
             drain, both, _mode("echo"), {"PATH": str(no_path)}
         )
     if prefix is not None:
@@ -618,14 +624,18 @@ def _jobs(base: Path) -> dict[str, _Job]:
             False,
             shadow,
         )
-        jobs["documented rewrite, script missing"] = _Job(
-            prefix, empty, _mode("echo"), {}, True
-        )
-        jobs["documented rewrite, script present"] = _Job(
-            prefix, both, _mode("echo", text), {}, True
-        )
     if nudge is not None:
         jobs["script missing, drain nudge"] = _Job(nudge, empty, _mode("echo"), {})
+        jobs["script exits 2, drain nudge"] = _Job(nudge, both, _mode("exit2"), {})
+        jobs["documented rewrite, script missing"] = _Job(
+            nudge, empty, _mode("echo"), {}, True
+        )
+        jobs["documented rewrite, script present"] = _Job(
+            nudge, both, _mode("echo", text), {}, True
+        )
+        jobs["uv not on PATH, drain nudge"] = _Job(
+            nudge, both, _mode("echo"), {"PATH": str(no_path)}
+        )
         jobs["real drain nudge, switch file present"] = _Job(
             nudge, real, _session_start(nudge_on), nudge_on_env
         )
@@ -649,17 +659,23 @@ def _jobs(base: Path) -> dict[str, _Job]:
             {**remind_on_env, "CLAUDE_PROJECT_DIR": str(remind_off)},
         )
     # A `uv` that starts and exits 2, as one does with no Python 3.11 or newer to be found, a
-    # cache it cannot use or a configuration file it cannot read: a folder first on PATH holds a
-    # script of that name, which the POSIX shells find before the real one.
-    failing_uv = base / _FAILING_UV_FOLDER
+    # cache it cannot use or a configuration file it cannot read: a folder first on PATH holds the
+    # stand-in, which every shell finds before the real one.
+    failing_uv = base / "uv-exits-2"
     failing_uv.mkdir()
-    (failing_uv / "uv").write_text(_FAILING_UV, encoding="utf-8", newline="\n")
-    (failing_uv / "uv").chmod(0o755)
+    for name, source in _FAILING_UV.items():
+        (failing_uv / name).write_text(source, encoding="utf-8", newline="\n")
+        (failing_uv / name).chmod(0o755)
     failing_path = {"PATH": f"{failing_uv}{os.pathsep}{os.environ.get('PATH', '')}"}
-    if drain is not None:
-        jobs["uv exits 2, learnings guard"] = _Job(
-            drain, both, _mode("echo"), failing_path, posix_only=True
-        )
+    for label, command in (
+        ("learnings guard", drain),
+        ("shell-prefix hook", prefix),
+        ("drain nudge", nudge),
+    ):
+        if command is not None:
+            jobs[f"uv exits 2, {label}"] = _Job(
+                command, both, _mode("echo"), failing_path
+            )
     if reminder is not None:
         jobs["script missing, README reminder"] = _Job(
             reminder, empty, _mode("echo"), {}
@@ -670,7 +686,6 @@ def _jobs(base: Path) -> dict[str, _Job]:
                 real,
                 _prompt(folder),
                 {"CLAUDE_PROJECT_DIR": str(folder), **failing_path},
-                posix_only=True,
             )
         jobs["real README reminder, switch file present"] = _Job(
             reminder, real, _prompt(reminder_on), reminder_on_env
@@ -689,7 +704,6 @@ def _jobs(base: Path) -> dict[str, _Job]:
                 real,
                 _compaction(folder),
                 {"CLAUDE_PROJECT_DIR": str(folder), **failing_path},
-                posix_only=True,
             )
         jobs["real compaction card, switch file present"] = _Job(
             card, real, _compaction(card_on), card_on_env
@@ -889,24 +903,6 @@ def test_a_launch_that_was_never_made_fails_its_reader(results: _Results) -> Non
         results.get("bash", "left out")
 
 
-def test_the_failing_stand_in_for_uv_is_launched_in_the_posix_shells_alone(
-    results: _Results,
-) -> None:
-    """The stand-in is found by its folder, first on the job's PATH, so a new job that uses it is
-    judged too."""
-    _need("bash")
-    planted = {
-        name: _launch_shells(job)
-        for name, job in results.jobs.items()
-        if Path(job.env.get("PATH", "").split(os.pathsep)[0]).name == _FAILING_UV_FOLDER
-    }
-    assert planted, "no job uses the stand-in"
-    assert set(planted.values()) == {_POSIX_SHELLS}, planted
-    assert {shell for shell, name in results.done if name in planted} <= {
-        *_POSIX_SHELLS
-    }
-
-
 # ------------------------------------------------------------------------ what is registered
 
 
@@ -932,21 +928,20 @@ def test_each_command_names_its_script_through_the_plugin_root_variable_in_quote
         )
 
 
-_SHARED_TAIL = "; exit $LASTEXITCODE"
+_PASSING_ON_TAIL = "; exit $LASTEXITCODE"
 _EXIT_ZERO_TAIL = "; exit 0"
 
 
-def test_every_entry_uses_one_fail_open_launcher_and_the_exit_code_tail() -> None:
+def test_every_entry_uses_one_fail_open_launcher_and_an_ending_for_its_event() -> None:
     """The launcher is the same text in every entry, so a fix to it cannot reach only some hooks.
 
-    The tails differ on purpose. The entries of `hooks.json` end with `exit $LASTEXITCODE`, which
-    passes a script's own exit code on, and with it the 2 of a `uv` that starts but cannot run
-    (in sh the variable is empty, so `exit` reports the last command's status). The README
-    reminder ends with `exit 0`: its script exits 0 on every path, and on the prompt event an
-    exit 2 blocks the prompt, so a `uv` in that state would refuse every prompt of every project,
-    switched on or off. The compaction card ends with `exit 0` too: its script exits 0 on every
-    path, and a `uv` that fails must cost the card alone. Their tail is the shared one with that one
-    word changed, so the rest of the launcher is still the shared text."""
+    The endings differ on purpose. A `uv` that starts but cannot do its job exits 2, and where an event
+    can block, the harness reads a 2 as a refusal: of every edit and shell call through the guards, of
+    every prompt through the README reminder. So a command ends with `exit 0`, and only a script's own
+    reply refuses. The nudge and the memory-lesson hook are registered on events that cannot block, and
+    their commands end with `exit $LASTEXITCODE`, which passes the runner's exit code on (in sh the
+    variable is empty, so `exit` reports the last command's status): through the nudge's, a session's
+    start can show the person in the terminal that the runner is broken."""
     # `type` is required, and the hooks reference gives it five values; only a "command" entry runs
     # the shell string the launcher is. Asserted per script, so every entry is named.
     assert sorted((item.script, item.kind) for item in _registered()) == sorted(
@@ -960,21 +955,19 @@ def test_every_entry_uses_one_fail_open_launcher_and_the_exit_code_tail() -> Non
             (_RECORDER, "command"),
         ]
     ), "every registered entry must be a command hook"
-    shapes = {
-        item.command.replace(item.script, "<script>")
-        for item in _registered()
-        if item.script in _SHARED
-    }
+    shapes: set[str] = set()
+    for item in _registered():
+        passing_on = item.script in _PASSING_ON
+        ending = _PASSING_ON_TAIL if passing_on else _EXIT_ZERO_TAIL
+        assert item.command.endswith(f'"{ending}'), (
+            f"{item.script} ({item.event}) must end in `{ending}`: {item.command[-60:]!r}"
+        )
+        assert item.event in _CANNOT_BLOCK or not passing_on, (
+            f"{item.script}: on {item.event} the runner's own 2 would be a refusal"
+        )
+        shapes.add(item.command.removesuffix(ending).replace(item.script, "<script>"))
     assert len(shapes) == 1, f"the entries do not share a launcher: {sorted(shapes)}"
     (shape,) = shapes
-    assert shape.endswith(_SHARED_TAIL), (
-        "the tail that carries a script's own exit code through PowerShell is missing"
-    )
-    for script in _CLAUDE_ONLY:
-        own = _entry(script).command.replace(script, "<script>")
-        assert own == shape.removesuffix(_SHARED_TAIL) + _EXIT_ZERO_TAIL, (
-            f"{script} must be the shared launcher ending in `exit 0`: {own!r}"
-        )
     assert "os.path.isfile" in shape and "runpy.run_path" in shape, (
         "no check-then-run launcher"
     )
@@ -1137,8 +1130,19 @@ def test_no_hook_sets_on_failure_so_a_failing_hook_never_blocks() -> None:
     """`onFailure: "block"` turns a failing hook into a blocked call, or for the README reminder a
     blocked prompt; Core sets no `onFailure` on any handler. The prompt event takes no matcher, so
     the reminder's group has none."""
-    assert [item.script for item in _registered() if item.on_failure] == []
+    assert [item.script for item in _registered() if "onFailure" in item.keys] == []
     assert _entry(_README_REMINDER).matcher == ""
+
+
+def test_each_handler_has_the_keys_it_needs_and_no_other() -> None:
+    """One key more can switch a guard off without a word, or block every call. By the hooks reference,
+    with `args` there is no shell, and the whole command is taken for the name of one program; and with
+    `shell: "bash"` the command cannot start on Windows without Git Bash, where a guard that fails to
+    start blocks the call. The values are checked above, each in the test of its key."""
+    more = {_REMIND: {"if"}, _RECORDER: {"async"}}
+    for item in _registered():
+        needed = {"type", "command", "timeout"} | more.get(item.script, set())
+        assert item.keys == needed, f"{item.script}: {sorted(item.keys ^ needed)}"
 
 
 def _layout_problems(
@@ -1251,15 +1255,15 @@ def test_a_missing_script_exits_zero_and_prints_nothing(
 
 
 @pytest.mark.parametrize("shell", _SHELLS)
-def test_a_script_that_exits_two_keeps_its_exit_code_and_its_message(
+def test_a_script_that_exits_two_keeps_its_message_and_blocks_no_call(
     shell: str, results: _Results
 ) -> None:
-    """Not a thing these hooks do (they decide by their reply), but the registration must not
-    be the reason a script's own verdict is lost: PowerShell's -Command alone reports 1 here."""
-    done = results.get(shell, "script exits 2")
-    assert done.returncode == 2, (done.returncode, done.stderr[-300:])
-    assert b"blocked by fixture" in done.stderr
-    assert done.stdout == b""
+    """Not a thing these hooks do: they decide by their reply. A command that passes the exit code on
+    hands on that very code (PowerShell's -Command alone reports 1 here), and a guard's ends with 0."""
+    for hook, code in (("drain nudge", 2), ("learnings guard", 0)):
+        done = results.get(shell, f"script exits 2, {hook}")
+        assert (done.returncode, done.stdout) == (code, b""), (hook, done.stderr[-300:])
+        assert b"blocked by fixture" in done.stderr, hook
 
 
 @pytest.mark.parametrize("shell", _SHELLS)
@@ -1460,7 +1464,9 @@ class _NoticeRuns:
                 _SHADOW_SOURCE, encoding="utf-8", newline="\n"
             )
         self.before = _listing(self.project)
-        drain = commands[_DRAIN]
+        # One command stands for all in TC-03 to TC-07. It is the nudge's, which passes the launcher's
+        # exit code on: a guard's ends with 0 whatever happened, so a 0 there would say nothing.
+        nudge = commands[_NUDGE]
 
         # TC-01: the first call of each command; TC-02 and TC-03: the calls after it.
         first = self._tmp("first")
@@ -1488,8 +1494,8 @@ class _NoticeRuns:
                     )
                     for script, command in commands.items()
                 },
-                "another session": (drain, self.missing, _session("s-2"), str(first)),
-                "another script": (drain, self.elsewhere, _session("s-1"), str(first)),
+                "another session": (nudge, self.missing, _session("s-2"), str(first)),
+                "another script": (nudge, self.elsewhere, _session("s-1"), str(first)),
             },
         )
         self.again = {script: later[f"again {script}"] for script in commands}
@@ -1502,7 +1508,7 @@ class _NoticeRuns:
             self._many(
                 "calls at once",
                 {
-                    str(n): (drain, self.missing, _session("s-3"), str(at_once))
+                    str(n): (nudge, self.missing, _session("s-3"), str(at_once))
                     for n in range(8)
                 },
             ).values()
@@ -1513,11 +1519,11 @@ class _NoticeRuns:
         blocked = base / "a file"
         blocked.write_text("", encoding="utf-8")
         self.tmp_is_a_file = self._one(
-            "TMPDIR is a file", drain, self.missing, _session("s-1"), str(blocked)
+            "TMPDIR is a file", nudge, self.missing, _session("s-1"), str(blocked)
         )
         self.tmp_control = self._one(
             "TMPDIR is a folder",
-            drain,
+            nudge,
             self.missing,
             _session("s-1"),
             str(self._tmp("control")),
@@ -1525,7 +1531,7 @@ class _NoticeRuns:
         self.relative: dict[str, tuple[_Launch, list[str]]] = {}
         for value in _RELATIVE_TMPDIRS:
             done = self._one(
-                f"TMPDIR is {value!r}", drain, self.missing, _session("s-4"), value
+                f"TMPDIR is {value!r}", nudge, self.missing, _session("s-4"), value
             )
             made = [name for name in _listing(self.project) if name not in self.before]
             self.relative[value] = (done, made)
@@ -1537,14 +1543,14 @@ class _NoticeRuns:
         self.unusable = self._many(
             "no usable session id",
             {
-                label: (drain, self.missing, payload, str(unusable))
+                label: (nudge, self.missing, payload, str(unusable))
                 for label, payload in _NO_SESSION_ID.items()
             },
         )
         self.unusable_markers = _listing(unusable)
         self.unusable_control = self._one(
             "a session id after those",
-            drain,
+            nudge,
             self.missing,
             _session("s-1"),
             str(unusable),
@@ -1556,7 +1562,7 @@ class _NoticeRuns:
         try:
             self.closed = self._one(
                 "nobody reads the output",
-                drain,
+                nudge,
                 self.missing,
                 _session("s-1"),
                 str(self._tmp("closed")),
@@ -1570,7 +1576,13 @@ class _NoticeRuns:
         self.verdict = self._many(
             "script present",
             {
-                mode: (drain, self.present, _session("s-1", mode=mode), str(verdict))
+                f"{script} {mode}": (
+                    commands[script],
+                    self.present,
+                    _session("s-1", mode=mode),
+                    str(verdict),
+                )
+                for script in (_DRAIN, _NUDGE)
                 for mode in _VERDICT_MODES
             },
         )
@@ -1693,7 +1705,7 @@ def test_another_session_or_another_missing_script_gets_its_own_notice(
             done.returncode,
             done.stdout[:80],
         )
-        assert runs.path(root, _DRAIN) in message, message
+        assert runs.path(root, _NUDGE) in message, message
 
 
 @pytest.mark.parametrize("shell", _SHELLS)
@@ -1768,14 +1780,17 @@ def test_a_notice_nobody_reads_still_exits_zero(
 def test_a_present_script_that_exits_two_or_crashes_keeps_its_own_ending(
     shell: str, notices: dict[str, _NoticeRuns]
 ) -> None:
-    """TC-08 and TC-09, with a session id in the payload. Exit 2 with a message: exit 2, the message
-    on stderr, stdout empty. A raised error: exit 1, its traceback on stderr, stdout empty."""
+    """TC-08 and TC-09, with a session id in the payload. Exit 2 with a message: the message on stderr,
+    stdout empty. A raised error: its traceback on stderr, stdout empty. Through the nudge's command the
+    exit code is the script's own, 2 and 1; through a guard's it is 0, so neither stops the call."""
     runs = _runs(notices, shell)
-    blocked, crashed = runs.verdict["exit2"], runs.verdict["crash"]
-    assert (blocked.returncode, blocked.stdout) == (2, b""), blocked.stderr[-300:]
-    assert b"blocked by fixture" in blocked.stderr
-    assert (crashed.returncode, crashed.stdout) == (1, b""), crashed.stderr[-300:]
-    assert b"planted crash" in crashed.stderr
+    for script, codes in ((_NUDGE, (2, 1)), (_DRAIN, (0, 0))):
+        blocked = runs.verdict[f"{script} exit2"]
+        crashed = runs.verdict[f"{script} crash"]
+        assert (blocked.returncode, crashed.returncode) == codes, script
+        assert (blocked.stdout, crashed.stdout) == (b"", b""), script
+        assert b"blocked by fixture" in blocked.stderr, script
+        assert b"planted crash" in crashed.stderr, script
 
 
 @pytest.mark.parametrize("shell", _SHELLS)
@@ -1785,11 +1800,12 @@ def test_a_present_script_that_replies_or_stays_quiet_is_handed_on_unchanged(
     """TC-10, with a session id in the payload. A deny reply: exit 0 and the same bytes. Nothing:
     exit 0 and nothing. Over TC-08 to TC-10 no marker is made, and the project is unchanged."""
     runs = _runs(notices, shell)
-    denied, quiet = runs.verdict["deny"], runs.verdict["quiet"]
-    assert (denied.returncode, denied.stdout) == (0, _DENY_REPLY.encode("ascii")), (
-        denied.stderr[-300:]
-    )
-    assert (quiet.returncode, quiet.stdout) == (0, b""), quiet.stderr[-300:]
+    for script in (_DRAIN, _NUDGE):
+        denied, quiet = runs.verdict[f"{script} deny"], runs.verdict[f"{script} quiet"]
+        assert (denied.returncode, denied.stdout) == (0, _DENY_REPLY.encode("ascii")), (
+            denied.stderr[-300:]
+        )
+        assert (quiet.returncode, quiet.stdout) == (0, b""), quiet.stderr[-300:]
     assert runs.verdict_markers == []
     assert runs.after_verdict == runs.before
 
@@ -2394,27 +2410,52 @@ def test_a_uv_that_is_not_on_the_path_is_not_made_safe_by_the_launcher(
     shell: str, results: _Results
 ) -> None:
     """Measured, so the README's statement stays true. The launcher runs inside Python, so it cannot
-    help when `uv` itself does not start: a POSIX shell reports 127 (not a blocking code), and
-    PowerShell reports 0 because the tail passes on `$LASTEXITCODE`, which `uv` never set."""
-    done = results.get(shell, "uv not on PATH")
-    assert done.stdout == b""
-    if shell in ("bash", "sh"):
-        assert done.returncode == 127
-    else:
-        assert done.returncode == 0
+    help when `uv` itself does not start. Each shell then still comes to a guard's `exit 0`. Where the
+    code is passed on, a POSIX shell reports its own 127, and PowerShell 0, because `uv` never set
+    `$LASTEXITCODE`. Every shell names `uv` on stderr."""
+    missing = 127 if shell in _POSIX_SHELLS else 0
+    for hook, code in (("learnings guard", 0), ("drain nudge", missing)):
+        done = results.get(shell, f"uv not on PATH, {hook}")
+        assert (done.returncode, done.stdout) == (code, b""), (hook, done.stderr[-300:])
+        assert b"uv" in done.stderr, hook
 
 
-@pytest.mark.parametrize("shell", _POSIX_SHELLS)
+@pytest.mark.parametrize("shell", _SHELLS)
+def test_a_uv_that_exits_two_shows_at_a_session_s_start(
+    shell: str, results: _Results
+) -> None:
+    """No hook runs then, and nothing else says so. At a session's start an exit 2 blocks nothing, and the
+    terminal shows the person what stands on stderr (the hooks reference). So the nudge's command passes
+    the runner's exit code on, switched on or off. This is the control of the cases below as well: the
+    stand-in runs and does end with 2."""
+    done = results.get(shell, "uv exits 2, drain nudge")
+    assert (done.returncode, done.stdout) == (2, b""), done.stderr[-300:]
+    assert _FAILING_UV_MESSAGE in done.stderr
+
+
+@pytest.mark.parametrize("shell", _SHELLS)
+@pytest.mark.parametrize("guard", ["learnings guard", "shell-prefix hook"])
+def test_a_uv_that_exits_two_stops_no_edit_and_no_shell_call_through_a_guard(
+    guard: str, shell: str, results: _Results
+) -> None:
+    """Before a tool call an exit 2 refuses the call (the hooks reference), and a `uv` that starts but
+    cannot do its job exits 2 before the launcher can check anything, so it refused every edit and shell
+    call of every project. A guard's command ends with `exit 0`: only the guard's own reply refuses."""
+    done = results.get(shell, f"uv exits 2, {guard}")
+    assert (done.returncode, done.stdout) == (0, b""), done.stderr[-300:]
+    assert _FAILING_UV_MESSAGE in done.stderr
+
+
+@pytest.mark.parametrize("shell", _SHELLS)
 def test_a_uv_that_exits_two_never_blocks_a_prompt_through_the_readme_reminder(
     shell: str, results: _Results
 ) -> None:
     """On the prompt event an exit 2 blocks the prompt (the hooks reference), and a `uv` that
     starts but cannot run exits 2 before the launcher can check anything. So the reminder's
     command ends with `exit 0`: switched on or off, a failing `uv` costs the prompt its line and
-    nothing more. The stand-in is shown to run (its message is on stderr), and the control is a
-    gate in `hooks.json` launched with the same stand-in, which still passes uv's 2 on, as before.
-    The stand-in is a POSIX shell script, so the POSIX shells run it."""
-    control = results.get(shell, "uv exits 2, learnings guard")
+    nothing more. The stand-in is shown to run (its message is on stderr), and the control is the
+    nudge's command launched with the same stand-in, which passes uv's 2 on."""
+    control = results.get(shell, "uv exits 2, drain nudge")
     assert (control.returncode, control.stdout) == (2, b""), control.stderr[-300:]
     assert _FAILING_UV_MESSAGE in control.stderr
     for state in ("off", "on"):
@@ -2423,18 +2464,153 @@ def test_a_uv_that_exits_two_never_blocks_a_prompt_through_the_readme_reminder(
         assert _FAILING_UV_MESSAGE in done.stderr, state
 
 
-@pytest.mark.parametrize("shell", _POSIX_SHELLS)
+@pytest.mark.parametrize("shell", _SHELLS)
 def test_a_uv_that_exits_two_costs_the_compaction_card_and_nothing_more(
     shell: str, results: _Results
 ) -> None:
     """TC-10 (NFR-03): the card's command ends with `exit 0`, so a `uv` that starts and exits 2
     ends the registered string with exit 0 and no output, switched on or off; the stand-in is shown
-    to run (its message is on stderr). The control is a gate in `hooks.json` launched with the same
+    to run (its message is on stderr). The control is the nudge's command launched with the same
     stand-in, which passes the 2 on, and the same string with a working `uv` prints the card (the
     test above)."""
-    control = results.get(shell, "uv exits 2, learnings guard")
+    control = results.get(shell, "uv exits 2, drain nudge")
     assert (control.returncode, control.stdout) == (2, b""), control.stderr[-300:]
     for state in ("off", "on"):
         done = results.get(shell, f"uv exits 2, compaction card switched {state}")
         assert (done.returncode, done.stdout) == (0, b""), (state, done.stderr[-300:])
         assert _FAILING_UV_MESSAGE in done.stderr, state
+
+
+# ---------------------------------------------------------------- what one start of a hook loads
+
+_LS = {"tool_name": "Bash", "tool_input": {"command": "ls -la"}}
+_EDIT = {
+    "tool_name": "Edit",
+    "tool_input": {"file_path": "/x/a.py", "old_string": "a", "new_string": "b"},
+}
+# For each hook: the most modules that one start may load beyond those of an empty Python, the launcher's
+# included, and the calls it is counted with, about which the hook has nothing to say. Each number is the
+# highest of the Pythons that CI runs, 3.11 and 3.15 on Linux and 3.11 on Windows, measured on 2027-01-01
+# (3.11.18, 3.15.3 and 3.11.15) in a virtual environment and without one, where 3.15 counts one more.
+# macOS was not measured. A count does not move with the load of the machine, as a time does. The edit was
+# counted on Windows with 3.11.15 alone, where it loads the same modules as `ls -la`; neither of the two
+# meets an import on its way, so the same number holds for both.
+_LOADS: dict[str, tuple[int, list[dict[str, Any]]]] = {
+    _DRAIN: (47, [_LS, _EDIT]),
+    _PREFIX: (53, [_LS]),
+    _NUDGE: (52, [{"source": "startup"}]),
+    _REMIND: (42, [{"tool_name": "Write", "tool_input": {"file_path": "/x/n.md"}}]),
+    _README_REMINDER: (56, [{"prompt": "Rename it."}]),
+    _COMPACT_CARD: (42, [{"source": "compact"}]),
+    _RECORDER: (53, [{"source": "startup"}]),
+}
+_SWITCH_FILES = (
+    "shell-prefix-hook.json",
+    "drain-nudge-hook.json",
+    "memory-lesson-hook.json",
+    "readme-reminder-hook.json",
+    "compaction-card.json",
+)
+# Runs the text it is handed, as `python -c` would, and names every loaded module at the end.
+_NAME_THE_MODULES = (
+    "import atexit, sys; "
+    "atexit.register(lambda: sys.stderr.write(' '.join(sys.modules))); "
+    "exec(sys.argv.pop(1))"
+)
+
+
+def _quiet_project(folder: Path) -> Path:
+    """A project with every switch on, in which no hook has anything to say: its one retrospective has a
+    date in the future, which counts as today."""
+    (folder / ".ai" / "retrospectives").mkdir(parents=True)
+    report = folder / ".ai" / "retrospectives" / "2999-01-01-retrospective.md"
+    report.write_text("", encoding="utf-8")
+    for name in _SWITCH_FILES:
+        (folder / ".ai" / name).write_text('{"enabled": true}', encoding="utf-8")
+    return folder
+
+
+def _modules_of_a_start(
+    command: str, script: Path, call: dict[str, Any], project: Path
+) -> set[str]:
+    """What one start of a registered command loads beyond an empty Python, in this Python and without the
+    shell and `uv`. What `script` starts itself, as the session counter does, is not in it. The home
+    folder is the project's too, because the nudge reads the person's own settings there."""
+    launcher = _launcher_code(command)
+    assert launcher is not None, command
+    flags = HOOK_FORM.rpartition(" python ")[2].split()
+    env = {
+        **os.environ,
+        "HOME": str(project),
+        "USERPROFILE": str(project),
+        "CLAUDE_PROJECT_DIR": str(project),
+        "CLAUDE_CONFIG_DIR": str(project / "no-configuration"),
+        "TMPDIR": str(project),
+    }
+    stdin = json.dumps({"session_id": "s-1", "cwd": str(project), **call}).encode()
+    named: list[set[str]] = []
+    for code in ("", launcher):
+        done = subprocess.run(
+            [sys.executable, *flags, _NAME_THE_MODULES, code, str(script)],
+            input=stdin,
+            capture_output=True,
+            env=env,
+            cwd=project,
+            timeout=60,
+            check=False,
+        )
+        assert (done.returncode, done.stdout) == (0, b""), (
+            f"not a harmless call for {script.name}: {done.stdout[:300]!r}, {done.stderr[-300:]!r}"
+        )
+        named.append(set(done.stderr.decode("utf-8").split()))
+    empty, whole = named
+    return whole - empty
+
+
+def _over_its_ceiling(script: str, loaded: set[str], ceiling: int) -> str:
+    """What is wrong and what to do when a start loads more modules than its ceiling, else ""."""
+    if len(loaded) <= ceiling:
+        return ""
+    return (
+        f"one start of {script} loads {len(loaded)} modules, and its ceiling is {ceiling}. Each start of the "
+        "hook pays for them. Import the new one inside the function that needs it. When every call needs "
+        "it, or a newer Python loads more by itself, raise the number beside the script's name, and say "
+        "why in the commit. Loaded: " + " ".join(sorted(loaded))
+    )
+
+
+@pytest.mark.parametrize("script", _LOADS)
+def test_one_start_of_a_hook_loads_no_more_modules_than_its_ceiling(
+    script: str, tmp_path: Path
+) -> None:
+    ceiling, calls = _LOADS[script]
+    project = _quiet_project(tmp_path / "project")
+    command = _distinct_commands()[script]
+    for call in calls:
+        loaded = _modules_of_a_start(command, _HOOKS_DIR / script, call, project)
+        # Every script imports one of these. Without it the script did not run, and its count says nothing.
+        assert loaded & {"json", "subprocess"}, loaded
+        over = _over_its_ceiling(script, loaded, ceiling)
+        assert not over, (over, call)
+
+
+def test_a_hook_that_begins_to_load_more_is_named_with_what_to_do(
+    tmp_path: Path,
+) -> None:
+    """The check is shown to fail: a guard with one more import at its top, which brings others along. And
+    a hook that Core gains needs a ceiling here."""
+    assert set(_LOADS) == {item.script for item in _registered()}
+    ceiling, (call, *_) = _LOADS[_DRAIN]
+    source = (_HOOKS_DIR / _DRAIN).read_text(encoding="utf-8")
+    assert source.count("\nimport json\n") == 1
+    heavier = tmp_path / _DRAIN
+    heavier.write_text(
+        source.replace("\nimport json\n", "\nimport json\nimport http.client\n"),
+        encoding="utf-8",
+        newline="\n",
+    )
+    project = _quiet_project(tmp_path / "project")
+    loaded = _modules_of_a_start(_distinct_commands()[_DRAIN], heavier, call, project)
+    over = _over_its_ceiling(_DRAIN, loaded, ceiling)
+    assert over.startswith(f"one start of {_DRAIN} loads {len(loaded)} modules"), over
+    assert "raise the number beside the script's name" in over and "http.client" in over

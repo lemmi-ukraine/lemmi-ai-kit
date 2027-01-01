@@ -45,12 +45,11 @@ reads no prompt.
 REGISTRATION. For Claude Code only: in the hooks file the `hooks` key of
 `.claude-plugin/plugin.json` names, which Claude Code loads together with `hooks/hooks.json`, and
 never in `hooks/hooks.json`, which Codex reads. It sets no `onFailure`. Its command is the shared
-launcher with one change: it ends in `exit 0` where the others pass the last exit code on. On this
-event an exit 2 blocks the prompt, and a `uv` that starts but cannot run (no Python 3.11 or newer
-to be found, a cache or a configuration file it cannot use) exits 2 before the launcher checks
-anything, so the shared tail would refuse every prompt, switched on or off. This script exits 0 on
-every path, so the tail loses nothing. A broken `uv` still blocks edits and shell calls through the
-gates in `hooks/hooks.json`, as before.
+launcher and ends in `exit 0`, as each does whose event can block. On this event an exit 2 blocks the
+prompt, and a `uv` that starts but cannot run (no Python 3.11 or newer to be found, a cache or a
+configuration file it cannot use) exits 2 before the launcher checks anything, so an ending that
+passes the last exit code on would refuse every prompt, switched on or off. This script exits 0 on
+every path, so nothing is lost.
 
 MEASUREMENT. The session extractor of `session-retrospective` counts README reads per session,
 main thread and sub-agents apart (`knowledgeUse.homeReads`), so README reads before and after a

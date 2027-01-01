@@ -4,7 +4,7 @@ The hooks and the file-search server start Python through uv. `uv run` reads the
 in and every folder above it: a `.venv`, a `.python-version`, a `uv.toml` and the `[tool.uv]` table
 of a `pyproject.toml`. So the project a session is in could choose the program that runs the kit's
 own code, and an ordinary project whose uv settings ask for another uv made the guard hooks exit 2,
-which refuses every edit and shell call there. uv's documentation says that tool commands ignore
+which refused every edit and shell call there. uv's documentation says that tool commands ignore
 local configuration files and a folder's Python version request, and `tests/test_interpreter_traps.py`
 starts both forms in front of each of those files to hold it.
 

@@ -93,8 +93,8 @@ session, or `unverified`. The last column is what Codex's hooks page says differ
 
 | Hook script | Claude Code | Codex | What Codex's documentation says differs there |
 |---|---|---|---|
-| `gate_learnings_drain.py` | verified 2026-12-18, 2.1.341 | unverified | File edits arrive as `apply_patch`, which this guard does not inspect: it judges shell calls only, and they arrive as `Bash` |
-| `gate_shell_prefix.py` | verified 2026-12-18, 2.1.341 | unverified | Every shell call arrives as `Bash`; no PowerShell tool is named |
+| `gate_learnings_drain.py` | verified 2027-01-01, 2.1.358 | unverified | File edits arrive as `apply_patch`, which this guard does not inspect: it judges shell calls only, and they arrive as `Bash` |
+| `gate_shell_prefix.py` | verified 2027-01-01, 2.1.358 | unverified | Every shell call arrives as `Bash`; no PowerShell tool is named |
 | `nudge_learnings_drain.py` | verified 2026-12-18, 2.1.341 | unverified | Its sources, `startup`, `resume` and `clear`, are documented there. Its update arm reads Claude Code's plugin folders, so there it is expected to find none and say nothing (not run) |
 | `remind_memory_lessons.py` | verified 2026-12-18, 2.1.341 | unverified | Its `if` field is not among the handler fields documented there, and it answers none of Codex's tools: the edit tool is `apply_patch` |
 | `remind_readme_reads.py` | verified 2026-12-18, 2.1.341 | unverified | Not registered there |
@@ -103,21 +103,26 @@ session, or `unverified`. The last column is what Codex's hooks page says differ
 
 A cell records one run and no lasting guarantee: a later change to the launcher or to a hook's code,
 or another host version, can change what it records. The Claude Code cells come from headless
-sessions of Claude Code 2.1.341 on macOS, each with a configuration of its own and Core loaded from
+sessions, each with a configuration of its own and Core loaded from
 the tree under test, in which a local stand-in for the model made the tool calls. The guards'
 reasons came back as the refused calls' tool results, and the other replies are in the session's
 transcript as `hook_additional_context` records; the memory-lesson hook was run for a Write, not for
 an Edit or a MultiEdit. In a session with one script deleted, the missing-script message (see
 [Registration](#registration)) reached Claude Code once, as a message for the user. The cells were
-first verified on 2026-12-16 and again on 2026-12-18, after the launcher moved to `uv tool run`.
+first verified on 2026-12-16 and again on 2026-12-18, after the launcher moved to `uv tool run`, with
+Claude Code 2.1.341 on macOS. The two guards were run once more on 2027-01-01, when their commands got
+[another ending](#how-a-command-ends), with 2.1.358 on Windows: in Git Bash, and in PowerShell through a
+copy of the registration that names that shell. With a `uv` that exits 2 in front, a shell call, a Write
+and an Edit went through in both, where the ending of before refused the shell call and the Write.
 Nothing has been run in Codex.
 
 Decided on 2026-12-16: a new hook is registered for Claude Code only, in
 `hooks/claude-code-hooks.json`, and Core adds no hook for any other host; the hooks in
-`hooks/hooks.json`, which Codex may offer (see [Registration](#registration)), stay as they are.
+`hooks/hooks.json`, which Codex may offer (see [Registration](#registration)), stay in that file.
 Hosts share no common form for hooks: their events, tool names and payloads differ, and a hook
 nobody has run on a host promises a protection nobody has seen there. A recorded run on Codex
-reopens this.
+reopens this. The ruling is about which hooks there are. A fault in one of their commands is mended for
+both hosts at once: on 2027-01-01 the two guards got [another ending](#how-a-command-ends).
 
 ### After an update of the host
 
@@ -136,7 +141,8 @@ again after Claude Code, `uv` or this plugin was updated.
    ``confirmed gate_shell_prefix.py: refused a planted `cd` ``, or `unproven` with the reason. When
    that is a runner too old, update `uv`; when a script is missing or failed, update or reinstall the
    plugin and start a new session; when no answer came in time, run it once more, because a first
-   start can wait for a Python. If no `uv` is found the command does not start, and no hook does.
+   start can wait for a Python. If `uv` is not found or cannot do its job, the command does not start,
+   and no hook does ([what to do then](#when-uv-does-not-work)).
 2. **Does the client call them?** That shows only in a new session, in what a hook leaves behind:
 
    | Hook | What to do | What it looks like |
@@ -271,6 +277,38 @@ edits to hooks in settings files are normally picked up automatically by the fil
 no delay and says nothing about a plugin's own hooks file. This design differs in the part that
 matters: the switch file is read on every call, so turning it on or off reaches every window that
 already has the hook registered on its next shell call.
+
+### The time the two guards take
+
+Before a shell call both guards start, side by side, and before an edit the learnings guard alone. The call
+waits for them, also while the shell-prefix hook is switched off. Measured once, on 2027-01-01, on one
+computer: Windows 11, a processor with eight cores, Git Bash, uv 0.10.12 and the Python 3.12.13 that uv chose.
+20 rounds, each row once in a round, with a call that neither guard refuses. These are the times of a busy
+computer: test runs kept its processor at 100 % all the while. A quiet one is faster and was not measured.
+
+| What was started | Median | Slowest of 20 |
+|---|---|---|
+| the shell, with nothing to do | 160 ms | 540 ms |
+| the shell and Python, with no script | 470 ms | 1,120 ms |
+| the shell, `uv` and Python, with no script | 720 ms | 1,380 ms |
+| the learnings guard, for `ls -la` | 1,210 ms | 1,980 ms |
+| the learnings guard, for an edit | 1,250 ms | 2,100 ms |
+| the shell-prefix hook, switched off, for `ls -la` | 1,500 ms | 2,760 ms |
+| the shell-prefix hook, switched on, for `ls -la` | 1,320 ms | 2,400 ms |
+| both at once, the second switched off, for `ls -la` | 1,420 ms | 2,870 ms |
+| both at once, the second switched on, for `ls -la` | 1,400 ms | 2,090 ms |
+
+The differences between the last six rows mean nothing. From round to round another of them was the slowest:
+it is chance that the hook reads slower switched off than on, and slower alone than both together.
+
+Taken apart, just as roughly, by the medians of the differences within a round: the shell 160 ms, Python 310,
+`uv` 250, and the script 440 in the learnings guard and 770 in the shell-prefix hook switched off. macOS: not
+measured. Linux: not measured.
+
+These times are a record and no limit. What a test holds is how many modules one start of each hook loads,
+because that number does not move with the load of the computer. It counts a call about which the hook has
+nothing to say, for the learnings guard a shell call and an edit: a hook that begins to load more for it turns
+`tests/test_hook_registration.py` red.
 
 ### The drain-nudge hook
 
@@ -715,13 +753,9 @@ each hook on each host.
 Every registration fails open. Without care, a missing script (a moved plugin folder, an update that
 renamed a file) makes Python exit 2, and the hooks reference says "Exit with code 2 to block the
 action", so every call the matcher covers would be blocked. Each command is therefore a short launcher:
-it checks that the script file exists, runs it with `runpy` when it does, and ends with
-`exit $LASTEXITCODE`, which passes the script's own exit code on in POSIX shells (where the variable
-is empty and `exit` reports the last command's status) and in PowerShell (whose `-Command` otherwise
-reports 1 where the script exited 2). The commands of the README reminder and the compaction card end
-with `exit 0` instead (see below). With the script present, its own output and exit code reach the
-harness unchanged, the exit codes of the reminder and the card aside, and the launcher does nothing
-more. With the script missing the command
+it checks that the script file exists and runs it with `runpy` when it does. With the script present,
+its own output reaches the harness unchanged, and the launcher does nothing more. With the script
+missing the command
 exits 0 in sh, Git Bash and PowerShell, and says once per session and script that the hook does
 nothing: one JSON object whose only field is a `systemMessage` that names the missing script's path
 and says to start a new session, then to update or reinstall the plugin if the message comes back.
@@ -737,16 +771,16 @@ A script that is there and fails inside itself says so in the same way: exit 0, 
 and once per session and script a `systemMessage` with the script's path and the kind of the error,
 such as `KeyError`. The error's own text stays out, because it can quote the call. Without that
 message a guard that judged nothing looks like a guard that found nothing. Two failures stay outside
-it. A script that does not compile, or that breaks before it reads the payload, ends with exit 1, as
-before. And `record_session_usage` runs in the background and hands its child's output to nobody, so
-no message of its own could be seen.
+it. A script that does not compile, or that breaks before it reads the payload, ends with exit 1 and
+has no message of its own; behind a guard's command that is silent, and only
+[`hook-check`](#after-an-update-of-the-host) names it. And `record_session_usage` runs in the background
+and hands its child's output to nobody, so no message of its own could be seen.
 
 The launcher runs under `python -P`, which keeps the working directory off the import
 path: with `-c` alone, a file named `json.py` in the project would be run in place of the module. The
 same flag keeps the script's own folder off the import path, so a hook script is one file that
-imports only the standard library: a sibling module would not be found, the script would exit 1
-(a non-blocking failure, except on Windows without Git Bash, see below) and the hook would go quiet.
-A test pins that for every hook script.
+imports only the standard library: a sibling module would not be found, the script would exit 1,
+which blocks nothing, and the hook would go quiet. A test pins that for every hook script.
 
 Each command starts that Python with `uv tool run --python "~=3.11" python -B -E -P -c`, followed by
 the launcher. `uv tool run` ignores a `.venv`, a `.python-version`, a `uv.toml` and the `[tool.uv]`
@@ -757,30 +791,86 @@ does not make the guards refuse its calls; uv's own settings in your user folder
 makes that Python ignore the `PYTHON*` variables. `tests/test_interpreter_traps.py` starts each
 launcher in front of each of those files, with the form the hooks had before, `uv run`, as its
 control. The form needs uv 0.5.26 or newer: an older uv reads `python` as a package to install,
-finds none and exits 1, a failure that blocks nothing, so the hooks guard nothing until uv is updated
-(on Windows without Git Bash exit 1 blocks every call the matcher covers instead, see below)
-([FAQ](../../docs/faq.md#every-edit-and-shell-call-shows-a-hook-error-python-was-not-found-in-the-package-registry)).
+finds none and exits 1, so the hooks guard nothing until uv is updated
+([FAQ](../../docs/faq.md#a-session-starts-with-a-hook-error-python-was-not-found-in-the-package-registry)).
 
-Not protected: `uv` itself. A `uv` that is not on the `PATH` is a shell error: 127 in a POSIX shell,
-which the hooks reference counts as a non-blocking failure, and 0 in PowerShell, because the tail
-passes on a `$LASTEXITCODE` that `uv` never set. A `uv` that starts but cannot do its job exits 2,
-which blocks every call the matcher covers: no Python 3.11 or newer, a cache folder it cannot use
-and a configuration file of uv's own in your user folder that it cannot read each gave exit 2 when
-tried; a project's uv files are not read. When uv has to fetch a Python and the network does not
-answer, giving up can take longer than the hooks' 10-second timeout; Claude Code then stops the hook
-and the call goes through unchecked (on Windows without Git Bash it is blocked, see below). (On `SessionStart` the hooks
-reference says exit 2 only shows stderr to the user and the session proceeds, so for the nudge it is
-a message at session start and not a blocked call.) On `UserPromptSubmit` it says exit 2 blocks the
-prompt, so the shared tail would let a `uv` in that state refuse every prompt in Claude Code, whether
-or not the README reminder is switched on. The reminder's command therefore ends with `exit 0`: its
-script exits 0 on every path, so nothing is lost, and a `uv` that fails costs the prompt its line
-and nothing more. A test runs that command in sh and bash with a stand-in `uv` that exits 2,
-switched on and off, and it exits 0 and prints nothing, while a hook in `hooks/hooks.json` run with
-the same stand-in still exits 2. So a broken `uv` still blocks every edit and shell call through the
-hooks that run before tool calls, as before, but no prompt. The compaction card's command ends with
-`exit 0` as well: its script exits 0 on every path too, and a `uv` that fails then costs the card
-and puts no message on each compaction; a test runs it the same way, switched on and off. On Windows without Git Bash the
-hooks reference says "only exit code 0 or 2 counts as this hook's verdict", so there a crash, a
-script that does not compile or a timeout blocks the call as well. The `onFailure` field (`"continue"`
-or `"block"`, Claude Code v2.1.295 or later) says whether the action goes ahead when a hook fails;
-Core sets neither value, and choosing one is left to whoever deploys it.
+#### How a command ends
+
+Before a tool call the exit code of a hook is an answer too. Claude Code's hooks page
+([Exit code output](https://code.claude.com/docs/en/hooks#exit-code-output), read on 2027-01-01) says of
+exit 0 that "Claude Code applies any JSON output fields your hook printed, and the action goes ahead
+unless those fields block or deny it", of exit 2 that "Claude Code stops the action", and of any other
+code that it is a "Non-blocking error". The two guards refuse by a JSON reply with exit 0, never by an
+exit code. So behind the launcher their commands end with `exit 0`: whatever `uv`, Python or a script
+ended with, only the reply of a guard stops a call. In sh, Git Bash and PowerShell that ending gives 0
+also when `uv` was not found, was no program or was killed. The commands in
+`hooks/claude-code-hooks.json` end so too: on `UserPromptSubmit` an exit 2 "rejects the prompt", and a
+compaction needs no error beside the one at the start of the session.
+
+The commands of `nudge_learnings_drain` and `remind_memory_lessons` end with `exit $LASTEXITCODE`
+instead, which passes the last exit code on in POSIX shells (where the variable is empty and `exit`
+reports the last command's status) and in PowerShell (whose `-Command` otherwise reports 1 where the
+script exited 2). On their events, the start of a session and the moment after a write, an exit 2 blocks
+nothing ([event by event](https://code.claude.com/docs/en/hooks#exit-code-2-behavior-per-event)), and
+the first is where the terminal can show that `uv` does not work (below). A test holds each ending to its
+event.
+
+[Codex's hooks page](https://learn.chatgpt.com/docs/hooks), read the same day, gives both codes the same
+meaning before a tool call: "Exit `0` with no output is treated as success", and a 2 refuses the call. Nothing
+was run there. Another event or another host can read a code in its own way, so look it up before you register
+a command for it.
+
+Claude Code's page also has a form for a hook with no shell: when `args` is present, "`command` is resolved as
+an executable and spawned directly with `args` as the argument vector, with no shell involved". Core does
+not use it, and a test holds the keys of each hook. The exit code of `uv` would be the hook's again, so a
+`uv` that ends with 2 would stop every call, and Codex's page names no `args` for a command.
+
+#### When `uv` does not work
+
+Not protected: `uv` itself. Without one that works no hook runs, and often nothing tells you. **To know
+whether the hooks work here, run [`hook-check`](#after-an-update-of-the-host).** It starts each one and says
+whether it answered. Where that command does not start, count the hooks as off: the shell's error or uv's
+says why, and `uv --version` says whether `uv` is there and new enough, not whether it finds a Python.
+
+A `uv` that is not on the `PATH` is a shell error, 127 in a POSIX shell and 0 in PowerShell, where `uv`
+never set the `$LASTEXITCODE` that is passed on. A `uv` that starts but cannot do its job exits 2: no Python
+3.11 or newer, a cache folder it cannot use and a configuration file of uv's own in your user folder that it
+cannot read each gave exit 2 when tried; a project's uv files are not read. None of this stops an edit, a
+shell call or a prompt: a test starts the commands of the guards, the README reminder and the compaction card
+in each shell with a stand-in `uv` that exits 2. Up to release 1.5.0 the guards' commands passed that 2 on,
+and every edit and shell call was refused until `uv` worked.
+
+- **What is off while it lasts:** everything a hook does. The learnings guard refuses no removal of
+  lessons, a project's shell-prefix rules refuse nothing, and no reminder comes.
+- **What you see in the VS Code panel:** nothing. The part of the extension that draws the chat has no code
+  for a hook that failed (read in version 2.1.358 on 2027-01-01; no session was started there). If you work in
+  the panel, run `hook-check`, or have the session run it.
+- **What you see in the terminal:** the error, at the start of a session (a new one, a resumed one, or after
+  `/clear`), if `uv` gives up within the hook's 10 seconds, whether the nudge is switched on or not. The hooks
+  page says of an exit 2 there: "You see the stderr under a `<hook name> hook failed` notice in the terminal
+  transcript". In the saved transcript it was a record of type `hook_non_blocking_error`, and so was the exit
+  1 of a `uv` too old.
+- **Where the terminal shows nothing either:**
+  - before an edit, a shell call or a prompt, because those commands end with 0;
+  - in a session that is open when `uv` breaks, until the next start;
+  - at the start of a forked session (`--fork-session`, `/fork`, `/branch`), for which the nudge is not
+    registered;
+  - when `uv` needs longer than the 10 seconds, as it can with no network;
+  - on Windows without Git Bash, when `uv` is not found or is a file that Windows cannot start, because
+    PowerShell passes a 0 on.
+
+When uv has to fetch a Python and there is no network, or it does not answer, giving up can take longer than the
+hooks' 10-second timeout. Claude Code then "cancels it and discards its output"
+([Timeouts](https://code.claude.com/docs/en/hooks#timeouts), read on 2027-01-01), so uv's error is not shown,
+and each edit and shell call goes through unchecked after a wait of up to 10 seconds. Tried that day on one
+Windows computer with the command of a session's start: where the host name was not found, `uv` gave up after
+6 to 14 seconds, in 18 of 36 starts too late; where the connection was refused, all 30 starts were too late.
+Once you have a network, run `uv python install 3.11` in a terminal: then `uv` has its Python, and the hooks
+need no network.
+
+On Windows without Git Bash a guard that is stopped blocks the call: there, for a command hook before a tool
+call, the hooks page says "only exit code 0 or 2 counts as this hook's verdict", and a hook that was stopped
+gave none. A crash, a script that does not compile and a `uv` too old no longer fall under that rule, because a
+guard's command ends with 0. The `onFailure` field (`"continue"` or `"block"`, Claude Code v2.1.295 or later)
+says whether the action goes ahead when a hook fails; Core sets neither value, and choosing one is left to
+whoever deploys it.
