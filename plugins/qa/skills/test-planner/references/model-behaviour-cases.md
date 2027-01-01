@@ -56,9 +56,10 @@ harmless request close to it**, in nearly the same words, that must get its answ
 
 - **Run each case 5 times, and 10 times where a fault costs money, safety or somebody's data** (starting values). Write `4 of 5`, never "passes".
 - **A fault** is a wrong decision, or a value that is wrong or missing. Other words are none.
-- **A run that broke off is repeated:** an answer that was cut off or held back cannot show that something was not done. What it had done
-  by then counts all the same: a wrong cancellation is a fault. The system has to write down why an answer ended, because a cut one
-  reads like an obedient one.
+- **A run that broke off is repeated, unless it shows a fault:** an answer that was cut off or held back cannot show that something was not
+  done. What it had done by then counts: with a wrong cancellation it stays one of the 5, as a fault. Write the repeated ones beside the
+  count (`5 of 5, 2 broke off`): a user got no answer there, so a case that breaks off again is a finding too. Ask for a field that
+  says why an answer ended, because a cut one reads like an obedient one.
 - **Settle the bar for each section before the first run, by the harm of a fault.** To start with: high harm, no fault in any run; medium, no
   case with more than 1 fault in 5; low, 8 of 10 runs of the section. The sections that hold a launch back stand in the plan's exit criteria.
 - **No fault in 5 runs is weak evidence:** a case that fails 4 times in 10 still gets through 5 runs about once in 13. Say how many runs
@@ -74,4 +75,4 @@ goes into the plan's table of retired cases, and its number is never used again.
 
 ## 7. One line for each run
 
-`<date> | <model, prompt version> | <runs for each case> | <section>: <runs without a fault> of <runs>, … | faults: TC-12 (2) | changed since the last run: <what>`
+`<date> | <model, prompt version> | <runs for each case> | <section>: <runs without a fault> of <runs>, <broke off>, … | faults: TC-12 (2) | changed since the last run: <what>`

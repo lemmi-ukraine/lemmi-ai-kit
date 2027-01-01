@@ -104,23 +104,35 @@ def test_here_through_asyncio(port):
 
 def test_outside_by_number():
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as quiet:
-        try:
+        with pytest.raises(ConnectionRefusedError):
             quiet.connect((KEPT_FOR_EXAMPLES, 9))
-        except OSError:
-            pass
 
 
 def test_outside_without_a_connection():
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as quiet:
-        try:
+        with pytest.raises(ConnectionRefusedError):
             quiet.sendto(b"", (KEPT_FOR_EXAMPLES, 53))
-        except OSError:
-            pass
 
 
 def test_outside_through_a_proxy_on_this_machine(port, monkeypatch):
     monkeypatch.setenv("http_proxy", f"http://127.0.0.1:{port}")
     ask("http://proxied.invalid")
+
+
+@pytest.fixture
+def cleans_up_badly():
+    yield
+    ask("http://clean-up.invalid")
+    raise RuntimeError("the clean-up failed")
+
+
+def test_outside_before_a_clean_up_that_fails(cleans_up_badly):
+    pass
+
+
+@pytest.mark.xfail(reason="a known fault")
+def test_outside_in_a_test_that_is_expected_to_fail(cleans_up_badly):
+    raise AssertionError
 
 
 def test_here_by_name(port):
@@ -130,6 +142,12 @@ def test_here_by_name(port):
 def test_here_by_a_name_in_bytes(port):
     "So `anyio` hands it over."
     assert socket.getaddrinfo(b"localhost", port)
+
+
+def test_here_on_every_address(port):
+    "What a server asks for before it listens."
+    for host in ("0.0.0.0", "::", None):
+        assert socket.getaddrinfo(host, port)
 
 
 def test_here_by_a_file(tmp_path, monkeypatch):
@@ -154,6 +172,8 @@ _OUTSIDE = {
     "test_outside_by_number": "203.0.113.7:9",
     "test_outside_without_a_connection": "203.0.113.7:53",
     "test_outside_through_a_proxy_on_this_machine": "proxied.invalid:80",
+    "test_outside_in_a_test_that_is_expected_to_fail": "clean-up.invalid:80",
+    "test_outside_before_a_clean_up_that_fails": "clean-up.invalid:80",
     "test_outside_in_the_last_clean_up": "last.invalid:80",
 }
 _HERE = (
@@ -161,8 +181,21 @@ _HERE = (
     "test_here_through_asyncio",
     "test_here_by_name",
     "test_here_by_a_name_in_bytes",
+    "test_here_on_every_address",
     "test_here_by_a_file",
 )
+
+# Hooks that a project has already, below the guard. They must not take its place.
+_OWN_HOOKS = """
+
+def pytest_runtest_teardown(item):
+    pass
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item, call):
+    return (yield)
+"""
 
 
 def _printed() -> str:
@@ -177,17 +210,17 @@ def _printed() -> str:
     return blocks[0]
 
 
-def _told(folder: Path, guard: str) -> dict[str, str]:
-    """What a run of the planted suite under `guard` says of each test: nothing, or why it is red."""
+def _run(folder: Path, guard: str, *more: str) -> subprocess.CompletedProcess[str]:
+    """A run of the planted suite under `guard`. It leaves `told.xml`."""
     (folder / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
-    (folder / "conftest.py").write_text(guard, encoding="utf-8")
+    (folder / "conftest.py").write_text(guard + _OWN_HOOKS, encoding="utf-8")
     (folder / "test_planted.py").write_text(_SUITE, encoding="utf-8")
     kept = {
         name: value
         for name, value in os.environ.items()
         if not name.startswith("PYTEST_")
     }
-    done = subprocess.run(
+    return subprocess.run(
         [
             sys.executable,
             "-B",
@@ -199,7 +232,7 @@ def _told(folder: Path, guard: str) -> dict[str, str]:
             "--basetemp",
             "pt",
         ]
-        + ["--junitxml", "told.xml"],
+        + ["--junitxml", "told.xml", *more],
         cwd=folder,
         env=kept,
         capture_output=True,
@@ -208,12 +241,17 @@ def _told(folder: Path, guard: str) -> dict[str, str]:
         timeout=180,
         check=False,
     )
+
+
+def _told(folder: Path, guard: str) -> dict[str, str]:
+    """What that run says of each test: nothing, or why it is red."""
+    done = _run(folder, guard)
     assert (folder / "told.xml").is_file(), done.stdout + done.stderr
     told: dict[str, str] = {}
     for case in ET.parse(folder / "told.xml").iter("testcase"):
         name = case.get("name", "")
         told[name] = told.get(name, "") + "".join(
-            why.get("message", "") for why in case
+            why.get("message", "") for why in case if why.tag in ("error", "failure")
         )
     assert set(told) == {*_OUTSIDE, *_HERE}, done.stdout + done.stderr
     return told
@@ -231,6 +269,15 @@ def test_a_swallowed_call_to_the_outside_fails_its_own_test_and_is_named(
     assert re.findall(r"\['(.*?)'\]", under_the_guard[name])[:1] == [address], (
         under_the_guard
     )
+    assert under_the_guard[name].startswith("failed on teardown"), (
+        "the code was not refused"
+    )
+
+
+def test_xfail_excuses_no_refusal(tmp_path: Path) -> None:
+    """Its failures count as expected, so the exit code says more here than the report."""
+    done = _run(tmp_path, _printed(), "-k", "expected_to_fail")
+    assert done.returncode == 1, done.stdout + done.stderr
 
 
 @pytest.mark.parametrize("name", _HERE)
@@ -246,4 +293,9 @@ def test_a_guard_that_only_raises_stays_green(tmp_path: Path) -> None:
         "the line that writes a refusal down has moved"
     )
     told = _told(tmp_path, _printed().replace(_WRITES_DOWN, ""))
-    assert {name: why for name, why in told.items() if why} == {}
+    assert (
+        {name for name, why in told.items() if why}
+        == {
+            "test_outside_before_a_clean_up_that_fails"  # red by itself, where no mark excuses it
+        }
+    )

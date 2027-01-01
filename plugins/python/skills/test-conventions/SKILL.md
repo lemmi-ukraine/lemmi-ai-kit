@@ -216,8 +216,9 @@ test's transaction. Boundaries in full: [references/harness-contract.md](referen
 3. **An unmatched-request answer from the mock server** means the app called a route no test
    expected — compare the request history with the client's constants.
 4. **A refused non-local connection** means the app reached for a real provider, also where the
-   test's own assertions passed: the code fell back, and the test saw the fallback. Route it through
-   a seam; never allow-list it.
+   test's own assertions passed: the code fell back, and the test saw the fallback. The address says
+   whose call it was: this test's, one that an earlier test left running, or an import's. Route it
+   through a seam; never allow-list it.
 5. **Flaky?** Run the test alone, in reverse order and twice in a row. A test that passes in only
    one order shares state through an identifier or a leaked job.
 6. **Debug with retained state** through the harness's local-only keep-failed flag, which prints

@@ -42,27 +42,29 @@ defects cluster where the comparison operator lives.
 Six cases, and every one is derivable — not chosen. Note the boundary values are the exact
 integers, not "about 10 MB": a case that cannot distinguish `<=` from `<` tests nothing.
 
-**Odd values.** Beside the edges goes one row for each odd value that a person or a program can
-send: `NaN` ("not a number": it is neither below the lowest value nor above the highest, so a check
-for both lets it pass), `Infinity`, `1e2`, `true`, digits of another script, a comma for the point,
-empty, missing.
+**Odd values.** Beside the edges of a number goes one row for each odd value that a person or a
+program can send: `NaN` ("not a number": it is neither below the lowest value nor above the highest,
+so a check for both lets it pass), `Infinity`, `1e2` (100), `true`, digits of another alphabet
+(`४२`), a comma for the point, empty, missing. Where no requirement says what has to happen, ask its
+owner once for all of them.
 
-**Between the edges, a few draws.** The table tries the edges that the requirement names. An edge
-that only the code knows (a limit somebody built in, a special case left in) lies between them, and
-no row meets it. Where the allowed range is wide, add one case of draws: twenty allowed inputs from
-all over the range, held to a rule that is true of every one.
+**Between the edges, a few draws.** The table tries the edges that the requirement names. No row
+meets a stretch in the middle that the code treats in another way (prices from 1000 to 1100), or a
+limit somebody built in where the requirement names no highest value. So where the outcome changes
+with the value over a wide range, add one case of draws: twenty allowed inputs, some from each part
+of the table, held to a rule that is true of every one and needs no second calculation: two parts
+make up the whole, nothing falls below 0 or above the price, a longer stay never costs less.
 
 ```text
-TC-08 | 20 orders drawn with seed 7: price 1 to 1500, voucher 0 to 500
+TC-08 | 20 orders drawn with seed 7: price 1 to 1500, voucher 0 to 500, five of them above the price
       | what is paid and the voucher make up the price; with a voucher above the price nothing is paid (AC-09)
 ```
 
-The seed is the number that the draws are made from: the same seed, the same inputs. It stands in
-the test, so no unrelated change turns red, and a failure prints it with the input. A setting
-(`DRAW_SEED=51`) replaces it for one run: to look further, or to bring back a draw that failed,
-which then becomes a row of the table. A Python project that has `hypothesis` already uses that.
-**No draws** where the table holds every value (a list, a switch), or where only a second copy of
-the rule could check them.
+The seed, which makes the same inputs again, stands in the test; a failure prints it with the input,
+and that input becomes a row of the table. A Python project that has `hypothesis` already uses that.
+**No draws** where the table holds every value (a list, a switch), where the whole range gets one
+answer (the upload above), or where only a second copy of the rule could check them. And a single
+special value is rarely met: one price among 1500 with one seed in 75.
 
 **A command as the owner.** When a boundary row is assigned to a command (a checker, a validator, a
 script), the command must exercise the comparison that decides accept or reject, not only the
@@ -165,23 +167,28 @@ cases believe, one line each, and who has seen the real service do it:
 
 ```text
 Claim of the payment stand-in                Seen on the real service
-more than was paid is refused                TC-31, test mode: pay 40.00, refund 40.01, then 40.00
-the same key twice pays out once             TC-32, test mode
+more than was paid is refused                <date>, TC-31, test mode: of 40.00, 40.01 refused, 40.00 paid out
+the same key twice pays out once             not yet: TC-32, test mode, by <who> before <what>
 a payment older than 180 days is refused     the provider's page: <address>, <sentence>, read on <date>
 the amount is counted in cents               nobody: Open Gaps
 ```
 
+- **A planned case has seen nothing:** its line says `not yet`, with who runs it and by when, until
+  the day and what came back stand there. Did the service do something else? Then correct the
+  stand-in, and run each case that believed it again.
 - **One check for each claim, at its edge:** the last value that it allows and the first that it
-  refuses.
+  refuses, in the alphabet, currency and length that your product really sends. A claim with no such
+  values gets one of each kind, and "twice" gets its edge in time: after how long is it new?
 - **None of them is a test of the suite,** which goes on refusing outside calls. Each is a `manual`
   row, or a script of its own that a person starts, or lets a timer start: when the claim is new,
-  and when the stand-in changes.
+  and when the stand-in or the provider's version changes. For a service of your own company name
+  its contract test instead, where there is one.
 - **The service may not be called from here?** It costs money, needs a key that nobody has, or
   reaches real people. Take the first of these that you can get, and write down which: the
-  provider's test mode; an answer that the running product got, with its date; the sentence of the
-  provider's page, with its address and the day. With none of them the claim stands under Open Gaps:
-  what goes wrong when it is false, and who could try it. Tests of the stand-in itself prove none of
-  it.
+  provider's test mode; an answer that the running product got, with its date and with nobody's data
+  left in it; the sentence of the provider's page, with its address and the day. With none of them
+  the claim stands under Open Gaps: what goes wrong when it is false, and who could try it. Tests of
+  the stand-in itself prove none of it.
 
 ### Commonly missed conditions
 

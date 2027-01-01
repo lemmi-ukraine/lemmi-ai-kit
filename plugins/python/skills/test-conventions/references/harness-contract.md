@@ -95,9 +95,9 @@ A per-test settings override reaches only values the app reads at use time. Valu
 import, objects built once by the application factory or lifespan, crash hooks and signal
 handling are fixed for the life of the process. For those, the harness boots a **separate app
 process** from the production entrypoint with the test's environment, against the same execution's
-containers, with the provider-leaf fakes installed inside it and the network guard active, whose
-refusals the harness reads back when the test ends. It is stopped (signal, drain, bounded wait,
-kill) and recorded like any other owned resource. Boots cost
+containers, with the provider-leaf fakes installed inside it and the network guard active, which
+appends each refusal to a file that the harness reads when the test ends. It is stopped (signal,
+drain, bounded wait, kill) and recorded like any other owned resource. Boots cost
 seconds, so tests share a child per configuration. An image that keeps Python's compiled files boots
 one sooner: a first `import fastapi` took 1.2 to 1.5 s with them and 2.9 to 4.7 s without (three
 rounds, Python 3.11.18, Docker 27.5.1 on Windows 11, 2026-12-30).
@@ -111,17 +111,22 @@ rounds, Python 3.11.18, Docker 27.5.1 on Windows 11, 2026-12-30).
 A guard that only raises an error is not enough: code that falls back, tries again or turns the
 error into one of its own hides it, and the test stays green while the app reaches for a real
 service. So the guard writes each refusal down, and the test fails at its end whatever the code did.
-In the root `conftest.py` (pytest 8 or newer):
+At the top of the root `conftest.py`, above the import of your app, whose calls during that import
+would otherwise go out (pytest 8 or newer):
 
 ```python
 import os
+import socket
 import sys
 
 import pytest
 
-# Add the address of your containers when it is another one:
-# a remote Docker, or tests that run in a container.
+# What your containers are called when it is not localhost: a remote Docker, or tests that run in a
+# container, such as ("db", "cache"). The numbers behind a name change, so they are looked up.
+CONTAINERS: tuple[str, ...] = ()
 LOCAL = {"localhost", "127.0.0.1", "::1", "0.0.0.0", "::", "", None}
+for name in CONTAINERS:
+    LOCAL |= {name, *(found[4][0] for found in socket.getaddrinfo(name, None))}
 refused: list[str] = []
 os.environ["NO_PROXY"] = os.environ["no_proxy"] = "*"  # a proxy on this machine would look local
 
@@ -129,7 +134,9 @@ os.environ["NO_PROXY"] = os.environ["no_proxy"] = "*"  # a proxy on this machine
 def refuse_outside(event: str, args: tuple) -> None:
     if event == "socket.getaddrinfo":
         host, port = args[:2]
-    elif event in ("socket.connect", "socket.sendto") and isinstance(args[1], tuple):
+    elif event in ("socket.connect", "socket.sendto", "socket.sendmsg"):
+        if not isinstance(args[1], tuple):  # a file of this machine, such as Docker's
+            return
         host, port = args[1][:2]
     else:
         return
@@ -139,25 +146,32 @@ def refuse_outside(event: str, args: tuple) -> None:
         raise ConnectionRefusedError(f"refused by the tests: {host}:{port}")
 
 
-sys.addaudithook(refuse_outside)  # called before each look-up and connection, in every thread
+sys.addaudithook(refuse_outside)  # called before each of these, in every thread
 
 
-@pytest.hookimpl(wrapper=True)
-def pytest_runtest_teardown():
-    try:
-        return (yield)  # first the clean-up of every fixture
-    finally:
-        seen = set()
-        while refused:
-            seen.add(refused.pop())
-        assert not seen, f"the code reached for the outside: {sorted(seen)}"
+# The name is its own, so that no hook of yours takes its place.
+@pytest.hookimpl(wrapper=True, tryfirst=True, specname="pytest_runtest_makereport")
+def pytest_tell_each_refusal(call):
+    report, seen = (yield), set()
+    while call.when == "teardown" and refused:  # the clean-up of every fixture is over
+        seen.add(refused.pop())
+    if seen:
+        why = f"the code reached for the outside, give it a stand-in's address: {sorted(seen)}"
+        report.outcome, report.longrepr = "failed", f"{report.longrepr or ''}\n{why}".strip()
+        vars(report).pop("wasxfail", None)  # no `xfail` excuses it
+    return report
 ```
 
-- **It sees** what goes through Python's `socket`: from a fixture, a thread, or an app in this
-  process. A refusal that comes late fails the test that runs by then.
+- **It sees** each `getaddrinfo`, connection and packet of Python's `socket`: from a fixture, a
+  thread, or an app in this process. A refusal that comes late fails the test that runs by then, one
+  during an import the first test. One after the last test fails none: let the test of a client that
+  sends in the background wait until it has sent.
 - **It does not see** another process, a client with network code of its own (a database driver on a
-  C library, the event loop `uvloop`: start the app in the tests with uvicorn's `loop="asyncio"`),
-  and, on Windows, an address that `asyncio` gets as a number.
+  C library, gRPC, the event loop `uvloop`: start the app in the tests with uvicorn's
+  `loop="asyncio"`), a look-up by `gethostbyname`, and, on Windows, an address that `asyncio` gets as
+  a number.
+- **A provider that is down** is a closed port of this machine. A name or an address that cannot
+  exist is refused like any other, and the test turns red.
 - **See it red once for each client that the app uses:** a call through that client to the host
   `rates.invalid`, which cannot exist, its error swallowed. The test has to fail and name the host.
   Where it stays green, run the tests in a container whose network has no way out.

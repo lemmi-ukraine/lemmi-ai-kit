@@ -1,9 +1,9 @@
 # How to read a product's prompt
 
-For one reader, when a change touches text that a product sends to a model, or a plan, a spec or a review holds
-the draft of such text. The sweep (step 7c-extra of [full-review.md](full-review.md)) finds what a change left
-behind; this page asks whether the prompt works. For text that agents follow, such as skills and rules files,
-open [rule-text-review.md](rule-text-review.md) instead.
+For one reader, when a change touches text that a product sends to a model or the code around that call
+(section 3), or a plan, a spec or a review holds the draft of such text. The sweep (step 7c-extra of
+[full-review.md](full-review.md)) finds what a change left behind; this page asks whether the prompt works. For text
+that agents follow, such as skills and rules files, open [rule-text-review.md](rule-text-review.md) instead.
 
 You change no prompt. You hand over findings, and a person decides each one.
 
@@ -62,7 +62,8 @@ took a behaviour out, put one in or changed one, go through the sweep too, step 
 tools, the model's name or settings, or a new place that the answer goes to. A new call gets every row; in one
 that was there before, the rows that the change touches are enough. Did only words of a prompt change, with no new
 field, tool or reader of the answer? Then write "code around the call: not opened, only wording changed" and go on
-with section 4. Did only the code change? Then section 1 and this part are enough.
+with section 4. Did only the code change? Then section 1 and this part are enough; for another model or setting,
+also the row on the provider's page in section 2.
 
 A diff shows what the code does, not what it lacks. So answer a row with the place in the code that settles it,
 with the place elsewhere (a gateway that counts requests), or with the last column. No such place: a finding.
@@ -70,11 +71,11 @@ with the place elsewhere (a gateway that counts requests), or with the last colu
 | Ask | A fault, when | Left out, when |
 |---|---|---|
 | Where does the answer go? | it reaches a shell, a query, a page, a file's name, an address that is opened or code that is run, and is not bound, escaped or held against a list there | people read it as plain text and no program takes it |
-| How is it read? | a part is cut out of the text by a search, a value outside the allowed ones goes on, or an answer of another form has no way out | it is shown as it came |
-| What can each tool do? | its arguments have no schema, it reaches more than the task needs, or the model says whose record it is, and not the sign-in | the call offers no tool |
+| How is it read? | a part is cut out of the text by a search, a value outside the allowed ones goes on, or an answer of another form has no way out, or one that nobody notices (a 0, an empty list) | it is shown as it came |
+| What can each tool do? | its arguments have no schema, it reaches more than the task needs, the model says whose record it is, and not the sign-in, it cancels, pays or sends before the person said yes to exactly that, or it reports a refusal as done | the call offers no tool |
 | How long may both sides be? | nothing caps the input, the answer or the rounds of calls, or an answer that was cut off is used as a whole one | the product writes the input itself and the answer's form caps it |
 | Which model answers? | its name can lead to another model tomorrow. Look it up at the provider | the provider says that the name never moves |
-| How often may one person ask? | nothing stops one person, or a loop, from starting calls | only a timer or the team itself starts it |
+| How often may one person ask? | nothing stops one person, or a loop, from starting calls | only a timer or the team itself starts it, and one run has a greatest number of calls |
 | What stays behind? | a log, a trace or a stored talk keeps somebody's data, or a key, that nobody needs there | nobody's data goes in or comes out |
 
 ## 4. What goes into the report
