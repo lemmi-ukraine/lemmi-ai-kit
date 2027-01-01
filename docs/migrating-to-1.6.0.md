@@ -88,6 +88,8 @@ for the ten steps in the report.
 - The same command prints `Checks: …`: each check that the session recorded, whether your files are still those
   it ran on, and each check that your `AGENTS.md` marks and nobody recorded. None of these lines makes the last
   one `no`. To mark a command write `# lint`, `# type check` or `# tests` above it.
+- Where you forgot to name a changed hook, rules file or another file that calls for a reader, the same command prints
+  `Not in --paths, changed since …` and asks whose it is. It never makes the last line `no`.
 - A small fix also corrects the tests, test cases and test plans it makes untrue. A project that keeps
   written cases outside `.specs/` says where, in one sentence of its `AGENTS.md`.
 - **The session retrospective and the lesson consolidation are a pack of their own.** On Codex and on Claude Code before 2.1.331
