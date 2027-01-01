@@ -37,6 +37,14 @@ blocks.
 
 ## 2027-01-01
 
+### INFRA-MODIFIED: `spec-lists` names a case that a Non-Coverage row only mentions and no task cites
+- **What:** a row such as `50 loans in one night, beyond TC-07` says what TC-07 covers, and still took TC-07 off the list of cases that need a task. When no task cites such a case, the command now names it in a `note:`. A case that a cell or a list item opens with is left out as before, with no note, and so is each case of a list or a range that opens it. A mentioned case of an owner whom no task serves stands in the note on owners. No exit code changes, and no finding goes away
+- **Why:** nothing was said about such a case, so a spec could end clean with a case that nobody runs. In one project's specs nine of 290 rows name a case in front of their reason, each behind other words: four say what the case covers, five leave it out, so this is a note and no finding
+- **Limits:** the command cannot tell a row that leaves the case out from one that says what it covers, so a person reads the row. A cell that opens with the cover (`TC-07 shows one night, not more`) still leaves TC-07 out with no note. Where a mention excuses something else, it still does so unsaid: a requirement without a row in the matrix, a cited or listed case that nobody wrote, a case in a form that the command cannot read. The specs above hold none of these. No session has met the note
+- **Files:** `plugins/core/src/lemmi_ai_kit/spec_lists.py`, `tests/test_spec_lists.py`, `docs/working-on-the-kit.md`, `CHANGELOG.md`, `.ai/ai-changelog.md`, both Core `plugin.json` files
+- **Affected workflows:** `plan-critic`, Step 2.10; `spec-driven-dev`, where the cases meet the tasks and at the close
+- **Adopter action:** none
+
 ### SKILL-MODIFIED: the closing page gives a start line only for work that is left, and shows every line of the closing line's script
 - **What:** step 5 of `post-task-review/references/closing-a-session.md` puts the line that starts the next session with what is left, no longer with any note, and prints every line `close_state.py` prints, one run for each task, beside the ten plain lines of the summary
 - **Why:** two changes of one page were joined by hand: one now writes a last note also when nothing is left, so the other's "with a note" handed a start line for finished work. "One line for each task" could leave out the script's `Faults:` line
