@@ -62,6 +62,10 @@ hand. Whoever changes these files corrects the line in the same change.
 | `part` | it runs some of the tests only | the area, and once everything that CI leaves out; you cannot tell what that is: the whole suite |
 | `none` | no step does that for this change: CI only builds, starts for other paths or branches, after the merge or by hand, or lets tests fail (`continue-on-error`, `allow_failure`); or you cannot find or read it: ask the person once | the whole suite, once |
 
+**A check that a merge waits for has no filter on paths at its trigger:** where the filter does not fit it never reports, and the merge stays
+blocked ([GitHub](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks), read 2027-01-01).
+It always starts, compares the change with its paths first, and ends green with a line that says so when there is nothing to do.
+
 ## 4. The command
 
 Use what the project has and install nothing for this. Keep the prefix and the options of its own test command (`npx`, `uv run`, a config file).
