@@ -405,7 +405,7 @@ plugin, including four renamed skills and one removed skill. Then use
 ## I see a message, or nothing happens. What do I do?
 
 Look for the words that you see. `…` stands for what differs from case to case. A message that says itself what to do
-is left out.
+is left out. The last three rows are for when there is none.
 
 | You see | What it is | What you do |
 |---|---|---|
@@ -427,6 +427,9 @@ is left out.
 | `Do not move the shell's working directory …`, or another refusal that says how to write a shell call | a rule that your project switched on in `.ai/shell-prefix-hook.json` | nothing: the text tells the session how to write the call |
 | `Failed to connect` behind `plugin:lemmi-ai-kit-core:fff`, and in Claude Code's log `Cannot start bundled FFF: …` | Core's file search does not start. Your agent's own search still works | run `uv tool run --python "~=3.11" python -V`. When it prints a version, update or reinstall Core |
 | `NOT CHECKED: …`, `NOTHING TO CHECK: …` | a check of the kit could not read what it names, or found nothing to read. Neither is a pass | repair what it names and run it again |
+| **Nothing:** no skill loads, no hook says a word | look first whether the pack is there and on. Most hooks are silent, or off until a project switches them on | run `claude plugin list` in the project's folder (Codex: `codex plugin list`), and start a new session. Whether the hooks work, [two steps](../plugins/core/README.md#after-an-update-of-the-host) show |
+| **Every edit and shell call is slow** | each one waits for Core's guards, about one and a half seconds on [one busy Windows computer](../plugins/core/README.md#the-time-the-two-guards-take). Much longer means that `uv` looks for a Python each time | run `uv tool run --python "~=3.11" python -V`. When that is slow too, run `uv python install 3.11` once, with a network |
+| **A check was left out** when the agent closed a task | look first at its closing lines. `Checks:` names each check that `AGENTS.md` marks, with `# tests` or `# lint` above the command, and that nobody recorded | without such lines, or to have it made good, type `/lemmi-ai-kit-core:post-task-review` |
 
 ## A session starts with a hook error: "python was not found in the package registry"
 

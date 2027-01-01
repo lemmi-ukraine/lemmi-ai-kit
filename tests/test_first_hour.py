@@ -85,15 +85,22 @@ _OF_OTHERS = {
 }
 
 
-def _messages(page: str) -> list[str]:
-    """The code spans in the first cell of each row of the table below `_HEADING`."""
+def _rows(page: str) -> list[list[str]]:
+    """The cells of each row of the table below `_HEADING`."""
     assert page.count(_HEADING) == 1, "the FAQ has no such entry, or two"
     entry = page.split(_HEADING, 1)[1].split("\n## ", 1)[0]
     rows = [line for line in entry.splitlines() if line.startswith("|")][2:]
     assert rows, "the entry holds no table"
-    return [
-        span for row in rows for span in re.findall(r"`([^`]+)`", row.split("|")[1])
-    ]
+    return [row.strip("|").split("|") for row in rows]
+
+
+def _spans(cell: str) -> list[str]:
+    return re.findall(r"`([^`]+)`", cell)
+
+
+def _messages(page: str) -> list[str]:
+    """The code spans in the first cell of each row."""
+    return [span for first, *_ in _rows(page) for span in _spans(first)]
 
 
 def _strings(data: object) -> list[str]:
@@ -183,6 +190,17 @@ def test_a_message_that_was_reworded_on_either_side_is_found(message: str) -> No
     planted = page.replace(f"`{message}`", f"`{message.replace(word, 'otherwise')}`")
     assert planted != page
     assert len(_not_held(planted)) == 2, _not_held(planted)
+
+
+def test_a_row_with_no_message_names_what_one_notices_and_gives_something_to_run() -> (
+    None
+):
+    """Where the screen says nothing there is nothing to search for: such a row stands out in bold, and its
+    last cell has a command."""
+    silent = [row for row in _rows(_FAQ.read_text("utf-8")) if not _spans(row[0])]
+    assert silent, "no row for somebody who sees no message"
+    for first, _, last in silent:
+        assert first.strip().startswith("**") and _spans(last), (first, last)
 
 
 def test_a_message_in_a_docstring_alone_is_not_printed(tmp_path: Path) -> None:
