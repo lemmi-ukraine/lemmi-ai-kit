@@ -221,16 +221,22 @@ session picks for itself becomes the default.
    it (a file in a folder that a line `Prompt folders: …` of `AGENTS.md` names is text that agents follow, and
    `conftest.py` in a test folder is a check's settings file), from
    more than 100 lines outside tests, when only tests changed, or when the size could not be measured; and
-   whether the report `.ai/tmp/readers/<slug>.md` in the main checkout, or in the kit project where that
-   checkout has no `.ai/`, passes, newer than every changed file and every file that `--paths` names. A
+   whether the report `.ai/tmp/readers/<slug>.md` passes, newer than every changed file and every file that
+   `--paths` names. It lies in the main checkout; where a team project lists the repository and that
+   checkout has no `.ai/`, or one with working folders only (`tmp`, `handoffs`, `retrospectives`, `tasks`),
+   in the team project; and where none lists it and the checkout has no `.ai/`, in the nearest folder
+   around it that has one. A
    task file or hand-off that git ignores and that is written after the pass makes the pass old when
    `--paths` names it: leave it out of `--paths`, or set its status before the reader. Any `Reader:` line
    but a pass or a waiver makes the last line
    `no`, and a task with a `spec.md` gets neither line. Every finished task gets a line `Faults: …`: whether
    the change's list of open faults exists, and what stands open on it ([open-faults.md](open-faults.md)), and below it the list's line `Read by:`; it
-   changes the last line only in a project that chose so. Name a file the task deleted or moved away even
-   once its removal is committed: with `--finished` a name that the commit the size is measured from
-   holds is taken. Inside a named folder only the files that differ are aged: name a file there that
+   changes the last line only in a project that chose so. Above both stand lines `Checks: …`: each check that the
+   session recorded ([recording-checks.md](recording-checks.md)), with whether the task's files still hold what it
+   ran on, and the checks that `AGENTS.md` marks and nobody recorded. They never turn the last line into `no`; a
+   note in it says that one failed on the files as they are, or has no result. Name a file the task deleted
+   or moved away even once its removal is committed: with `--finished` a name that the commit the size is
+   measured from holds is taken. Inside a named folder only the files that differ are aged: name a file there that
    went back to its base after the report itself; a new file added and deleted again after the report is
    not seen. Without `--finished` the line `Not checked: size and reader`
    stands above the last line instead. The table below says what the line prints for each repository it

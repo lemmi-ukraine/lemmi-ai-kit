@@ -48,7 +48,7 @@ review. Task slug: 2 to 5 lowercase words with hyphens.
 ## The six checks
 
 For changed behaviour, show [a test that fails](references/tests-that-can-fail.md) without your change and passes with it. Then run each command the
-project marks as a check, once, after your last edit; one that starts containers, reaches a network or costs money only when the project calls it safe
+project marks as a check, once, after your last edit, and [record it](references/recording-checks.md); one that starts containers, reaches a network or costs money only when the project calls it safe
 without a person. Of the tests run those that reach the change, through every file between, and what `Tests in CI:` in `AGENTS.md` asks for. No such
 line, or set-up, dependencies or data changed: [which tests](references/tests-by-area.md). Say what ran, what did not, and which check runs it. Answer
 each in writing, also with "none".
@@ -81,7 +81,7 @@ Read ${CLAUDE_SKILL_DIR}/references/reader-brief.md and follow it: it is your wh
 Repository: <folder>
 Base: <commit before the work>
 Changed files: <paths>
-Report: <first that has an .ai/: main checkout, team project that lists it, folder around it; else main checkout>/.ai/tmp/readers/<slug>.md
+Report: <first that has an .ai/: main checkout (more than tmp/, handoffs/ in it, if a team project lists it), that team project, folder around it; else main checkout>/.ai/tmp/readers/<slug>.md
 The person's words: "<words>"
 ```
 
