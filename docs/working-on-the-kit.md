@@ -515,6 +515,11 @@ Traps met in this repository's own suite; each cost a red run or a false green.
   (`_report_job_findings` in `tests/test_ci_workflow_policy.py`).
 - Write a test stand-in as `(first, *args, **kwargs)`, so it pins the behaviour it fakes and not the
   signature; when a brief freezes tests, name the stand-ins a new parameter will force open.
+- A stand-in for a program, such as a git that writes down its call, is written with `stand_in`
+  (`tests/stand_in.py`). It starts on Windows too, where the kit's lookup takes an `.exe` alone and a
+  script was skipped. Code that compares, refuses or writes a path is tried under each other name of its
+  folder that `other_names` gives (`tests/spellings.py`): a link to it, a link above it, other letters,
+  the short Windows name.
 - A test that expects a could-not-measure exit names its stop line (its file or its words): a
   catch-all crash handler's `error: could not measure: unexpected` line otherwise passes it.
 - Start a recorder of opened files after the setup, and take its positive precondition from a file

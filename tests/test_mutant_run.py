@@ -77,6 +77,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pytest
+from spellings import other_names
 
 SCRIPT = (
     Path(__file__).resolve().parents[1]
@@ -1776,12 +1777,10 @@ def test_a_path_written_in_another_letter_case_is_refused_like_the_path_itself(
     assert_nothing_ran(report, fx)
 
 
-@POSIX_ONLY
 def test_a_path_lies_inside_a_folder_by_the_disks_identity_not_by_its_spelling(
     tmp_path: Path,
 ) -> None:
-    # A link gives the project a second name on every disk, as another letter case does on a disk
-    # that ignores case; the runner's options resolve links first, so the function is asked directly.
+    # The runner's options resolve links first, so the function is asked directly.
     spec = importlib.util.spec_from_file_location("mutant_run_under_test", SCRIPT)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -1790,9 +1789,9 @@ def test_a_path_lies_inside_a_folder_by_the_disks_identity_not_by_its_spelling(
         spec.loader.exec_module(module)
         project = tmp_path / "project"
         project.mkdir()
-        other_name = tmp_path / "other-name"
-        other_name.symlink_to(project, target_is_directory=True)
-        assert module.inside(other_name / "new" / "out.json", project)
+        for kind, other_name in other_names(project, tmp_path / "names").items():
+            assert module.inside(other_name / "new" / "out.json", project), kind
+            assert module.inside(project / "new" / "out.json", other_name), kind
         assert module.inside(project / "new" / "out.json", project)
         assert not module.inside(tmp_path / "project-2" / "out.json", project)
         assert not module.inside(tmp_path, project)

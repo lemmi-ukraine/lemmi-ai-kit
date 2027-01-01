@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 import pytest
+from stand_in import handing_on, stand_in
 from test_kit_project import team_layout
 
 from lemmi_ai_kit import usage_recorder, usage_sweep
@@ -206,14 +207,13 @@ def test_no_words_of_a_session_stay(place: _Place) -> None:
     assert status.stdout.split() == ["??", ".ai/usage/.gitignore"]
 
 
-@pytest.mark.skipif(os.name == "nt", reason="the planted program is a shell script")
 @pytest.mark.parametrize("route", ["file monitor", "missing object"])
 def test_the_projects_git_settings_start_no_program(place: _Place, route: str) -> None:
     """Both ways a cloned project's `.git` can make a git call that only reads start a program;
     the same call without the guard starts it, so the plant works."""
     ran = place.home / "ran"
     program = place.home / "program"
-    program.write_text(f"#!/bin/sh\necho ran >> '{ran}'\nexit 1\n")
+    program.write_text(f"#!/bin/sh\necho ran >> '{ran.as_posix()}'\nexit 1\n")
     program.chmod(0o755)
 
     def git(*args: str) -> str:
@@ -225,14 +225,14 @@ def test_the_projects_git_settings_start_no_program(place: _Place, route: str) -
         return done.stdout.strip()
 
     if route == "file monitor":
-        git("config", "core.fsmonitor", str(program))
+        git("config", "core.fsmonitor", program.as_posix())
         git("add", "-A")
     else:
         git("config", "core.repositoryformatversion", "1")
         git("config", "extensions.partialClone", "origin")
         git("config", "remote.origin.url", "ssh://example.invalid/x")
         git("config", "remote.origin.promisor", "true")
-        git("config", "core.sshCommand", str(program))
+        git("config", "core.sshCommand", program.as_posix())
         lacking = f"100644,{'1' * 40},.ai/usage/.gitignore"
         git("update-index", "--add", "--cacheinfo", lacking)
         git("update-index", "--skip-worktree", ".ai/usage/.gitignore")
@@ -601,7 +601,6 @@ def test_a_start_in_a_worktree_without_the_kit_counts_in_the_main_folder(
     assert not (worktree.project / ".ai").exists()
 
 
-@pytest.mark.skipif(os.name == "nt", reason="the stand-in git is a shell script")
 @pytest.mark.parametrize("where", ["no kit", "the kit"])
 def test_git_runs_only_where_the_kit_is(
     place: _Place, tmp_path: Path, where: str
@@ -609,12 +608,8 @@ def test_git_runs_only_where_the_kit_is(
     """A stand-in `git` first on the hook's PATH notes each call; the last row shows it sees one."""
     calls = tmp_path / "git-calls"
     folder = tmp_path / "bin"
-    folder.mkdir()
-    real = shutil.which("git")
-    assert real is not None
-    stand_in = folder / "git"
-    stand_in.write_text(f"#!/bin/sh\necho \"$*\" >> '{calls}'\nexec '{real}' \"$@\"\n")
-    stand_in.chmod(0o755)
+    notes = f"print(*sys.argv[1:], file=open({str(calls)!r}, 'a'))\n"
+    stand_in(folder, "git", handing_on(str(shutil.which("git")), notes))
     if where == "no kit":
         (place.project / ".ai").rmdir()
     place.session(_A, "Bash")

@@ -2764,7 +2764,6 @@ def test_an_action_without_its_folder_is_refused_by_the_parser(
     assert "--from" in capsys.readouterr().err
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="the planted program is a script")
 @pytest.mark.parametrize(
     "command",
     [

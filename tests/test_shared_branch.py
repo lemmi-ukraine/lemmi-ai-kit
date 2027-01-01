@@ -20,7 +20,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
@@ -29,6 +28,7 @@ from pathlib import Path
 from typing import cast
 
 import pytest
+from stand_in import older_git
 from test_team_project import NO_MAINTENANCE, NO_NETWORK, Run, git
 
 from lemmi_ai_kit import (
@@ -1564,7 +1564,9 @@ def clone_of_a_part(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> Path:
     copy = monorepo(tmp_path, capsys).clone
     git(copy, "sparse-checkout", "set", "--cone", "--sparse-index", ".ai", "apps")
     gone = git(copy, "rev-parse", "HEAD:other").strip()
-    (copy / ".git" / "objects" / gone[:2] / gone[2:]).unlink()
+    held = copy / ".git" / "objects" / gone[:2] / gone[2:]
+    held.chmod(0o644)  # git makes it read-only, and Windows then deletes none
+    held.unlink()
     for setting, value in {
         "core.repositoryFormatVersion": "1",
         "extensions.partialClone": "origin",
@@ -1590,7 +1592,6 @@ def test_the_list_of_tracked_files_fetches_nothing(
     assert marker.exists()
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="the older git is a script")
 @pytest.mark.parametrize(
     ("settings", "allowed"),
     [
@@ -1620,13 +1621,7 @@ def test_with_an_older_git_the_list_starts_no_program_named_as_a_transport(
     program = planted_program(tmp_path / "planted.sh", marker)
     for setting, value in settings.items():
         git(copy, "config", setting, value.format(program=program))
-    older = tmp_path / "older" / "git"
-    older.parent.mkdir()
-    older.write_text(
-        f"#!/bin/sh\nunset GIT_NO_LAZY_FETCH\nexec '{shutil.which('git')}' \"$@\"\n",
-        encoding="utf-8",
-    )
-    older.chmod(0o755)
+    older = older_git(tmp_path / "older")
     # Process state: the kit looks for git on the search path.
     monkeypatch.setenv("PATH", f"{older.parent}{os.pathsep}{os.environ['PATH']}")
     for command in ("team-map", "spec-check"):
