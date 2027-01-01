@@ -106,9 +106,9 @@ USAGE (from anywhere inside the repository)
     --assertion TOKEN  also count a line that holds this fixed string as an assertion; repeatable.
                      The built-in tokens are case-sensitive: a capitalised form such as C#'s
                      Assert.Equal( needs `--assertion Assert.`
-    --max-rows N     list at most N removed or changed assertion rows, and at most N added marks
-                     that switch a test off (default 40); the rest are
-                     counted as NOT CHECKED
+    --max-rows N     list at most N removed or changed assertion rows, at most N added marks that
+                     switch a test off and at most N added comments that silence a check (default
+                     40); the rest are counted as NOT CHECKED
 
 OUTPUT: a header, seven numbered sections (changed files, diff stat, dependents, line endings, lint
 and format scope, documentation matrix, test changes), then one summary line. With nothing to
@@ -116,7 +116,9 @@ compare and no --symbol it stops behind section 1. Each section ends
 with the limit of its own instrument. Section 3 reads a signature from the line that opens its
 parentheses, so a parameter changed on a continuation line still labels its definition
 "signature changed". Section 4 also counts the letter pairs that a wrong encoding leaves in a
-changed file (`U+00C3 U+00A9` for an accented e), a report that sets no exit code. In a name, a line
+changed file (`U+00C3 U+00A9` for an accented e), a report that sets no exit code. Section 7 also names
+each test that a changed test file lost and each comment by which the change newly silences a linter, a
+type checker or a scanner; where there is none it prints no line. In a name, a line
 of a file or a message, a character that a terminal acts on is printed as its escape (`\\x1b`,
 `\\n`), so that each name stays on its line. Of the options, --plan alone reads a name back in that
 form.
@@ -514,7 +516,39 @@ _OFF_MARK = re.compile(
     r"\.(?:skip|skipIf|runIf|todo|fixme|fails|failing|only)\b"
     r"|(?<![\w.])(?:x(?:it|test|describe)|(?<!def )f(?:it|describe))\(|\bthis\.skip\(\)|\bt\.Skip(?:f|Now)?\("
     r"|@(?:Disabled|Ignore)\b|\[Ignore\b|\bSkip\s*=(?!=)|#\[ignore\b"
+    r"|\{[^{}]*\b(?:(?:skip|only)\s*:\s*true\b|skip\s*:\s*[\"'`])|\bt\.skip\(|\bAssert\.Skip\w*\("
 )
+# Ruby has them as bare words, which are names in other languages.
+_RUBY_OFF_MARK = re.compile(
+    r"(?:skip|pending)(?:\(|\s+(?![\s=.,:)]|[-+*/%]?=)|$)|x(?:it|describe|context|specify)[\s(]+[\"']"
+)
+# What opens a test: a function by its name, a call by its first argument, or, behind or below an attribute
+# that says so, any function.
+_TEST_NAME = re.compile(
+    rf"\s*{_MODIFIERS}(?:def|func|function|fun)\s+(?:\([^)]*\)\s*)?(?P<name>[tT]est\w*)"
+    r"|\s*(?:it|test|specify|scenario)(?:\.\w+)*\s*(?:\(\s*)?(?P<mark>[\"'`])(?P<text>.+?)(?P=mark)"
+)
+_ATTRIBUTES = re.compile(r"\s*(?:(?:@[\w.]+(?:\([^()]*\))?|#?\[[^\]]*\])\s*)+")
+_TEST_ATTRIBUTE = re.compile(
+    r"@(?:Test|ParameterizedTest|RepeatedTest)\b|\[(?:Fact|Theory|Test|TestCase|TestMethod)\b|#\[(?:\w+::)?test\b"
+)
+_BEFORE_BRACKET = re.compile(r"(?<![\w`])(\w+|`[^`]+`)\s*(?:<[^()<>]*>)?\(")
+# A comment by which a linter, a type checker or a scanner passes over a line or a file.
+_MUTE = re.compile(
+    r"(?:#|//|/\*)\s*(?:(?:(?:ruff|flake8)[:]\s*)?noqa\b|type[:]\s*ignore\b|pyright[:]\s*ignore\b|mypy[:]\s*ignore-errors\b"
+    r"|nosec\b|pylint[:]\s*disable\b|eslint-disable\b|@ts-(?:ignore|expect-error|nocheck)\b|nolint\b|NOSONAR\b"
+    r"|rubocop[:]\s*disable\b)|#pragma warning disable\b",
+    re.I,
+)
+_WHOLE_FILE = re.compile(
+    r"(?:ruff|flake8)[:]\s*noqa|mypy[:]\s*ignore-errors|@ts-nocheck|eslint-disable(?![-\w])",
+    re.I,
+)
+# What stands behind such a mark, its blanks made single, when that gives no reason: names of rules at most.
+_ONLY_RULES = re.compile(
+    r"(?:-next-line|-line)?[ :=]*(?:\[[^\]]*\]|[\w@/-]+(?: ?, ?[\w@/-]+)*|[A-Z]+\d+(?:[ ,]+[A-Z]+\d+)*)?(?: ?\*/)?"
+)
+_TESTS_NAMED = 12
 _ROW_KINDS = ("REMOVED", "CHANGED", "MOVED?", "DELETED")
 _ROW_LINES = 5
 _ROW_WIDTH = 120
@@ -2091,9 +2125,15 @@ def _added_text(
 
 
 def _added_lines(
-    hunks: list[_Hunk], root: Path, untracked: list[str], rule: list[str] | None
+    hunks: list[_Hunk],
+    root: Path,
+    untracked: list[str],
+    rule: list[str] | None,
+    *,
+    tests_only: bool = True,
 ) -> Iterator[tuple[str, int, str]]:
-    """Path, line and text of what `_added_text` holds, in the order of the diff."""
+    """Path, line and text of what `_added_text` holds, in the order of the diff; of every new code file,
+    and not of tests alone, where `tests_only` is off."""
     for hunk in hunks:
         if Path(hunk.path).suffix.lower() in _CODE_EXTENSIONS:
             for offset, text in enumerate(hunk.added):
@@ -2103,7 +2143,7 @@ def _added_lines(
         file = root / path
         if (
             Path(path).suffix.lower() in _CODE_EXTENSIONS
-            and _is_test_path(path, rule)
+            and (not tests_only or _is_test_path(path, rule))
             and _holds_lines(file)
         ):
             data = file.read_bytes()
@@ -2116,11 +2156,120 @@ def _added_lines(
                     yield path, number, text
 
 
-def _is_off_mark(text: str) -> bool:
+def _is_off_mark(text: str, path: str) -> bool:
     line = text.strip()
     if line.startswith(_COMMENT_STARTS) and not line.startswith("#["):
         return False
-    return bool(_OFF_MARK.search(line))
+    ruby = path.lower().endswith(".rb") and _RUBY_OFF_MARK.match(line)
+    return bool(ruby or _OFF_MARK.search(line))
+
+
+def _tests_in(lines: list[str]) -> set[str]:
+    """The name of each test that the lines of a file open."""
+    names: set[str] = set()
+    said = False  # by an attribute, on this line or above it, that the next function is a test
+    for text in lines:
+        if marks := _ATTRIBUTES.match(text):
+            said = said or _TEST_ATTRIBUTE.search(marks[0]) is not None
+            text = text[marks.end() :]
+        if not text.strip() or text.lstrip().startswith(_COMMENT_STARTS):
+            continue
+        if found := _TEST_NAME.match(text):
+            names.add(found["name"] or found["text"])
+        elif said and (opened := _BEFORE_BRACKET.search(text)):
+            names.add(opened[1])
+        said = False
+    return names
+
+
+def _print_tests_gone(
+    root: Path, hunks: list[_Hunk], untracked: list[str], read: list[str]
+) -> None:
+    """One line for each test file of `read` with the tests that it held at the base and holds no more, but
+    for those that another one gained: they moved there, and are only counted."""
+    lost: dict[str, set[str]] = {}
+    gained: set[str] = set()
+    for path in read:
+        file = root / path
+        data = file.read_bytes() if _holds_lines(file) else b""
+        now = data.decode("utf-8", "replace").split("\n")
+        before = [] if path in untracked else list(now)
+        # Its lines at the base are those it has now with each hunk taken back, the last one first.
+        for hunk in reversed([hunk for hunk in hunks if hunk.path == path]):
+            at = hunk.new_line - (1 if hunk.added else 0)
+            before[at : at + len(hunk.added)] = hunk.removed
+        here, there = _tests_in(now), _tests_in(before)
+        lost[path] = there - here
+        gained |= here - there
+    for path, names in lost.items():
+        if gone := [harmless(_clip(name)) for name in sorted(names - gained)]:
+            rest = len(gone) - _TESTS_NAMED
+            more = f" and {rest} more" if rest > 0 else ""
+            print(
+                f"tests gone\t{harmless(path)}\t{', '.join(gone[:_TESTS_NAMED])}{more}"
+            )
+    if moved := sum(len(names & gained) for names in lost.values()):
+        print(f"tests that another changed test file holds now: {moved}")
+
+
+def _muting(text: str) -> str:
+    """The comment by which a line silences a check, from its sign to its end, or "" for none."""
+    mark = _MUTE.search(text)
+    said, end, _ = text[mark.start() :].partition("*/") if mark else ("", "", "")
+    return f"{said}{end}".strip()
+
+
+def _print_silenced(
+    report: _Report,
+    hunks: list[_Hunk],
+    added: Iterable[tuple[str, int, str]],
+    max_rows: int,
+) -> None:
+    """Each comment by which the change newly silences a linter, a type checker or a scanner, one row for the
+    same words in one file. One whose words went from the same file is not new: its line changed around it.
+    One whose words went from another file moved, and is only counted."""
+    gone = Counter(
+        (hunk.path, said)
+        for hunk in hunks
+        for text in hunk.removed
+        if (said := _muting(text))
+    )
+    new: dict[tuple[str, str], list[int]] = defaultdict(list)
+    for path, number, text in added:
+        if said := _muting(text):
+            new[path, said].append(number)
+    left: Counter[str] = Counter()
+    for (path, said), count in gone.items():
+        here = new.get((path, said), [])
+        kept = min(count, len(here))
+        del here[:kept]
+        left[said] += count - kept
+    moved, rows = 0, list[str]()
+    for (path, said), lines in new.items():
+        went = min(len(lines), left[said])
+        left[said] -= went
+        moved += went
+        times = len(lines) - went
+        if not times:
+            continue
+        behind = [" ".join(part.split()) for part in _MUTE.split(said)]
+        words = ["no reason"] if all(map(_ONLY_RULES.fullmatch, behind)) else []
+        words += ["whole file"] if _WHOLE_FILE.search(said) else []
+        words += [f"{times} times in this file"] if times > 1 else []
+        told = f"\t{', '.join(words)}" if words else ""
+        rows.append(
+            f"silenced\t{harmless(path)}:{lines[0]}\t{harmless(_clip(said))}{told}"
+        )
+    shown = rows[: max(max_rows, 0)]
+    for row in shown:
+        print(row)
+    if moved:
+        print(f"comments that silence a check and only moved: {moved}")
+    if len(rows) > len(shown):
+        report.fail(
+            f"test changes: {len(rows) - len(shown)} more comment(s) that silence a check not listed "
+            f"(--max-rows {max_rows})"
+        )
 
 
 def _print_off_marks(
@@ -2139,13 +2288,13 @@ def _print_off_marks(
     for hunk in hunks:
         if hunk.path in read or hunk.path in deleted:
             for number, text in enumerate(hunk.removed, hunk.old_line):
-                if _is_off_mark(text):
+                if _is_off_mark(text, hunk.path):
                     gone[text.strip()].append((hunk.path, number))
     lost = {text: len(places) for text, places in gone.items()}
     alone: list[str] = []
     paired: list[str] = []
     for path, number, text in sorted(added):
-        if path not in read or not _is_off_mark(text):
+        if path not in read or not _is_off_mark(text, path):
             continue
         row = f"{harmless(path)}:{number}\t{harmless(_clip(text.strip()))}"
         place = _take(gone, text)
@@ -2279,8 +2428,9 @@ def _test_changes(
     entries: list[str] | None,
     outside: list[str] | None,
 ) -> None:
-    """Section 7: the census of changed test paths, the plan over test paths only, and one row for
-    each hunk that removes or changes an assertion in an edited test or a shared test helper.
+    """Section 7: the census of changed test paths, the plan over test paths only, one row for
+    each hunk that removes or changes an assertion in an edited test or a shared test helper, the tests
+    that are gone, the checks that were silenced and the tests that were switched off.
     `entries` is the plan read in main() (None when there is none or it was unreadable), and
     `outside` the changed paths it does not cover (None unless the plan is in effect)."""
     rule = _test_rule(root, args.tests)
@@ -2437,6 +2587,9 @@ def _test_changes(
                 f"other removed lines: none in {modified_read} modified test file(s) read"
             )
         alive = {path for path in readable if letters.get(path) != "D"}
+        _print_tests_gone(root, hunks, untracked, readable)
+        every_line = _added_lines(hunks, root, untracked, rule, tests_only=False)
+        _print_silenced(report, hunks, every_line, args.max_rows)
         _print_off_marks(
             report,
             hunks,
@@ -2455,9 +2608,13 @@ def _test_changes(
         "assertion are seen by their token lines only (a needle table shows in the other removed "
         "lines count: open it by hand); stronger or weaker is not judged; a mark "
         "that switches a test off (skip, xfail, only, Ignore and the like) is seen in its usual "
-        "forms; a test switched off by a setting, a condition or a file name is not, nor is a "
-        "raised limit or a silenced lint rule, nor a mark whose own line stayed while the test "
-        "under it was deleted; switched off? means an identical mark was removed at the place "
+        "forms; a test switched off by a setting, a condition, a return above its checks or a "
+        "file name is not, nor is a raised limit or a rule switched off in a settings file, nor a "
+        "mark whose own line stayed while the test under it was deleted; a gone test is known by "
+        "the name on its own line, or behind or below an attribute, so a renamed one counts as gone "
+        "and one of two that share a name does not; a comment that silences a check is listed for "
+        "every changed code file, in its usual forms, also inside a text; switched off? means an "
+        "identical mark was removed at the place "
         "named, not that it stood on the same test: read the test at both places; "
         "MOVED? means identical text was added elsewhere, not that it still guards "
         "the same thing; what covers it now and the broken version are for the review to fill in "
@@ -3239,7 +3396,8 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
         "later line are not seen, and a name is read up to its first combining mark), and are searched only in code files. In TypeScript, JavaScript, C#, Java and "
         "Kotlin a member that no keyword opens is read by its modifier, in the first two a function also by its form: a field, an enum's member or a method with no modifier is not "
         "seen, nor is a script's method whose parameters begin on the next line or whose line goes on behind its `{`; pass each with --symbol. A name given with --symbol is searched in every "
-        "file as a fixed string, so add a flag, a key or a message that way. An added name prints counts only: "
+        "file as a fixed string, so add a flag, a key or a message that way. An added name prints counts only, "
+        "its own definition among them, so 1 hit means that nothing found here uses it: "
         "nothing written earlier can have read a name that did not exist, so its outside hits are collisions "
         "(list them with --symbol NAME). Record each UNKNOWN as checked and unaffected, checked and updated, "
         "or leave it UNKNOWN."
