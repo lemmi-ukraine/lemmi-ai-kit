@@ -35,6 +35,16 @@ blocks.
 
 ---
 
+## 2027-01-01
+
+### SKILL-MODIFIED: the closing page gives a start line only for work that is left, and shows every line of the closing line's script
+- **What:** step 5 of `post-task-review/references/closing-a-session.md` puts the line that starts the next session with what is left, no longer with any note, and prints every line `close_state.py` prints, one run for each task, beside the ten plain lines of the summary
+- **Why:** two changes of one page were joined by hand: one now writes a last note also when nothing is left, so the other's "with a note" handed a start line for finished work. "One line for each task" could leave out the script's `Faults:` line
+- **Limits:** found by reading; no session was led through the page
+- **Files:** `plugins/core/skills/post-task-review/references/closing-a-session.md`, `docs/upstream-sync.toml`, `CHANGELOG.md`, `.ai/ai-changelog.md`, both Core `plugin.json` files
+- **Affected workflows:** `post-task-review`, when a person asks to close the session
+- **Adopter action:** none
+
 ## 2026-12-31
 
 ### SKILL-MODIFIED: the closing report opens with what the person has to do, the review follows a change to its copies and environments, and a list holds the steps that a release needs and no merge does

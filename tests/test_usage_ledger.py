@@ -4493,8 +4493,17 @@ def _md_row(lines: Sequence[str], first: str) -> list[str]:
     return found[0]
 
 
+# A day inside `_WINDOW`, for each record these cases append: with none of its own, `usage append`
+# dates a record on the day of the run, which the window does not hold after its last day.
+_DAY_IN_WINDOW = "2026-12-15T09:00:00Z"
+
+
 def _bash_aggregate(path: Path, bash: int, session: str = _SESSION_A) -> Path:
-    return _aggregate(path, [_entry_of(session, _kit_usage({"Bash": bash}))])
+    entry = {
+        **_entry_of(session, _kit_usage({"Bash": bash})),
+        "startTime": _DAY_IN_WINDOW,
+    }
+    return _aggregate(path, [entry])
 
 
 def test_tc_40_a_close_after_a_handoff_supersedes_it_in_the_table(
@@ -4527,7 +4536,13 @@ def test_tc_41_a_measured_false_record_supersedes_nothing(
     gone = _aggregate(
         tmp_path / "gone.json",
         [],
-        [{"sessionId": _SESSION_A, "reason": "no transcript"}],
+        [
+            {
+                "sessionId": _SESSION_A,
+                "reason": "no transcript",
+                "startTime": _DAY_IN_WINDOW,
+            }
+        ],
     )
 
     _, appended = _run(capsys, _append_argv(gone, folder))

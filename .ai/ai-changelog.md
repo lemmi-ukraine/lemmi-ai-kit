@@ -10,6 +10,15 @@
 
 ---
 
+## 2027-01-01
+
+### SKILL-MODIFIED: the closing page gives a start line only for work that is left, and shows every line of the closing line's script
+- **What:** step 5 of `closing-a-session.md`, two clauses
+- **Why:** a hand join of two changes left a start line for finished work, and wording that could drop the script's `Faults:` line
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title
+- **Files:** `plugins/core/skills/post-task-review/references/closing-a-session.md`, `docs/upstream-sync.toml`, both Core `plugin.json` files
+- **Affected workflows:** `post-task-review`, when a person asks to close the session
+
 ## 2026-12-31
 
 ### SKILL-MODIFIED: the closing report opens with what the person has to do, the review follows a change to its copies and environments, and a list holds the steps that a release needs and no merge does
