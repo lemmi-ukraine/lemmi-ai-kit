@@ -433,7 +433,13 @@ Branch protection is a setting of the git host, not of the kit. On the default b
 
 - **No force-push and no deletion.** A protected branch on GitHub blocks both by default.
 - **The check required** before a merge: the job's check, named `usage-check` by the job's `name`.
-  The job blocks a bad change from its first run, so require it from the start.
+  The job blocks a bad change from its first run, so require it from the start. **Name the app that may
+  report it, GitHub Actions,** and not any source: everybody and every app with write access can report a
+  check of that name. With an app named, "If the status is set by any other person or integration, merging
+  won't be allowed" ([GitHub's page on rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets), read 2027-01-01; not
+  tried here). GitHub offers an app only once it has reported a check lately, so let the job run once
+  first. And give no other job of the repository the name `usage-check`: GitHub warns that one job name in
+  several workflows can block a pull request.
 - **Pull requests required**, if the team wants every change to pass the check before it lands. That
   is the team's call: without it, the job's run on a push is a signal after the fact.
 - **Code-owner review**, as [Protect the job](#protect-the-job) says.

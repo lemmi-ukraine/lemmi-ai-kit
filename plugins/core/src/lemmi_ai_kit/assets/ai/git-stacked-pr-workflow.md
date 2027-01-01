@@ -464,10 +464,34 @@ Then merge in a loop that can stop: one layer, the build you agreed to wait for,
 - **Ask a reviewer who works beside the merge** for each finding once verified, in a line that
   names PR and layer. Check it in the code yourself (it took two commands), then stop before the
   first layer it touches.
-- **Read the newest run of each check name**, the one with the highest `id` in the commit's
-  `check_runs` (a queued run has no `started_at` yet), as GitHub's required checks do, and
-  say which run you read. The list keeps the runs that a newer one cancelled or replaced: read
-  whole, it showed 20 green layers as red.
+- **Read the newest run of each check name, each workflow by itself**, the one with the highest `id` in the
+  commit's `check_runs` (a queued run has no `started_at` yet), and say which run you read. The list keeps
+  the runs that a newer one cancelled or replaced: read whole, it showed 20 green layers as red. Which
+  workflow and which event a run came from, this shows (gh 2.97.0; a newer run that still waits in the
+  queue is hidden behind the older one):
+
+  ```bash
+  gh pr checks <n> --json name,workflow,event,bucket
+  ```
+
+  A green run makes up for a red one only inside its own workflow: GitHub's "required status checks only
+  evaluate the latest check suite for each workflow", and one job name in two workflows "can cause
+  ambiguous status check results and block pull requests from being merged" (its pages on
+  [required checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks)
+  and [protected branches](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches),
+  read 2027-01-01).
+- **One name in one workflow, started by two events** (`pull_request` and `pull_request_review`, for
+  example): by those pages the newer run counts, but they do not speak of this case, and another project
+  saw the merge stay blocked by the older red one. It was not tried here. So take the layer as red, and run
+  the red run itself again (`gh run rerun <run id>`). Before a merge ask GitHub (not tried on a native
+  stack):
+
+  ```bash
+  gh pr view <n> --json mergeStateStatus
+  ```
+
+  `CLEAN` is "Mergeable and passing commit status", `BLOCKED` is "The merge is blocked", and at `UNKNOWN`
+  ask again ([all values](https://docs.github.com/en/graphql/reference/pulls), read 2027-01-01).
 - **Record every layer's head before the first merge.** After each merge GitHub force-pushes a
   replayed copy of the next layer (new commit ids). Accept the new head when its tree is the layer's
   own change set on the `<trunk>` commit it now stands on:

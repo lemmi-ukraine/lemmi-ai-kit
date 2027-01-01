@@ -11,6 +11,7 @@ the member may bypass them.
 - [What to switch on](#what-to-switch-on)
 - [Switch them on at GitHub](#switch-them-on-at-github)
 - [Read back that they are on](#read-back-that-they-are-on)
+- [Try the lock once](#try-the-lock-once)
 - [Who approves what](#who-approves-what)
 - [What changes for the lead](#what-changes-for-the-lead)
 - [Another git host](#another-git-host)
@@ -28,7 +29,7 @@ All three are for the default branch.
 **A private repository needs a paid plan** for this: GitHub Pro for a person, GitHub Team or Enterprise for an organisation. On the
 free plan the three are an agreement between people, and nothing holds them. Users report that GitHub lets you create the ruleset
 there all the same and does not enforce it (a [discussion](https://github.com/orgs/community/discussions/184363) of its community, not
-tried here), so there trust neither the word **Active** nor the read-back below. Pay for a plan, or tell the team in words what is
+tried here), so there trust neither the word **Active** nor the read-back below: [one try](#try-the-lock-once) shows it. Pay for a plan, or tell the team in words what is
 agreed: nobody pushes to the default branch, and nobody merges their own change unread.
 
 ## Switch them on at GitHub
@@ -66,7 +67,7 @@ private one (unverified).
 
 | The first prints | The second prints | It means |
 |---|---|---|
-| `non_fast_forward`, and `pull_request` with 1 or more; of several such lines the strictest counts | `true`, and any second word | all three are on, unless the repository is private and on the free plan: there the reads can show this and nothing holds it, so ask the lead which plan it is. Who may go around them, neither read shows: see below |
+| `non_fast_forward`, and `pull_request` with 1 or more; of several such lines the strictest counts | `true`, and any second word | all three are on, unless the repository is private and on the free plan: there the reads can show this and nothing holds it, so ask the lead which plan it is, or [try the lock](#try-the-lock-once). Who may go around them, neither read shows: see below |
 | `pull_request 0` | `true false` | a pull request is needed, and no approval |
 | nothing, a line is missing, or `pull_request 0` | `true true` | the older kind is on too, and these reads do not show what it holds. Look under **Settings**, **Branches** |
 | nothing, or a line is missing | `true false` | what is missing is not on; there are only other rules |
@@ -78,6 +79,29 @@ private one (unverified).
 - The first read shows only rules in force, never a ruleset that is disabled.
 - **Neither read shows who may bypass the rules.** That is the **Bypass list** on the ruleset's page. With **Always allow** there, that
   person can still push directly.
+
+## Try the lock once
+
+The reads show what is set, not that anything holds it. One pull request that must not go in shows that, and then the set-up is done.
+**Nobody has tried it for this page:** go by what GitHub lets you do, not by the words here.
+
+1. **Stand in no bypass list for the try.** Whoever stands there may merge all the same: "The actor can then choose to bypass any branch
+   protections and merge that pull request" ([GitHub](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository), read 2027-01-01). So take your entry out of
+   the ruleset for a moment, or make the try before step 6. It works while you are alone, because nobody can approve their own pull request.
+2. **Open a pull request** that changes one word in a doc. Your agent can make the branch and open it, after your yes.
+3. **Look whether you could merge it, and do not merge.** Look at the page of the pull request, or ask in a terminal:
+
+   ```bash
+   gh pr view <number> --repo github.com/<owner>/<repository> --json mergeStateStatus,reviewDecision
+   ```
+
+| What you find | It means |
+|---|---|
+| it cannot be merged: `BLOCKED`, "The merge is blocked", and `REVIEW_REQUIRED`, "A review is required before the pull request can be merged" | the lock holds. Put your entry back if you need it, then merge the pull request or close it |
+| `UNKNOWN` | GitHub does not know yet: ask again |
+| it could be merged | nothing holds the three, whatever the reads say. Close it. Go through steps 2 to 5 of [Switch them on](#switch-them-on-at-github) once more, and look at the plan: [a private repository needs a paid one](#what-to-switch-on) |
+
+The quoted meanings are those of [GitHub's reference](https://docs.github.com/en/graphql/reference/pulls), read on the same day.
 
 ## Who approves what
 
@@ -95,6 +119,21 @@ lead's changes too.
 
 The agent asks a doc's owner for the review, after the yes of the member who changed the doc. Everybody else is asked only when that
 member names them. The table is an agreement: **one approval by anybody with write access is enough for GitHub.**
+
+**"Anybody" can be a program, and the approval that is meant here is a person's.** GitHub says of its own reviewer that, where approvals are
+switched on, "Copilot can submit an approving review that satisfies your repository's required-approval rule the same way a teammate's
+approval would" ([Copilot code review](https://docs.github.com/en/copilot/how-tos/use-copilot-agents/use-code-review), read 2027-01-01; they are off by default). A
+workflow can approve where **Allow GitHub Actions to create and approve pull requests** is on, under **Settings**, **Actions**, **General**
+([GitHub](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository),
+same day). Of other apps no page says it, and none was tried: take it that their approval counts. Leave both switches off, and look now and
+then who gave the last approvals. For one pull request:
+
+```bash
+gh api --hostname github.com --paginate "repos/<owner>/<repository>/pulls/<number>/reviews" --jq '.[] | [.submitted_at, .state, .user.type, .user.login] | @tsv'
+```
+
+`User` in the third column is a person's login, `Bot` is a program (seen in GitHub's public data, 2027-01-01). An agent that approves with
+its member's login reads as `User`, and nothing tells the two apart: agree that no agent approves.
 
 **Optional: let GitHub hold the first three rows.** Three steps:
 
