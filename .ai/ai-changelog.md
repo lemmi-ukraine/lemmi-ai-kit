@@ -10,6 +10,14 @@
 
 ---
 
+## 2027-01-01
+
+### SKILL-MODIFIED: the hand-off of a prior-art analysis reads as a sentence when the target is a checkout
+- **What:** `next-session-prompt.md` of `extension-plan` holds one field for the case of an installed kit, left out for a checkout, in place of a field inside a sentence
+- **Why:** the prompt of every run but an onboarding one read "compare the installed packs' versions with the target is a checkout instead"; the closing review of an analysis found it by reading the filled prompt whole.
+- **Files:** `plugins/prior-art/skills/extension-plan/assets/next-session-prompt.md`
+- **Affected workflows:** `prior-art-review`, phase 9; `extension-plan`
+
 ## 2026-12-31
 
 ### SKILL-MODIFIED: the closing report opens with what the person has to do, the review follows a change to its copies and environments, and a list holds the steps that a release needs and no merge does

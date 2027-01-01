@@ -48,6 +48,13 @@ blocks.
 - **Affected workflows:** `post-task-review`, where a run of planted faults now asks; `flow-mapping`, where `--probe-stamps` with `--core-root` does
 - **Adopter action:** if you pasted the block from the FAQ into your settings, add `"Bash(uv tool run *--cor*)"` and `"Bash(uv tool run *mutant_run.py*)"` to its `ask` list
 
+### SKILL-MODIFIED: the hand-off of a prior-art analysis reads as a sentence when the target is a checkout
+- **What:** the form of the prompt for the next session holds one field for the case of an installed kit, to be left out for a checkout. It stood inside a sentence before, which then read "compare the installed packs' versions with the target is a checkout instead".
+- **Why:** every run but an onboarding one fills the field the second way, and the check for fields left open finds nothing wrong with a filled one.
+- **Files:** `plugins/prior-art/skills/extension-plan/assets/next-session-prompt.md`
+- **Affected workflows:** `prior-art-review`, phase 9; `extension-plan`
+- **Adopter action:** none
+
 ## 2026-12-31
 
 ### SKILL-MODIFIED: the closing report opens with what the person has to do, the review follows a change to its copies and environments, and a list holds the steps that a release needs and no merge does
