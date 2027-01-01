@@ -101,9 +101,10 @@ Worth knowing, none of it a vulnerability report:
    way, by the path found in those folders and never by a bare name, so a `git`
    that the analysed repository holds is not started, unless a folder of that
    repository is itself on your PATH, as with its activated environment. The Bruno steps of
-   `spec-driven-dev` download as well: each runs `npx --yes @usebruno/cli@4.4.0`,
-   which fetches that CLI from npm on its first run. The pin covers the CLI only,
-   not the packages npm resolves for it.
+   `spec-driven-dev` download as well: each runs
+   `npx --yes --ignore-scripts @usebruno/cli@4.4.0`, which fetches that CLI from
+   npm on its first run and lets no package run an install script. The pin covers
+   the CLI only, not the packages npm resolves for it.
 4. **Besides the skills, some packs run code of their own.** Core registers
    command hooks, started through `uv` before tool calls, after a write to a
    memory note, at session start and, in Claude Code only, at each prompt,

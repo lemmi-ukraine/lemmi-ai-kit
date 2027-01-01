@@ -1,8 +1,9 @@
 name: Weekly
 
-# What can go bad here with no change here: a hole that is found in a package which a lock file pins. So this starts
-# by the clock, and in each pull request that changes one of the files below, this one among them: what only a clock
-# starts would land untried. `pull_request`, never `pull_request_target`, and no secret: ci.yaml says why.
+# What can go bad here with no change here: a hole that is found in a package which a lock file pins, or a file that
+# the maker of the bundled search program replaced. So this starts by the clock, and in each pull request that changes
+# one of the files below, this one among them: what only a clock starts would land untried. `pull_request`, never
+# `pull_request_target`, and no secret: ci.yaml says why.
 #
 # It blocks no merge. And nothing here says `continue-on-error`: a run that passes over a failure ends green, and a
 # person can have GitHub mail them failed runs only. So each command has a limit of its own, too, below its job's: a
@@ -17,6 +18,7 @@ on:
       - .github/workflows/weekly.yaml
       - tests/outside_pins.py
       - "**.lock"
+      - plugins/core/vendor/**
 
 permissions:
   contents: read
@@ -34,6 +36,6 @@ jobs:
           persist-credentials: false
 
       # The machine's own Python and nothing else from outside: the script needs the standard library only.
-      - name: Known holes in the pinned packages
+      - name: Known holes, and the digests of the bundled program
         timeout-minutes: 5
         run: python3 -B tests/outside_pins.py

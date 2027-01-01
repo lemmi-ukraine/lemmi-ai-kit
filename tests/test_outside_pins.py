@@ -1,6 +1,6 @@
-"""`outside_pins.py` names a known hole with its file, and never passes over what it could not ask.
+"""`outside_pins.py` names a known hole and a digest that is not its maker's, and never passes over what it could not ask.
 
-A server of this test stands for the outside address, so nothing leaves the machine.
+A server of this test stands for both outside addresses, so nothing leaves the machine.
 """
 
 import json
@@ -15,15 +15,19 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from outside_pins import holes, locks, main, packages
+from outside_pins import digests, holes, locks, main, packages
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT = _REPO_ROOT / "tests" / "outside_pins.py"
 _SHIPPED = "plugins/operations/skills/flow-mapping/scripts/ts_symbols.py.lock"
+_OURS, _OTHER = "a" * 64, "b" * 64
+_PROGRAMS = ("prog", "prog.exe")
+_VENDOR = "plugins/core/vendor/fff"
 
 
 class _Outside(HTTPServer):
     known: dict[tuple[str, str], str] = {}  # a hole's id, by package and version
+    published: dict[str, str] = {}  # what the maker's file beside each program holds
     asked: list[dict[str, Any]] = []
     reply = ""  # sent as it stands in place of the answer
 
@@ -39,8 +43,17 @@ class _Answer(BaseHTTPRequestHandler):
         self.wfile.write(text.encode())
 
     def do_GET(self) -> None:
-        """Where a redirect leads, and there is no hole there, whatever the question was."""
-        self._send('{"results": [{}]}')
+        if self.path == "/elsewhere":  # no hole there, whatever the question was
+            self._send('{"results": [{}]}')
+        elif stored := self.server.published.get(self.path.removeprefix("/stored/")):
+            self._send(stored)
+        else:  # GitHub answers for each file of a release with an address of its store
+            released = re.fullmatch(
+                r"/\w+/r/releases/download/v1/(.+)\.sha256", self.path
+            )
+            self.send_response(302 if released else 404)
+            self.send_header("Location", f"/stored/{released[1] if released else ''}")
+            self.end_headers()
 
     def do_POST(self) -> None:
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -61,6 +74,7 @@ class _Answer(BaseHTTPRequestHandler):
 def outside() -> Iterator[tuple[_Outside, str]]:
     server = _Outside(("127.0.0.1", 0), _Answer)
     server.known, server.asked = {}, []
+    server.published = {name: f"{_OURS}  {name}\n" for name in _PROGRAMS}
     threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
     yield server, f"http://127.0.0.1:{server.server_port}"
     server.shutdown()
@@ -85,6 +99,22 @@ def _package(name: str, version: str, source: str = _PYPI) -> str:
 
 def _lock(*pins: tuple[str, str]) -> str:
     return "version = 1\n" + "".join(_package(*pin) for pin in pins)
+
+
+def _program(maker: str) -> dict[str, str]:
+    """The two files of a bundled program, whose page links to release v1 of that repository."""
+    return {
+        f"{_VENDOR}/README.md": f"From [P v1]({maker}/releases/tag/v1).\n",
+        f"{_VENDOR}/SHA256SUMS": "".join(f"{_OURS}  {name}\n" for name in _PROGRAMS),
+    }
+
+
+def _run(root: Path, address: str, lock: str) -> int:
+    """The whole script over a repository with that lock file and a program of the maker's."""
+    maker = f"{address}/o/r"
+    return main(
+        _planted(root, {"uv.lock": lock} | _program(maker)), address + "/v1", maker
+    )
 
 
 @pytest.mark.whole_surface  # every lock file that git holds
@@ -118,26 +148,31 @@ def test_a_known_hole_is_named_with_its_file(
 
 
 @pytest.mark.parametrize(
-    ("known", "code", "last"),
+    ("known", "published", "code", "line"),
     [
-        ({}, 0, "nothing found"),
-        ({("a", "1.0"): "X-1"}, 1, "HOLE uv.lock: a 1.0: X-1"),
+        ({}, _OURS, 0, "nothing found"),
+        ({("a", "1.0"): "X-1"}, _OURS, 1, "HOLE uv.lock: a 1.0: X-1"),
+        ({}, _OTHER, 1, f"DIGEST prog.exe: {_OURS} here, {_OTHER} in v1"),
     ],
-    ids=["no-hole", "a-hole"],
+    ids=["nothing", "a-hole", "another-digest"],
 )
 def test_the_exit_code_says_whether_something_was_found(
     outside: tuple[_Outside, str],
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
     known: dict[tuple[str, str], str],
+    published: str,
     code: int,
-    last: str,
+    line: str,
 ) -> None:
     server, address = outside
     server.known = known
-    assert main(_planted(tmp_path, {"uv.lock": _lock(("a", "1.0"))}), address) == code
+    server.published["prog.exe"] = f"{published}  prog.exe\n"
+    assert _run(tmp_path, address, _lock(("a", "1.0"))) == code
     said = capsys.readouterr().out.splitlines()
-    assert said == ["asked about the 1 packages of uv.lock", last]
+    assert sorted(said) == sorted(
+        ["asked about the 1 packages of uv.lock", "compared 2 digests with v1", line]
+    )
 
 
 @pytest.mark.parametrize(
@@ -221,10 +256,11 @@ def test_an_answer_that_is_none_is_no_pass(
 ) -> None:
     server, address = outside
     server.reply = reply
-    assert main(_planted(tmp_path, {"uv.lock": _lock(("a", "1.0"))}), address) == 2
+    assert _run(tmp_path, address, _lock(("a", "1.0"))) == 2
     said = capsys.readouterr().out
     assert len(server.asked) == 1, "the question was put"
     assert re.search(f"(?m)^NOT CHECKED holes: {error}", said), said
+    assert "compared 2 digests with v1" in said, "the other part ran all the same"
 
 
 def test_a_hole_is_named_although_the_next_file_cannot_be_read(
@@ -233,9 +269,54 @@ def test_a_hole_is_named_although_the_next_file_cannot_be_read(
     server, address = outside
     server.known = {("a", "1.0"): "X-1"}
     root = _planted(tmp_path, {"1.lock": _lock(("a", "1.0")), "2.lock": "no lock"})
-    assert main(root, address) == 2
+    assert main(root, address, address) == 2
     said = capsys.readouterr().out
     assert "HOLE 1.lock: a 1.0: X-1" in said and "NOT CHECKED holes:" in said
+
+
+@pytest.mark.parametrize(
+    ("published", "error"),
+    [
+        ("", r"OSError: \S+/v1/prog\.exe\.sha256: HTTP Error 404"),
+        ("<html>", r"ValueError: \S+/v1/prog\.exe\.sha256 does not begin with a"),
+        ("a" * 63, r"ValueError: \S+/v1/prog\.exe\.sha256 does not begin with a"),
+        ("a" * 65, r"ValueError: \S+/v1/prog\.exe\.sha256 does not begin with a"),
+    ],
+    ids=["no-file", "a-page", "too-short", "too-long"],
+)
+def test_a_release_that_gives_no_digest_is_no_pass(
+    outside: tuple[_Outside, str],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    published: str,
+    error: str,
+) -> None:
+    server, address = outside
+    server.published["prog.exe"] = published
+    assert _run(tmp_path, address, _lock(("a", "1.0"))) == 2
+    said = capsys.readouterr().out
+    assert re.search(f"(?m)^NOT CHECKED digests: {error}", said), said
+    assert "asked about the 1 packages of uv.lock" in said
+
+
+def test_a_page_that_links_to_somebody_elses_release_is_no_pass(
+    outside: tuple[_Outside, str], tmp_path: Path
+) -> None:
+    """A change can bring a program, its digest and a link to a release of its own, where all three agree."""
+    address = outside[1]
+    root = _planted(tmp_path, _program(f"{address}/stranger/r"))
+    assert list(digests(root, f"{address}/stranger/r")) == [], "the three agree"
+    with pytest.raises(ValueError, match="names no release of"):
+        list(digests(root, f"{address}/o/r"))
+
+
+def test_a_list_with_no_digest_is_no_pass(
+    outside: tuple[_Outside, str], tmp_path: Path
+) -> None:
+    maker = f"{outside[1]}/o/r"
+    root = _planted(tmp_path, _program(maker) | {f"{_VENDOR}/SHA256SUMS": ""})
+    with pytest.raises(ValueError, match="lists no digest"):
+        list(digests(root, maker))
 
 
 def test_with_no_network_the_run_says_what_it_did_not_check() -> None:
@@ -252,4 +333,4 @@ def test_with_no_network_the_run_says_what_it_did_not_check() -> None:
         check=False,
     )
     assert done.returncode == 2, done
-    assert done.stdout.count("NOT CHECKED") == done.stdout.count("urlopen error") == 1
+    assert done.stdout.count("NOT CHECKED") == done.stdout.count("urlopen error") == 2

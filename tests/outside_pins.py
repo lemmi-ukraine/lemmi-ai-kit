@@ -1,15 +1,18 @@
-"""Ask the outside about the pins that this repository holds, because they can go bad with no change here.
+"""Ask the outside about two kinds of pins that this repository holds, because both can go bad with no change here.
 
     python3 -B tests/outside_pins.py
 
 - The packages of each lock file that git holds: does OSV, the public list of known holes (https://osv.dev), name one
   for the pinned version? The lock beside a shipped script is the one whose packages run on a user's machine.
+- The bundled search program: is each digest of `SHA256SUMS` the one that its maker publishes beside that file, in the
+  release that the page there names? That each bundled file has the digest in the list is tests/test_fff.py's part.
 
-Exit 0: nothing found. 1: a hole, one line each. 2: something could not be read or asked, which is no pass. Names and
-versions of public packages leave the machine, nothing else. `.github/workflows/weekly.yaml` runs it.
+Exit 0: nothing found. 1: a hole or another digest, one line each. 2: something could not be read or asked, which is no
+pass. Names and versions of public packages leave the machine, nothing else. `.github/workflows/weekly.yaml` runs it.
 """
 
 import json
+import re
 import subprocess
 import tomllib
 import urllib.request
@@ -22,6 +25,10 @@ from typing import Any
 _ROOT = Path(__file__).resolve().parents[1]
 _OSV = "https://api.osv.dev/v1/querybatch"
 _PYPI = {"registry": "https://pypi.org/simple"}
+_VENDOR = "plugins/core/vendor/fff"
+# The maker's repository stands here and is not taken from the page: a change that brings another program could bring a
+# page that links to a release of its own.
+_MAKER = "https://github.com/dmtrKovalenko/fff"
 
 # At once, so that a run which its time limit ends shows how far it came.
 _say = partial(print, flush=True)
@@ -104,15 +111,36 @@ def holes(root: Path, service: str = _OSV) -> Iterator[str]:
                 )
 
 
-def main(root: Path = _ROOT, service: str = _OSV) -> int:
+def digests(root: Path, maker: str = _MAKER) -> Iterator[str]:
+    page = (root / _VENDOR / "README.md").read_text(encoding="utf-8")
+    tag = re.search(rf"\({re.escape(maker)}/releases/tag/([\w.-]+)\)", page)
+    if tag is None:
+        raise ValueError(f"{_VENDOR}/README.md names no release of {maker}")
+    listed = (root / _VENDOR / "SHA256SUMS").read_text(encoding="utf-8").splitlines()
+    if not listed:
+        raise ValueError(f"{_VENDOR}/SHA256SUMS lists no digest")
+    for line in listed:
+        ours, name = line.split()
+        file = f"{maker}/releases/download/{tag[1]}/{name}.sha256"
+        published = re.match(r"[0-9a-f]{64}\b", _ask(file).decode())
+        if published is None:
+            raise ValueError(f"{file} does not begin with a digest")
+        if published[0] != ours:
+            yield f"DIGEST {name}: {ours} here, {published[0]} in {tag[1]}"
+    _say(f"compared {len(listed)} digests with {tag[1]}")
+
+
+def main(root: Path = _ROOT, service: str = _OSV, maker: str = _MAKER) -> int:
     found = unread = False
-    try:
-        for finding in holes(root, service):
-            _say(finding)
-            found = True
-    except Exception as error:  # an answer in a form that nobody foresaw is no pass
-        _say(f"NOT CHECKED holes: {type(error).__name__}: {error}")
-        unread = True
+    parts = {"holes": holes(root, service), "digests": digests(root, maker)}
+    for name, part in parts.items():
+        try:
+            for finding in part:
+                _say(finding)
+                found = True
+        except Exception as error:  # an answer in a form that nobody foresaw is no pass
+            _say(f"NOT CHECKED {name}: {type(error).__name__}: {error}")
+            unread = True
     if not (found or unread):
         _say("nothing found")
     return 2 if unread else int(found)

@@ -1,8 +1,10 @@
 # Bruno Request Collections
 
 > Untried on a real service. Every command below ran in a trial on a synthetic FastAPI service with
-> `@usebruno/cli` 4.4.0 on 2026-12-10. A fact the trial did not run is marked "(CLI source)" when it
-> was read in the CLI 4.4.0 source, or "(research)". A pilot's report replaces this note.
+> `@usebruno/cli` 4.4.0 on 2026-12-10, and `import` and `run` once more on 2027-01-01, with
+> `--ignore-scripts`, on Linux against a server of two addresses. A fact the trial did not run is marked
+> "(CLI source)" when it was read in the CLI 4.4.0 source, or "(research)". A pilot's report replaces
+> this note.
 
 This file applies only when the project's AGENTS.md records a request collection with the tool
 `bruno`. The line, its reader and the tool-neutral rules are in
@@ -11,7 +13,7 @@ repository. QA opens the folder in the Bruno app; agents run it with the `bru` C
 
 ## The CLI and its version
 
-Every `bru` command below runs `npx --yes @usebruno/cli@4.4.0`. The first run downloads it from npm.
+Every `bru` command below runs `npx --yes --ignore-scripts @usebruno/cli@4.4.0`. The first run downloads it from npm.
 
 - **The exact version.** Exit codes, the files the CLI reads and how it fills variables were run
   with 4.4.0. The package published on npm also differs from the repository's tag of the same
@@ -19,6 +21,8 @@ Every `bru` command below runs `npx --yes @usebruno/cli@4.4.0`. The first run do
 - **The pin covers the CLI only.** `npx` pins the CLI, not the packages npm resolves when it
   installs it. A project that wants every package pinned installs the CLI as a development
   dependency, with a committed lockfile.
+- **No install scripts.** `--ignore-scripts` keeps every package of that tree from running a script
+  of its own while npm installs it. The pinned version works without them.
 
 ## Bootstrap, once
 
@@ -38,7 +42,7 @@ Every `bru` command below runs `npx --yes @usebruno/cli@4.4.0`. The first run do
    `--collection-name`:
 
    ```bash
-   npx --yes @usebruno/cli@4.4.0 import openapi --source "<temporary folder>/openapi.json" --output "<the folder's parent>" --collection-name "<the folder's name>"
+   npx --yes --ignore-scripts @usebruno/cli@4.4.0 import openapi --source "<temporary folder>/openapi.json" --output "<the folder's parent>" --collection-name "<the folder's name>"
    ```
 
    - **What it writes:** one request file per operation, named from the operation's summary,
@@ -204,7 +208,7 @@ boundary.
    Then run:
 
    ```bash
-   (cd <folder> && npx --yes @usebruno/cli@4.4.0 run <path in the collection> -r --env local --sandbox safe --reporter-json "<absolute temporary folder>/report.json" --reporter-skip-all-headers --reporter-skip-body)
+   (cd <folder> && npx --yes --ignore-scripts @usebruno/cli@4.4.0 run <path in the collection> -r --env local --sandbox safe --reporter-json "<absolute temporary folder>/report.json" --reporter-skip-all-headers --reporter-skip-body)
    ```
 
    - **Why the subshell.** The CLI treats the current folder as the collection root and exits 4
