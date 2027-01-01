@@ -457,6 +457,10 @@ five things with the operator before the first one:
 
 Then merge in a loop that can stop: one layer, the build you agreed to wait for, the next layer.
 
+- **A layer that is merged by itself has a green run of its own, on the commit that is merged.** The green
+  run of the layer above does not show it: that one also holds the code that may mend this one. A run that
+  was green only when it was tried again on the same commit, or in which no test ran, is none: find out
+  why first.
 - **Ask a reviewer who works beside the merge** for each finding once verified, in a line that
   names PR and layer. Check it in the code yourself (it took two commands), then stop before the
   first layer it touches.
