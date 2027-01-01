@@ -92,6 +92,11 @@ for the ten steps in the report.
   written cases outside `.specs/` says where, in one sentence of its `AGENTS.md`.
 - **The session retrospective and the lesson consolidation are a pack of their own.** On Codex and on Claude Code before 2.1.331
   update Core, then install it once. [What else to change](faq.md#where-did-the-retrospective-and-the-consolidation-go-after-an-update)
+- The form for review rules asks how the author of a change can try each rule before the review, and says that a new rule counts
+  from the change after the one that brings it. Your own `.ai/review-rules.md` stays as it is: to have this, add a line `- **Check:**`
+  to each rule, and take the paragraph "How a rule arrives" over from
+  [the kit's form](../plugins/core/src/lemmi_ai_kit/assets/ai/review-rules.md). The form for a bug and the page on stacked pull
+  requests say more too: [a run with `--force`](faq.md#how-do-skills-get-updated) lays the kit's text beside yours.
 
 **If the short way is too light for your project,** you need no new version of the kit: `small-tasks = "reader"` below `[settings]` in
 `.ai/team-kit.toml` gives every small task a second reader, `"full"` the full closing review as well. `risk-paths` names files of yours that always need

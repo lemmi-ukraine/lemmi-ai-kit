@@ -287,6 +287,17 @@ point — using it replayed 16 commits where 4 were expected. `git merge-base <l
 **Cheap proof that nothing duplicated:** `git rev-list --count <base>..<branch>` against its
 pre-cascade count. An unchanged count is the check; a grown one is the alarm.
 
+**Then hold your own lines against what the base changed meanwhile, beyond the conflicts.** git compares
+lines, not meaning: your call to a function that the base renamed, your link to a heading that it
+reworded, your figure that it measured anew merge without a word. This lists the files it touched:
+
+```bash
+git diff --name-status --no-renames <old-base-tip> <newbase>
+```
+
+Open each one that your added lines call, link to or quote, and read the two together. A build or a test
+finds a wrong call; nothing finds a wrong sentence.
+
 ### A branch whose own tip is a merge commit must be MERGED, not rebased
 
 `git rebase` does not preserve merge structure — it replays both sides of an existing merge commit
@@ -472,6 +483,19 @@ Then merge in a loop that can stop: one layer, the build you agreed to wait for,
   `<trunk>` into itself can fail the line, because the trunk's changes count as its own: there the
   merge commit takes the layer's own tree, which is right only while `<trunk>` has gained nothing
   but the lower layers since (git merged such a head clean, and GitHub still read it as dirty).
+- **Name the reviewed commit in the merge.** With it a push after the review stops the merge, which is
+  what it is for. For an ordinary pull request (`--squash` or `--rebase` where the project merges so),
+  run by the person, or by you on a yes that names this merge:
+
+  ```bash
+  gh pr merge <n> --merge --match-head-commit <reviewed commit>
+  ```
+
+  The reviewed commit stands in the review, not in the branch. This prints it for each review:
+
+  ```bash
+  gh api --paginate "repos/<owner>/<repo>/pulls/<n>/reviews" --jq '.[] | [.state, .user.login, .commit_id] | @tsv'
+  ```
 - **Through the API** a PR of a native stack merges, with every open PR below it, by
   `PUT /repos/{owner}/{repo}/pulls/{n}/merge-async` (`merge_action: direct_merge` worked). The 202
   reply is no proof of a merge: poll `GET .../merge-async/{uuid}`, or load the PR again. `sha` pins the
