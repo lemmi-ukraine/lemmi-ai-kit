@@ -4,6 +4,13 @@ Turns saved lessons into rules: the session retrospective, the lesson consolidat
 skills they run. Requires core, which saves the lessons with `task-learnings` at every task close,
 with or without this pack.
 
+| Skill | What it gives you |
+|---|---|
+| `session-retrospective` | the mistakes that came back over a period, read from your Claude Code sessions, and which kit skills those sessions used |
+| `learning-consolidator` | saved lessons turned into rules, skills and docs, after your yes to the plan |
+| `consolidation-critic` | a check that no lesson was lost and no rule says too much; the consolidation runs it |
+| `hypothesis-validator` | whether an earlier change to the rules did what was expected of it; the consolidation runs it |
+
 Install `lemmi-ai-kit-learning@lemmi` with the host plugin manager. On Claude Code 2.1.331 or newer
 an update of core brings this pack along; on an older one, and on Codex, install it once. Skills are
 canonical under this pack's `skills/`; do not copy them into a consuming project.

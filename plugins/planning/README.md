@@ -5,7 +5,7 @@ Work before code: an idea becomes a task the team can read, and a larger task be
 | Skill | What it gives you |
 |---|---|
 | `product-brief` | your idea with its assumptions challenged, written as a task with the texts a user will see |
-| `spec-driven-dev` | requirements, design, tasks and a test plan in `.specs/<task>/`, each shown to you before the next step |
+| `spec-driven-dev` | for a change of medium size a spec, tasks and a test plan in `.specs/<task>/`, shown to you together; for a large one requirements, design, tasks and a test plan, each shown before the next step. The first document lists the screens that people will see differently |
 
 A small task needs neither.
 

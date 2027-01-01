@@ -12,7 +12,7 @@ addressed to you.
 ## Standing rules (read this FILE — only three harness limits are restated below)
 Read `<absolute path to the installed agent-delegate skill's assets/worker-preamble.md>` in full before your first
 shell call: evidence discipline, working-tree discipline, how to return a result,
-and the size, stop and close rules.
+and the size, stop and close rules. <For a worker with no tool that reads a file: the sections it needs, pasted here instead. Any other worker: delete this>
 Read the project's host-rules file too, if it keeps one: `<host-rules file, or "none">`. A brief
 that names none means the project has none.
 - Skills to open before you start: <each by its path, or `none`; one that covers the job is named with its arguments, and its method is not told again>
@@ -251,7 +251,7 @@ the brief: apply each one to the brief you are about to send.
   resumed after one limit stop needed this). An instrument the brief hands over (a pin checker, a
   guard, a classifier) comes with the inputs it accepts and the ones it refuses; before the brief
   ships, run it once for each kind of input the receiver will pass, by the instrument's own command.
-  A brief kept as a hand-off note can list its filled commands with `--list-commands` and one
+  A brief with the sections of a hand-off note can list its filled commands with `--list-commands` and one
   `--stand-in NAME=VALUE` per kind ([hand-off contract](../../parallel-session-safety/SKILL.md),
   section 9); a listing of 0 means the note has no Preconditions or Verification section, not that
   it has nothing to run. A replay rule that passed every edited file to a pin checker that refuses
@@ -292,6 +292,12 @@ the brief: apply each one to the brief you are about to send.
   addendum is missing: the delegate stops and says so. Certify the check before the brief ships:
   it prints True for a file holding the placeholder, and False for a file without it and for a
   file holding only the check line.
+- **Before you write a brief, read the project's rules and the index of its notes again, as they stand on
+  disk, and again before each wave.** What your session loaded at its start does not change when somebody
+  edits the file, and a brief passes the old rule on to every worker.
+- **A brief lies in the spec's `briefs/` folder, or for work without a spec in one folder that the project
+  names, never among the hand-offs:** whoever looks there reads what came back, and a brief is an order that
+  nobody may have started. No folder named: take one, and say which in your report.
 - **Write the brief with the file tool, check that the file exists, then launch the agent that reads
   it in a later message.** Never launch an agent in the same message as the command that writes its
   brief: a heredoc holding quotes broke with an unexpected EOF and wrote nothing, and the agent

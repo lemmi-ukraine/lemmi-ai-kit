@@ -18,6 +18,13 @@
 - **Files:** `plugins/prior-art/skills/extension-plan/assets/next-session-prompt.md`
 - **Affected workflows:** `prior-art-review`, phase 9; `extension-plan`
 
+### SKILL-MODIFIED: a search that finds nothing has to show that it can find, a count is said before the run, and a brief is written from the rules as they stand
+- **What:** two lines of the seeded `AGENTS.md`; in `reading-gate-output.md` two corollaries in section 6, one row in section 7 and one point in section 9, with the line of `review-checklist.md` Step 6 that leads there; three places of `worker-preamble.md` (its opening, section 2, section 4); in `brief-template.md` two rules under "Rules a dispatch brief carries" and one optional line in the form.
+- **Why:** these sentences were planned and left out without a decision.
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title: above all, no session has tried any of them.
+- **Files:** core: `assets/templates/AGENTS.md`, `post-task-review/references/` (`reading-gate-output.md`, `review-checklist.md`); orchestration: `agent-delegate/assets/worker-preamble.md`, `orchestrate/references/brief-template.md`; `docs/upstream-sync.toml`, `CHANGELOG.md`, `.ai/ai-changelog.md`, both `plugin.json` files of Core and Orchestration
+- **Affected workflows:** `post-task-review`, where a check's output is read and at Step 6; `orchestrate` and `agent-delegate`, before a brief is written and in the rules every worker reads; a project's seeded `AGENTS.md`
+
 ### INFRA-MODIFIED: `spec-lists` names a case that a Non-Coverage row only mentions and no task cites
 - **What:** a sixth kind of note. Beside the reading of Non-Coverage that every finding keeps, a narrower one counts a cell in front of the reason only by the ids it opens with; a case that the first takes off the list and the second does not, and that no task cites, is named. The note on owners says that a row may leave the cases out too
 - **Why:** the repair of 2026-12-31 stopped the case that a reason names as the cover from leaving the list, and left the same mention in front of the reason as it was

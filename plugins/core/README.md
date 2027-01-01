@@ -3,6 +3,31 @@
 Project setup, the review of plans and of finished work, which tests to run, commit messages, branch switches and the lessons
 saved at each close. Every pack that requires Core finds its shared pages, scripts and commands here.
 
+| Skill | What it gives you |
+|---|---|
+| `kit-setup` | the kit's files in your project, filled in from what is there; also a team's map, the settings and an update of the packs |
+| `plan-critic` | a plan or a spec challenged before you see it |
+| `post-task-review` | finished work checked, its docs brought up to date, and a line from git that says what is left; a small task takes the short first page |
+| `task-learnings` | what the task taught, saved in the project |
+| `commit-message` | a commit message from the change, after a look for keys and private files; runs only when you type it |
+| `branch-switch` | another branch, with your open changes kept |
+| `ai-docs-lookup` | what an AI provider's own pages say today |
+| `ai-changelog`, `ai-improvement-tracker` | a log of changes to rules and skills, and what each was expected to improve |
+
+Some pages of `post-task-review` serve other skills too: the [list of the screens](skills/post-task-review/references/screen-list.md)
+that a change touches, made before its code, and the questions for a [changed product prompt](skills/post-task-review/references/prompt-review.md).
+
+Commands that a skill, or you through your agent, can run:
+
+| Command | What it says |
+|---|---|
+| `settings` | each setting of the kit in a project, its value and whose it is ([Settings](#settings)) |
+| `hook-check` | whether Core's hooks work on this computer ([After an update of the host](#after-an-update-of-the-host)) |
+| `leak-check` | which keys a commit would keep, by file and line, never the key itself |
+| `spec-lists` | where the lists that one spec keeps by hand disagree |
+
+[Every command, with its options](../../docs/working-on-the-kit.md#the-support-cli).
+
 Install `lemmi-ai-kit-core@lemmi` with the host plugin manager. Skills are
 canonical under this pack's `skills/`; do not copy them into a consuming project.
 

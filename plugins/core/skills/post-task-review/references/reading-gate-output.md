@@ -168,7 +168,7 @@ Measured instances, all of which read as a clean pass:
 
 The remedy generalises past linting: any instrument reporting an absence should report the size of
 the set it searched. A zero over an unstated population is not a finding, it is an **unread**
-result. Four corollaries:
+result. Six corollaries:
 
 - **A probe cannot see a *missing* input.** Pair every manifest or inventory check with a
   set-difference against the live tree — otherwise the check silently passes on the files nobody
@@ -186,6 +186,10 @@ result. Four corollaries:
   rate-limited reply read as "0 runs" because a one-liner defaulted the missing list to empty:
   print the reply's status and message, check one known-present object first, and use an
   authenticated call for anything a decision rests on.
+- **Say the count you expect before the run, and where it comes from.** Read first, any number looks
+  right: the 143 tests of section 3 were a fault only beside the 151 that were due.
+- **A count that ends the work is taken a second way:** by another tool, or from the other side, such as
+  the files on the disk against the rows of the list. The same command run twice repeats its own fault.
 
 ---
 
@@ -225,6 +229,7 @@ skill (Orchestration pack).
 | a second start of a service that runs already | the new code answers | both may run: on Windows a second Python web server took the same port without an error, and the first one answered three requests of three with the old page. Read which processes listen on the port and since when, or ask for something that only the new code can answer |
 | an edit tool, a phrase at a line's end replaced by nothing | the phrase goes | the line break went with it, the next line was joined on, and the tool reported success. Replace the phrase together with the words before it, by those words |
 | a comment line inside a command that goes on by backslashes | the line is skipped and the command goes on | it ends the command there: `show --one \`, a line `# --two is off`, then `--three` ran `show --one` alone, and `--three` was looked up as a command of its own (exit 127). Put the comment above the whole command |
+| `subprocess.run(cmd, capture_output=True, text=True)` in Python, with no encoding named | the other program's text | it is decoded with the computer's own encoding, cp1252 on many Windows machines: one long dash came back as three other characters, and a comparison of two versions showed 176 lost lines where 14 had changed. Take the output as bytes and decode it as UTF-8, or as what that program writes |
 | `cmd > out.log` (long run) | you will see the error | Python buffers stdout, so a hang and a crash look **identical** from outside. Use unbuffered output or check the process |
 | `python -I` on Windows, printing a non-ASCII hit | the environment variable that sets Python's I/O encoding still applies | it is ignored, so a scanner printing a non-ASCII hit on the cp1252 console crashed, and the crash's exit 1 read exactly like the scanner's "blocked" verdict. Reconfigure stdout to UTF-8 inside the script, and fire the control before trusting the exit code |
 | `ls <path> 2>&1 \| grep <pat>` in a DoD | proves presence | the *error text* contains the path, so absence reports as success |
@@ -272,6 +277,11 @@ findings of their own. So "the suite is green" and "the gate is clean" could not
 - **"0 warnings" from a compiled project may mean that nothing was compiled.** The same `dotnet build` run twice
   over one unused variable said 1 warning, then 0, both with exit 0. Take a count of warnings from a full build
   (`--no-incremental` gave the 1 again), and for "no new warnings" from one of the base as well.
+- **"No new warnings" compares two lists, not two totals:** one warning gone hides one that came. Match them by
+  file, code and message, and compare how often each stands there: one file can hold the same warning twice. Leave the
+  line number out, because an edit above moves it. The comparison counts only
+  when your script read every warning line of both logs, its number for each log is the tool's own total, and it
+  reported a warning that you planted.
 
 ---
 

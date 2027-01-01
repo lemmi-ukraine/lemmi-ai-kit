@@ -136,7 +136,8 @@ codex plugin marketplace upgrade lemmi && for p in core python orchestration; do
 
 **3. A project that lists its plugins** in `.claude/settings.json` gets the new ones beside Core; a team project also adds their names,
 `"planning"` and so on, to `packs` in `.ai/team-kit.toml`, as far as the team uses them, and raises `release` there to 1.6.0 in the same
-change. Each member updates Core (step 1) before installing a new pack that the project lists, because Core 1.5.0 still holds these
+change (only once the releases page shows 1.6.0. Until then leave `release` as it is, because no member can install `@1.6.0`; a team
+pinned to 1.5.0 leaves `packs` as it is too, because that tag has none of the new packs). Each member updates Core (step 1) before installing a new pack that the project lists, because Core 1.5.0 still holds these
 skills: beside it the moved skills would be there twice. A project that switches Core off switches the new ones off there too:
 each of them needs Core, and a session there would start with one error for each.
 
