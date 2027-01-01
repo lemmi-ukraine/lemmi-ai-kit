@@ -18,6 +18,20 @@
 - **Files:** `plugins/prior-art/skills/extension-plan/assets/next-session-prompt.md`
 - **Affected workflows:** `prior-art-review`, phase 9; `extension-plan`
 
+### INFRA-MODIFIED: `spec-lists` names a case that a Non-Coverage row only mentions and no task cites
+- **What:** a sixth kind of note. Beside the reading of Non-Coverage that every finding keeps, a narrower one counts a cell in front of the reason only by the ids it opens with; a case that the first takes off the list and the second does not, and that no task cites, is named. The note on owners says that a row may leave the cases out too
+- **Why:** the repair of 2026-12-31 stopped the case that a reason names as the cover from leaving the list, and left the same mention in front of the reason as it was
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title
+- **Files:** `plugins/core/src/lemmi_ai_kit/spec_lists.py`, `tests/test_spec_lists.py`, `docs/working-on-the-kit.md`, both Core `plugin.json` files
+- **Affected workflows:** `plan-critic`, Step 2.10; `spec-driven-dev`, where the cases meet the tasks and at the close
+
+### SKILL-MODIFIED: the closing page gives a start line only for work that is left, and shows every line of the closing line's script
+- **What:** step 5 of `closing-a-session.md`, two clauses
+- **Why:** a hand join of two changes left a start line for finished work, and wording that could drop the script's `Faults:` line
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title
+- **Files:** `plugins/core/skills/post-task-review/references/closing-a-session.md`, `docs/upstream-sync.toml`, both Core `plugin.json` files
+- **Affected workflows:** `post-task-review`, when a person asks to close the session
+
 ## 2026-12-31
 
 ### SKILL-MODIFIED: the closing report opens with what the person has to do, the review follows a change to its copies and environments, and a list holds the steps that a release needs and no merge does

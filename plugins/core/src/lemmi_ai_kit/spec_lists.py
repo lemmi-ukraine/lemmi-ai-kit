@@ -16,11 +16,12 @@ of fixes. This module reads them from the kit's own forms and compares them:
   retires, nor lists under Non-Coverage or Unowned cases, nor leaves to an owner outside it.
 - **case-not-defined**: a case that a task or the matrix cites and no case table defines.
 
-Five more things are only a **note**, which sets no exit code, because each is often right as it
+Six more things are only a **note**, which sets no exit code, because each is often right as it
 stands: a row of the matrix that lists a case whose Source does not name its id, a task that a
 change row names and whose text carries no such id (its Status aside), a matrix written by
-condition (rule 3), the cases of an owner whom no task serves (rule 4), and, in one line for the
-whole spec, the files that a task's criteria or tests name and no task's Files lines cover.
+condition (rule 3), the cases of an owner whom no task serves and those that a cell of
+Non-Coverage only mentions (rule 4), and, in one line for the whole spec, the files that a task's
+criteria or tests name and no task's Files lines cover.
 
 Four rules hold:
 
@@ -39,7 +40,9 @@ Four rules hold:
 4. **An id leaves its list only where the forms say so**. No list says which owner is outside the
    spec, so one whose cases a task cites is not, and the cases of any other are named in the note.
    A row of Non-Coverage counts by what stands in front of its reason, where the form names the
-   case that covers it instead, and an item of a list by the ids it opens with. A mark such as
+   case that covers it instead, and an item of a list by the ids it opens with. A cell in front of
+   the reason may mention the cover too, `50 loans, beyond TC-<n>`: a case that is only mentioned
+   so still needs no task, but a note names it when no task cites it. A mark such as
    `retired 2026-01-13` or `(dropped, CH-<n>)` counts beside its id: in a title it is only a word.
 
 Exit codes: 0 no finding (notes or not), 1 findings, 2 could not measure or nothing to compare. It
@@ -168,6 +171,14 @@ NOT_ASKED_RE = re.compile(
 UNOWNED_RE = re.compile(r"\s*\*\*Unowned cases(?![\s*:`\"]*(?i:none)\b)")
 # The column of Non-Coverage that gives the reason or names what covers a condition instead.
 REASON_RE = re.compile(r"\W*(?:why|reason|rationale|cover)", re.IGNORECASE)
+# What a cell opens with: ids of any kind, alone or in a list, up to the first other word, colon or
+# round bracket. A title that opens with a number ends it too: `<id> — 14 days overdue`. The last
+# `*` is no `*+`, which Python before 3.11.5 misreads on a group (gh-106052).
+_LIST_WORD = r"(?:and|or|to|through)\b"
+OPENING_RE = re.compile(
+    rf"(?:(?!\s[\u2013\u2014]\s*[0-9]+\s+(?!{_LIST_WORD})\w)"
+    rf"(?:[^\w:(]|{_LIST_WORD}|[A-Z]+-[0-9]+[a-z]?\b|[0-9]+\b))*"
+)
 # An item of a list at the margin: one below another may speak of the cover too.
 ITEM_RE = re.compile(r"(?:[-*+]|[0-9]{1,9}[.)])\s")
 # A Cases cell that names cases by a word instead of their ids: "every manual case".
@@ -662,10 +673,21 @@ def _requirements(path: Path, lines: Sequence[SourceLine]) -> dict[_Id, int]:
     return found
 
 
-def _left_out(pattern: re.Pattern[str], lines: Sequence[SourceLine]) -> set[_Id]:
+def _opening(pattern: re.Pattern[str], cell: str) -> set[_Id]:
+    """Those ids of a cell that it opens with; any other one it only mentions."""
+    lead = OPENING_RE.match(cell)
+    return _ids(pattern, cell) & _ids(pattern, lead[0] if lead else "")
+
+
+def _left_out(
+    pattern: re.Pattern[str], lines: Sequence[SourceLine], *, opening: bool
+) -> set[_Id]:
     """The ids that a Non-Coverage section is about: those in a row in front of the column that gives
     the reason, and those that an item of a list opens with. An id in the reason is the cover,
-    `covered elsewhere by <id>`, and a sentence about an id leaves nothing out."""
+    `covered elsewhere by <id>`, and a sentence about an id leaves nothing out. A cell in front of the
+    reason may mention the cover too, `50 loans, beyond <id>`: with `opening` it counts only by the
+    ids that it opens with."""
+    read = _opening if opening else _ids
     found: set[_Id] = set()
     for header, *rows in spec_tables.shown_tables(lines):
         reasons = (at for at, cell in enumerate(header.cells) if REASON_RE.match(cell))
@@ -673,7 +695,8 @@ def _left_out(pattern: re.Pattern[str], lines: Sequence[SourceLine]) -> set[_Id]
         for row in rows:
             # A line without a cell for the reason only goes on with the row above it.
             if len(row.cells) > reason:
-                found |= _ids(pattern, " | ".join(row.cells[:reason]))
+                for cell in row.cells[:reason]:
+                    found |= read(pattern, cell)
     for line in lines:
         if not line.fenced and ITEM_RE.match(line.text):
             for group in _groups(pattern, line.text):
@@ -682,21 +705,27 @@ def _left_out(pattern: re.Pattern[str], lines: Sequence[SourceLine]) -> set[_Id]
 
 
 def _not_covered(
-    pattern: re.Pattern[str], documents: Mapping[str, Sequence[SourceLine]]
+    pattern: re.Pattern[str],
+    documents: Mapping[str, Sequence[SourceLine]],
+    *,
+    opening: bool = False,
 ) -> set[_Id]:
-    """The ids that stand under Non-Coverage."""
+    """The ids that stand under Non-Coverage; `opening` as `_left_out` reads it."""
     return {
         one
         for name in (CASES, PLAN)
         for section in spec_tables.sections(documents.get(name, ()), 2)
         if section.heading.text.startswith("Non-Coverage")
-        for one in _left_out(pattern, section.lines)
+        for one in _left_out(pattern, section.lines, opening=opening)
     }
 
 
-def _declared(documents: Mapping[str, Sequence[SourceLine]]) -> set[_Id]:
-    """The cases that the spec says no task runs: retired, not covered, or owned outside it."""
-    found = _not_covered(CASE_RE, documents)
+def _declared(
+    documents: Mapping[str, Sequence[SourceLine]], *, opening: bool = False
+) -> set[_Id]:
+    """The cases that the spec says no task runs: retired, not covered, or owned outside it. With
+    `opening`, without those that a cell of Non-Coverage only mentions."""
+    found = _not_covered(CASE_RE, documents, opening=opening)
     for name in (CASES, PLAN):
         lines = documents.get(name, ())
         inside = False  # the paragraph that opens with Unowned cases
@@ -886,10 +915,29 @@ def _left_to_owners(
     if theirs:
         subject = (
             f"no task cites any case of the owners of {names.all(theirs)}: right only when they "
-            "are outside this spec"
+            "are outside this spec or a Non-Coverage row leaves the cases out"
         )
         first = cases.cases[min(theirs)].line
         yield Remark(cases.path, first, "left-to-owners", subject)
+
+
+def _only_mentioned(
+    plan: Plan,
+    cases: CaseList,
+    declared: Collection[_Id],
+    given_up: Collection[_Id],
+    names: Names,
+) -> Iterable[Remark]:
+    """The cases that need no task only because a cell of Non-Coverage mentions them: in `declared`
+    and not in `given_up`, the same list without such a mention."""
+    left, _ = _uncited(plan, cases, given_up)
+    if mentioned := left.intersection(declared):
+        subject = (
+            f"no task cites {names.all(mentioned)}, which a cell under Non-Coverage only mentions: "
+            "right only when the row leaves the case out, not when it says what the case covers"
+        )
+        first = cases.cases[min(mentioned)].line
+        yield Remark(cases.path, first, "only-mentioned", subject)
 
 
 def _undefined_rows(
@@ -1098,7 +1146,9 @@ def check(spec: Path) -> Report:
                 CASE_TASKS,
                 lambda: _case_tasks(spec / TASKS, plan, cases, declared, names),
             )
-            notes += _left_to_owners(plan, cases, declared, names)
+            given_up = _declared(documents, opening=True)
+            notes += _left_to_owners(plan, cases, given_up, names)
+            notes += _only_mentioned(plan, cases, declared, given_up, names)
     if matrix and matrix[0].by_condition:
         subject = (
             "the matrix has a column Condition: a case is looked for in all its rows, "

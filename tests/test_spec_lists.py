@@ -9,7 +9,7 @@ from __future__ import annotations
 import contextlib
 import io
 import time
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -615,7 +615,7 @@ def test_an_owner_whose_cases_a_task_cites_is_no_way_out(
 
 OWNERS_NOTE = (
     "note: no task cites any case of the owners of {}: right only when they are outside "
-    "this spec"
+    "this spec or a Non-Coverage row leaves the cases out"
 )
 
 
@@ -766,6 +766,142 @@ def test_what_non_coverage_is_about_needs_no_task(tmp_path: Path, section: str) 
     tasks = TASKS.replace(", TC-07", "").replace("TC-03 to TC-06", f"TC-03 to {last}")
     documents = {**CLEAN, "test-cases.md": cases, "tasks.md": tasks}
     assert run(write(tmp_path / "left-out", documents)) == Run(0, CLEAN_LINES)
+
+
+# What a row of Non-Coverage says in front of its reason, the cases that no task cites beside it, and
+# those of them that the row only mentions.
+MENTIONED: dict[str, tuple[str, tuple[str, ...], str]] = {
+    "beyond-a-case": ("50 loans in one night, beyond TC-07 | Low", ("TC-07",), "TC-07"),
+    "beside-the-band": ("the job on a holiday | Low, as TC-07", ("TC-07",), "TC-07"),
+    "behind-another-case": (
+        "TC-06 on a holiday, beyond TC-07 | Low",
+        ("TC-06", "TC-07"),
+        "TC-07",
+    ),
+    "behind-a-use-case": ("`UC-01` beyond TC-07 | Low", ("TC-07",), "TC-07"),
+    "behind-a-colon": ("`UC-01`: TC-07 is one night | Low", ("TC-07",), "TC-07"),
+    "in-brackets": ("`UC-01` (TC-07) on a holiday | Low", ("TC-07",), "TC-07"),
+    "several": (
+        "what TC-03 to TC-05 and TC-07 leave open | Low",
+        ("TC-03", "TC-04", "TC-05", "TC-07"),
+        "TC-03 to TC-05, TC-07",
+    ),
+    "a-number-in-a-title": (
+        "TC-05 \u2014 7 loans of one child | Low",
+        ("TC-05", "TC-06", "TC-07"),
+        "TC-06, TC-07",
+    ),
+}
+MENTIONED_NOTE = (
+    "note: no task cites {}, which a cell under Non-Coverage only mentions: right only when the "
+    "row leaves the case out, not when it says what the case covers"
+)
+
+
+def with_a_row(
+    tmp_path: Path, front: str, uncited: Collection[str] = (), below: str = ""
+) -> Path:
+    """The clean spec with one more row under Non-Coverage, which opens with `front`, and `below`
+    under it. Its tasks cite every case but `uncited`."""
+    cited = [one for one in (*OURS, *OTHERS, "TC-07") if one not in uncited]
+    tasks = TASKS.replace(
+        TASK_1_TESTS, f"- **Test requirements**: {', '.join(cited)}"
+    ).replace(TASK_2_TESTS, "- **Test requirements**: None: Task 1 has them")
+    row = f"| {front} | not worth the time | the librarian |\n"
+    cases = f"{CASES}{row}{below}"
+    documents = {**CLEAN, "tasks.md": tasks, "test-cases.md": cases}
+    return write(tmp_path / "with-a-row", documents)
+
+
+@pytest.mark.parametrize(
+    ("front", "uncited", "named"), MENTIONED.values(), ids=MENTIONED
+)
+def test_a_case_that_a_cell_only_mentions_is_a_note(
+    tmp_path: Path, front: str, uncited: tuple[str, ...], named: str
+) -> None:
+    """Such a row says what the case covers, and then a task has to run it, or it leaves the case out.
+    Only a reader can tell, so this sets no exit code."""
+    spec = with_a_row(tmp_path, front, uncited)
+    at = "#### TC-07" if named == "TC-07" else f"| {named[:5]} |"
+    line = line_of(spec, "test-cases.md", at)
+    assert run(spec) == Run(
+        0,
+        [
+            f"test-cases.md:{line}: {MENTIONED_NOTE.format(named)}",
+            f"--- spec-lists: 0 finding(s), 1 note(s); {READ}",
+        ],
+    )
+
+
+@pytest.mark.parametrize(
+    "condition",
+    [
+        "TC-06 and TC-07 at night",
+        "`TC-06`, `07`: at night",
+        "TC-06 to 07 at night",
+        "TC-06 through TC-07, at night",
+        "TC-06 \u2013 07 and their letters",
+        "`AC-02a`; TC-06 or TC-07",
+        "[TC-06/TC-07](#c-02) at night",
+    ],
+)
+def test_the_cases_that_a_cell_opens_with_need_no_task(
+    tmp_path: Path, condition: str
+) -> None:
+    spec = with_a_row(tmp_path, f"{condition} | Low", ("TC-06", "TC-07"))
+    assert run(spec) == Run(0, CLEAN_LINES)
+
+
+@pytest.mark.parametrize(
+    "front", [front for front, _, _ in MENTIONED.values()], ids=MENTIONED
+)
+def test_a_case_that_a_task_cites_may_be_mentioned(tmp_path: Path, front: str) -> None:
+    assert run(with_a_row(tmp_path, front)) == Run(0, CLEAN_LINES)
+
+
+@pytest.mark.parametrize(
+    "below",
+    [
+        "| TC-07, its letter | Low | it sends none yet | the librarian |\n",
+        "\n- TC-07, its letter: it sends none yet\n",
+        "\n**Unowned cases**: TC-07, run by the archive team\n",
+    ],
+    ids=["another-row", "an-item", "an-unowned-case"],
+)
+def test_a_case_that_the_spec_gives_up_as_well_may_be_mentioned(
+    tmp_path: Path, below: str
+) -> None:
+    front = "50 loans in one night, beyond TC-07 | Low"
+    assert run(with_a_row(tmp_path, front, ("TC-07",), below)) == Run(0, CLEAN_LINES)
+
+
+@pytest.mark.parametrize(
+    "condition", ["loans of a week, beyond TC-05", "TC-01, 03 loans in one week"]
+)
+def test_a_row_of_non_coverage_takes_no_case_from_its_owner(
+    tmp_path: Path, condition: str
+) -> None:
+    """A mentioned case stays with its owner's others: either the owner is outside the spec or the
+    row leaves the case out. A number in front of another word is no case at all."""
+    spec = owned(tmp_path, "archive team")
+    row = f"| {condition} | Low | not worth the time | the librarian |"
+    with (spec / "test-cases.md").open("a", encoding="utf-8", newline="\n") as cases:
+        cases.write(f"\n{row}\n")
+    got = run(spec)
+    said = [line.split(": ", 1)[1] for line in notes_of(got)]
+    assert (got.code, said) == (0, [OWNERS_NOTE.format("TC-03 to TC-06")])
+
+
+def test_a_note_on_one_case_hides_no_finding_on_another(tmp_path: Path) -> None:
+    front = "50 loans in one night, beyond TC-07 | Low"
+    got = run(with_a_row(tmp_path, front, ("TC-06", "TC-07")))
+    assert (got.code, [line.split(": ", 1)[1] for line in got.lines[:-1]]) == (
+        1,
+        [
+            "case-without-task: no task's Test requirements cite TC-06",
+            MENTIONED_NOTE.format("TC-07"),
+        ],
+    )
 
 
 UC_01 = "### UC-01: The nightly job closes overdue loans"
