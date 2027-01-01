@@ -3,7 +3,8 @@
 This release gives a small task a short way: a few plan lines in the reply, six checks at the close,
 and a fresh reader only where the change carries a risk. A typo, a comment or formatting takes three
 steps. The rules stand once, on the first page of the `post-task-review` skill. A new project gets
-everything from `kit-setup`; a project that has the kit already needs one line by hand, below.
+everything from `kit-setup`; a project that has the kit already needs one line by hand, below, and can copy
+[four more with newer rules](#new-sentences-for-your-rules).
 Core is also split into several plugins: [the last section](#the-core-plugin-is-split) says what each person updates and installs,
 and which names to change.
 
@@ -96,6 +97,20 @@ for the ten steps in the report.
 `.ai/team-kit.toml` gives every small task a second reader, `"full"` the full closing review as well. `risk-paths` names files of yours that always need
 a reader. Type `/lemmi-ai-kit-core:kit-setup settings`. A mistake in that file, also an old one, now makes small tasks strict until it is repaired.
 Any change of that file, raising `release` too, now owes a second reader at the close of the task that makes it.
+
+## New sentences for your rules
+
+`kit-setup refresh` changes none of your own lines in `AGENTS.md`, so these sentences come in by hand. Copy each whole line from
+[the file that set-up seeds](../plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md) in place of your line that begins so; what your
+project added to that line goes behind it. Where you have no such line, it is a new one in that section, with the heading if that is
+missing too. Update Core first: the last line leads to a page that comes with it.
+
+| Section of your `AGENTS.md` | The line begins | New in it |
+|---|---|---|
+| Replying to the user | `- The person's verb says` | "only the tests" is kept to, and the reply names what was left out |
+| AI workflow rules (universal) | `- Retry a refusal` | a post, a push or a deploy whose answer never came is looked at before it is sent again |
+| AI workflow rules (universal) | `- Name an outside action` | in a CI file a title or a comment of a stranger never stands in a command, a job with a fork's files holds no secret, and a tool has an exact version; outside the project a start-up file, a scheduled job, a login key and a global git setting change only on your yes |
+| AI workflow rules (universal) | `- Run another company's AI program` | a new package or MCP server is looked up before it comes in, and one that nobody can place waits for your yes |
 
 ## The Core plugin is split
 

@@ -864,6 +864,7 @@ note = [
     "Local override, 2027-01-01 (a recorded check, second reading): scripts/gate_run.py reads a command by its parts, each with its folder, names a run that stands for a marked check in another form and the commands that nothing marks, leaves out a variable wherever a command begins, and takes a 0 over a last line that counts failures for no pass. references/recording-checks.md prints its second line with `set -o pipefail;` and parentheses. Re-apply on the next sync.",
     "Local override, 2027-01-01 (the two closing groups joined): scripts/close_state.py tries `tests/conftest.py` on the list of names also where a task names it and its work is pushed already, and references/review-checklist.md says which lines of the script show tests that are gone and checks that were silenced. Re-apply on the next sync.",
     "Local override, 2027-01-01 (two patterns in another spelling): the patterns of scripts/review_core.py for comments that silence a check and of scripts/gate_run.py for a variable set by PowerShell write a colon as `[:]`, because tests/test_assets.py takes a letter, a colon and a backslash for a path of Windows. Re-apply on the next sync.",
+    "Local override, 2027-01-01 (code from outside): the new page references/code-from-outside.md says what to look at before a new package, an MCP server or a CI job for other people's pull requests comes in, and a line in Step 2 of references/review-checklist.md leads the reader of a finished change there. Re-apply on the next sync.",
 ]
 
 [[skills]]
