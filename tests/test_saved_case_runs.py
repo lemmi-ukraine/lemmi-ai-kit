@@ -2,8 +2,9 @@
 
 No test starts such a run. What code can hold is held here. The block that copies a project's skills, run as printed,
 keeps the old text when the project's own file changes, also where the skills folder is a link, and it makes the folders
-that the run's lines name: nobody has seen the runner make one. Each line that a page prints keeps its results outside
-the plugin and its report on this computer, and has a cap on the price unless it is one run of one case.
+that the run's lines name. Filled in for both sides, those lines run both copies, and no result lands in a plugin or on
+top of another: the runner writes over an old one without a word. Each line that a page prints names a folder for its
+results, keeps its report on this computer, and has a cap on the price unless it is one run of one case.
 """
 
 import json
@@ -40,7 +41,8 @@ def _after(option: str, words: list[str]) -> str | None:
 
 def _lacks(words: list[str]) -> list[str]:
     needed = ["--output-dir", "--no-publish"]
-    if _after("--case", words) is None or _after("--runs", words) != "1":
+    case = _after("--case", words)
+    if case is None or set(case) & set("*?[{") or _after("--runs", words) != "1":
         needed.append("--max-cost-usd")
     return [option for option in needed if option not in words]
 
@@ -48,7 +50,7 @@ def _lacks(words: list[str]) -> list[str]:
 def test_the_printed_copy_keeps_the_old_text_and_makes_the_folders_of_the_run(
     tmp_path: Path,
 ) -> None:
-    shell = shutil.which("sh") or shutil.which("bash")
+    shell = shutil.which("sh")  # no `bash`: on Windows that can be the one of WSL
     if shell is None:
         pytest.skip("needs a POSIX shell")
     copies = [block for block in _blocks(_PAGE) if "plugin.json" in block]
@@ -69,6 +71,7 @@ def test_the_printed_copy_keeps_the_old_text_and_makes_the_folders_of_the_run(
         block = copies[0].replace("<work>", work.as_posix()).replace("<side>", side)
         subprocess.run([shell, "-e", "-c", block], cwd=project, check=True)
 
+    taken: dict[Path, tuple[int, Path]] = {}
     for side in sides:
         plugin = work / side
         copied = plugin / "skills" / "release-notes" / "SKILL.md"
@@ -76,11 +79,18 @@ def test_the_printed_copy_keeps_the_old_text_and_makes_the_folders_of_the_run(
         assert (plugin / "evals" / "what-is-new" / "prompt.md").is_file()
         manifest = (plugin / ".claude-plugin" / "plugin.json").read_text("utf-8")
         assert json.loads(manifest)["name"]
-        for words in _runs(_PAGE):
+        for number, words in enumerate(_runs(_PAGE)):
+            folders: list[Path] = []
             for named in (words[3], _after("--output-dir", words)):
                 assert named is not None
                 filled = named.replace("<work>", str(work)).replace("<side>", side)
                 assert Path(filled).is_dir(), f"a line names {named}, never made"
+                folders.append(Path(filled))
+            tried, results = folders
+            assert not results.is_relative_to(tried), "results inside the plugin"
+            first = taken.setdefault(results, (number, tried))
+            assert first == (number, tried), f"two results in one folder: {results}"
+    assert {tried for _, tried in taken.values()} == {work / side for side in sides}
 
 
 @pytest.mark.whole_surface
