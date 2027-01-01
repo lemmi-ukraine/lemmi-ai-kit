@@ -95,8 +95,9 @@ A per-test settings override reaches only values the app reads at use time. Valu
 import, objects built once by the application factory or lifespan, crash hooks and signal
 handling are fixed for the life of the process. For those, the harness boots a **separate app
 process** from the production entrypoint with the test's environment, against the same execution's
-containers, with the provider-leaf fakes installed inside it and the network guard active. It is
-stopped (signal, drain, bounded wait, kill) and recorded like any other owned resource. Boots cost
+containers, with the provider-leaf fakes installed inside it and the network guard active, whose
+refusals the harness reads back when the test ends. It is stopped (signal, drain, bounded wait,
+kill) and recorded like any other owned resource. Boots cost
 seconds, so tests share a child per configuration. An image that keeps Python's compiled files boots
 one sooner: a first `import fastapi` took 1.2 to 1.5 s with them and 2.9 to 4.7 s without (three
 rounds, Python 3.11.18, Docker 27.5.1 on Windows 11, 2026-12-30).
@@ -104,6 +105,62 @@ rounds, Python 3.11.18, Docker 27.5.1 on Windows 11, 2026-12-30).
 *Reference adopter:* `child_apps.get(name, db, env)` (module pool) and
 `async with child_app(name, **env)`; scripted with `child.script({...})`, read with
 `child.calls("chat")`.
+
+## The network guard
+
+A guard that only raises an error is not enough: code that falls back, tries again or turns the
+error into one of its own hides it, and the test stays green while the app reaches for a real
+service. So the guard writes each refusal down, and the test fails at its end whatever the code did.
+In the root `conftest.py` (pytest 8 or newer):
+
+```python
+import os
+import sys
+
+import pytest
+
+# Add the address of your containers when it is another one:
+# a remote Docker, or tests that run in a container.
+LOCAL = {"localhost", "127.0.0.1", "::1", "0.0.0.0", "::", "", None}
+refused: list[str] = []
+os.environ["NO_PROXY"] = os.environ["no_proxy"] = "*"  # a proxy on this machine would look local
+
+
+def refuse_outside(event: str, args: tuple) -> None:
+    if event == "socket.getaddrinfo":
+        host, port = args[:2]
+    elif event in ("socket.connect", "socket.sendto") and isinstance(args[1], tuple):
+        host, port = args[1][:2]
+    else:
+        return
+    host = host.decode() if isinstance(host, bytes) else host
+    if host not in LOCAL:
+        refused.append(f"{host}:{port}")
+        raise ConnectionRefusedError(f"refused by the tests: {host}:{port}")
+
+
+sys.addaudithook(refuse_outside)  # called before each look-up and connection, in every thread
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_teardown():
+    try:
+        return (yield)  # first the clean-up of every fixture
+    finally:
+        seen = set()
+        while refused:
+            seen.add(refused.pop())
+        assert not seen, f"the code reached for the outside: {sorted(seen)}"
+```
+
+- **It sees** what goes through Python's `socket`: from a fixture, a thread, or an app in this
+  process. A refusal that comes late fails the test that runs by then.
+- **It does not see** another process, a client with network code of its own (a database driver on a
+  C library, the event loop `uvloop`: start the app in the tests with uvicorn's `loop="asyncio"`),
+  and, on Windows, an address that `asyncio` gets as a number.
+- **See it red once for each client that the app uses:** a call through that client to the host
+  `rates.invalid`, which cannot exist, its error swallowed. The test has to fail and name the host.
+  Where it stays green, run the tests in a container whose network has no way out.
 
 ## Diagnostics and debug retention
 

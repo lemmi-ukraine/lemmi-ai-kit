@@ -42,6 +42,28 @@ defects cluster where the comparison operator lives.
 Six cases, and every one is derivable — not chosen. Note the boundary values are the exact
 integers, not "about 10 MB": a case that cannot distinguish `<=` from `<` tests nothing.
 
+**Odd values.** Beside the edges goes one row for each odd value that a person or a program can
+send: `NaN` ("not a number": it is neither below the lowest value nor above the highest, so a check
+for both lets it pass), `Infinity`, `1e2`, `true`, digits of another script, a comma for the point,
+empty, missing.
+
+**Between the edges, a few draws.** The table tries the edges that the requirement names. An edge
+that only the code knows (a limit somebody built in, a special case left in) lies between them, and
+no row meets it. Where the allowed range is wide, add one case of draws: twenty allowed inputs from
+all over the range, held to a rule that is true of every one.
+
+```text
+TC-08 | 20 orders drawn with seed 7: price 1 to 1500, voucher 0 to 500
+      | what is paid and the voucher make up the price; with a voucher above the price nothing is paid (AC-09)
+```
+
+The seed is the number that the draws are made from: the same seed, the same inputs. It stands in
+the test, so no unrelated change turns red, and a failure prints it with the input. A setting
+(`DRAW_SEED=51`) replaces it for one run: to look further, or to bring back a draw that failed,
+which then becomes a row of the table. A Python project that has `hypothesis` already uses that.
+**No draws** where the table holds every value (a list, a switch), or where only a second copy of
+the rule could check them.
+
 **A command as the owner.** When a boundary row is assigned to a command (a checker, a validator, a
 script), the command must exercise the comparison that decides accept or reject, not only the
 threshold table it reads: printing the bar proves the bar, not the `<` that consumes it. Run it
@@ -135,6 +157,32 @@ Each kind of change has its own blind spots. Check the row of every type the cha
 Seven questions find who consumes a change; they are in `references/affected-area.md` in the
 `post-task-review` skill. Each consumer they name is a source of conditions.
 
+### What a stand-in claims
+
+A fake, a mock server, an emulator or a saved answer stands in for a service that the tests do not
+call. Every case that uses it believes it, so one wrong claim keeps them all green. List what your
+cases believe, one line each, and who has seen the real service do it:
+
+```text
+Claim of the payment stand-in                Seen on the real service
+more than was paid is refused                TC-31, test mode: pay 40.00, refund 40.01, then 40.00
+the same key twice pays out once             TC-32, test mode
+a payment older than 180 days is refused     the provider's page: <address>, <sentence>, read on <date>
+the amount is counted in cents               nobody: Open Gaps
+```
+
+- **One check for each claim, at its edge:** the last value that it allows and the first that it
+  refuses.
+- **None of them is a test of the suite,** which goes on refusing outside calls. Each is a `manual`
+  row, or a script of its own that a person starts, or lets a timer start: when the claim is new,
+  and when the stand-in changes.
+- **The service may not be called from here?** It costs money, needs a key that nobody has, or
+  reaches real people. Take the first of these that you can get, and write down which: the
+  provider's test mode; an answer that the running product got, with its date; the sentence of the
+  provider's page, with its address and the day. With none of them the claim stands under Open Gaps:
+  what goes wrong when it is false, and who could try it. Tests of the stand-in itself prove none of
+  it.
+
 ### Commonly missed conditions
 
 Happy-path coverage misses the same few things again and again. Look for each. Where the requirements
@@ -142,7 +190,8 @@ do not say what has to happen, that is a question for their owner under Open Gap
 row that says "no rule for it":
 
 - **An external integration:** the direct flow, a retry after a rejection, the same request twice or
-  two at once, and the branch where the integration must not be called at all.
+  two at once, and the branch where the integration must not be called at all. Where a stand-in
+  answers for it, each thing that [it claims](#what-a-stand-in-claims).
 - **Permissions:** each new action with and without the permission it needs.
 - **States:** each action in a state that allows it and in one that forbids it.
 - **Side effects elsewhere:** the state after the action as other surfaces show it: lists, change

@@ -1393,6 +1393,7 @@ note = [
     "Local override, 2026-12-30: SKILL.md states the sentences of the 2026-12-27 override in other words; rules, conditions, figures and commands are the same. Re-apply on the next sync.",
     "Local override, 2026-12-30 (tests that can fail): references/vacuous-coverage.md points at references/tests-that-can-fail.md in post-task-review and says that its own page wins where the two differ. Re-apply on the next sync.",
     "Local override, 2026-12-30 (scripted replies): references/harness-contract.md has the fake fail a test that leaves a scripted reply unused, bars a window on the person's screen, gives the import times of an image with compiled files and finds the containers of an aborted run by label; the review checklist of SKILL.md asks for the first. Re-apply on the next sync.",
+    "Local override, 2027-01-01 (the network guard): references/harness-contract.md has a part on the network guard: the code for the root conftest.py, which writes each refused connection down and fails the test at its end whatever the code under test did, what it does not see, and how to see it red for each client; a child process hands its refusals back. SKILL.md links its row on the network to that part, and point 4 of When a test fails says that such a failure can stand under assertions that passed. tests/test_network_guard_example.py runs the printed code. Re-apply on the next sync.",
 ]
 
 [[skills]]

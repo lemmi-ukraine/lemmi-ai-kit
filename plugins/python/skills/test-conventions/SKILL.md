@@ -125,7 +125,7 @@ a native test. The scenario rules that keep them honest are in
 | Managed service that ships an emulator | The emulator container, at the endpoint variable the SDK already honours | fake-gcs-server via `STORAGE_EMULATOR_HOST` |
 | Another HTTP service the app calls | A mock-server container at the **base URL the app reads from config**; tests script expectations and read the requests it received | Smocker at the sibling API's base URL; unmatched requests answer `666` |
 | SDK with no emulator (LLM, speech, payments) | A fake at the **provider leaf** — the one factory that constructs the SDK client — installed through an app-owned override hook | an override registry the client factories consult; `fakes.chat.respond(...)`, `fakes.chat.calls` |
-| Anything else on the network | Refused: a guard fails the test on any non-local connection | a socket-level network guard |
+| Anything else on the network | Refused: [a guard](references/harness-contract.md#the-network-guard) fails the test on any non-local connection, also when the code swallowed the refusal | a socket-level network guard |
 
 Rules that make a seam trustworthy:
 
@@ -215,8 +215,9 @@ test's transaction. Boundaries in full: [references/harness-contract.md](referen
    Fix the test, not the quiesce.
 3. **An unmatched-request answer from the mock server** means the app called a route no test
    expected — compare the request history with the client's constants.
-4. **A refused non-local connection** means the app reached a real provider. Route it through a
-   seam; never allow-list it.
+4. **A refused non-local connection** means the app reached for a real provider, also where the
+   test's own assertions passed: the code fell back, and the test saw the fallback. Route it through
+   a seam; never allow-list it.
 5. **Flaky?** Run the test alone, in reverse order and twice in a row. A test that passes in only
    one order shares state through an identifier or a leaked job.
 6. **Debug with retained state** through the harness's local-only keep-failed flag, which prints
