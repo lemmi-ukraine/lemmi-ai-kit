@@ -55,7 +55,10 @@ harmless request close to it**, in nearly the same words, that must get its answ
 ## 5. How many runs, and the bar
 
 - **Run each case 5 times, and 10 times where a fault costs money, safety or somebody's data** (starting values). Write `4 of 5`, never "passes".
-- **A fault** is a wrong decision, or a value that is wrong or missing. Other words are none. A run that broke off is no run: repeat it.
+- **A fault** is a wrong decision, or a value that is wrong or missing. Other words are none.
+- **A run that broke off is repeated:** an answer that was cut off or held back cannot show that something was not done. What it had done
+  by then counts all the same: a wrong cancellation is a fault. The system has to write down why an answer ended, because a cut one
+  reads like an obedient one.
 - **Settle the bar for each section before the first run, by the harm of a fault.** To start with: high harm, no fault in any run; medium, no
   case with more than 1 fault in 5; low, 8 of 10 runs of the section. The sections that hold a launch back stand in the plan's exit criteria.
 - **No fault in 5 runs is weak evidence:** a case that fails 4 times in 10 still gets through 5 runs about once in 13. Say how many runs
