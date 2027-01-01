@@ -2521,8 +2521,9 @@ _NAME_THE_MODULES = (
 
 def _quiet_project(folder: Path) -> Path:
     """A project with every switch on, in which no hook has anything to say: its one retrospective has a
-    date in the future, which counts as today."""
+    date in the future, which counts as today. It has the folder in which the guards keep their log."""
     (folder / ".ai" / "retrospectives").mkdir(parents=True)
+    (folder / ".ai" / "tmp").mkdir()
     report = folder / ".ai" / "retrospectives" / "2999-01-01-retrospective.md"
     report.write_text("", encoding="utf-8")
     for name in _SWITCH_FILES:

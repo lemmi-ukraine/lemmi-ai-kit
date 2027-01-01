@@ -175,9 +175,10 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   each line that does not count, and below them what other files decide, shown only. Writes
   nothing. Exit 0 printed, 1 a line does not count; see `settings.py`.
 - `hook-check` — whether Core's hooks work on this computer: it starts each registered one once,
-  in a throwaway project that switches it on, with a call that it has to answer. Writes nothing
-  outside that folder. Exit 0 each is confirmed, 1 one is unproven, 2 the registration cannot be
-  read; see `hook_check.py`.
+  in a throwaway project that switches it on, with a call that it has to answer, and each guard once
+  more with one that it has to let through. Below that, when the client last called the guards and the
+  session counter in one project (`--project DIR`). Writes nothing outside that throwaway folder. Exit 0
+  each is confirmed, 1 one is unproven, 2 the registration cannot be read; see `hook_check.py`.
 
 `lint` and `audit-skills` exist because a skill cannot address a *sibling* skill's
 script portably; see `checks.py` for why that made them subcommands instead. Both
@@ -1643,16 +1644,26 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
 
-    sub.add_parser(
+    hook_check_p = sub.add_parser(
         "hook-check",
-        help="whether Core's hooks work on this computer",
+        help="whether Core's hooks work on this computer, and when the client last called them",
         description=(
             "Starts each registered hook of this copy of Core once, in a throwaway project that "
             "switches it on, with a call that it has to answer, and prints 'confirmed', or "
-            "'unproven' with the reason. That proves the scripts and their runner on this "
-            "computer, not that the agent client calls them. Writes nothing outside the "
+            "'unproven' with the reason; each guard also gets a call that it has to let through. "
+            "That proves the scripts and their runner on this computer, not that the agent client "
+            "calls them. Below it stands when the client last did, for the two guards and the session "
+            "counter in one project, which changes no exit code. Writes nothing outside the "
             "throwaway folder. Exit 0 each is confirmed, 1 one is unproven, 2 the "
-            "registration cannot be read."
+            "registration cannot be read, or --project is no folder."
+        ),
+    )
+    hook_check_p.add_argument(
+        "--project",
+        metavar="DIR",
+        help=(
+            "the project whose last calls to show, as an absolute path (default: the folder the "
+            "command was started in, where that is known)"
         ),
     )
 
@@ -4481,9 +4492,12 @@ def _cmd_settings(args: argparse.Namespace) -> int:
     return code
 
 
-def _cmd_hook_check() -> int:
-    """Print which of the hooks beside this package answer; it writes in a throwaway folder only."""
-    lines, code = hook_check.report(Path(__file__).resolve().parents[2])
+def _cmd_hook_check(args: argparse.Namespace) -> int:
+    """Print which of the hooks beside this package answer, and when the client last called some of them in
+    one project; it writes in a throwaway folder only."""
+    core, named = Path(__file__).resolve().parents[2], cast("str | None", args.project)
+    folder = hook_check.started_in(core) if named is None else _project_root(named)
+    lines, code = hook_check.report(core, folder)
     for line in lines:
         _print_as_typed(line)
     return code
@@ -4536,7 +4550,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "settings":
             return _cmd_settings(args)
         if args.command == "hook-check":
-            return _cmd_hook_check()
+            return _cmd_hook_check(args)
     except (
         ManifestError,
         OSError,

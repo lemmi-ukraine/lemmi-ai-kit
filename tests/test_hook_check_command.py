@@ -3,12 +3,14 @@
 Each case runs the command as a person does, `python -m lemmi_ai_kit hook-check`, in a copy of Core made
 for the test, so that a hook can be planted dead in it:
 
-- in order: every registered script reads `confirmed`, and the exit code is 0;
+- in order: every registered script reads `confirmed`, and the exit code is 0, whatever the last calls are
+  that stand below it (`tests/test_hook_log.py` has the cases of these);
 - a runner too old: a stand-in for `uv` stands in front of the real one, and every line names its version;
 - dead: each script fails in a way of its own, 14 in two copies, and none of them reads `confirmed`. The
   first copy holds the ways that give no answer, the second those that give another answer than the
   planted call asks for, or the right one with a failing exit code. A script that is confirmed there
-  would be a proof of nothing.
+  would be a proof of nothing;
+- a guard that refuses everything, and one that answers a harmless call with anything at all.
 
 Each copy costs one start of `uv` for each hook, so the cases of one copy share a run.
 """
@@ -67,18 +69,20 @@ def _copy_of_core(folder: Path) -> Path:
     return core
 
 
-def _check(core: Path, in_front: Path | None = None) -> Checked:
-    """The command, run in the copy `core`, with the folder `in_front` before all others on PATH."""
+def _check(core: Path, *options: str, in_front: Path | None = None) -> Checked:
+    """The command, run in the copy `core`, with the folder `in_front` before all others on PATH. No shell
+    says where it was started, or the last calls of the project that these tests run in would be shown."""
     if shutil.which("uv") is None:
         pytest.skip("uv is not on PATH, and the registered commands start with it")
     path = os.environ["PATH"]
     done = subprocess.run(
-        [sys.executable, "-B", "-m", "lemmi_ai_kit", COMMAND],
+        [sys.executable, "-B", "-m", "lemmi_ai_kit", COMMAND, *options],
         cwd=core / "src",
         env={
             **os.environ,
             "PATH": path if in_front is None else f"{in_front}{os.pathsep}{path}",
             "PYTHONPATH": str(core / "src"),
+            "PWD": "",
         },
         capture_output=True,
         timeout=300,
@@ -95,13 +99,23 @@ def test_a_set_up_in_order_is_confirmed_and_leaves_nothing_behind(
     tmpdir.mkdir()
     for name in ("TMPDIR", "TEMP", "TMP"):
         monkeypatch.setenv(name, str(tmpdir))
-    checked = _check(core)
+    project = tmp_path / "a project"
+    (project / ".ai" / "tmp").mkdir(parents=True)
+    log = project / ".ai" / "tmp" / "hooks.log"
+    log.write_bytes(
+        b"2026-12-01T09:12:40Z gate_learnings_drain: let through, session 1a2b3c4d, 200 ms\n"
+    )
+    checked = _check(core, "--project", str(project))
     assert set(checked.lines(_CONFIRMED)) == _ALL, checked.out
     assert (checked.lines(_UNPROVEN), checked.code) == ({}, 0)
     assert "7 of 7 confirmed" in checked.out
     # What it cannot prove stands below the verdicts, whatever they are.
     assert "not that your agent client calls them" in checked.out
     assert str(core) in checked.out
+    lines = checked.out.splitlines()
+    guard = lines[lines.index(f"Last calls in {project.resolve()}:") + 1]
+    assert guard.startswith("- gate_learnings_drain.py: "), checked.out
+    assert guard.endswith(" days ago (2026-12-01T09:12:40Z), let through"), guard
     assert not [p.name for p in tmpdir.iterdir() if p.name.startswith("lemmi-ai-kit")]
 
 
@@ -252,6 +266,36 @@ def test_a_dead_hook_is_never_confirmed_and_its_line_says_why(
         size = beats.stat().st_size
         time.sleep(1)
         assert (size > 0, beats.stat().st_size) == (True, size)
+
+
+def test_a_guard_that_does_not_let_a_harmless_call_through_is_not_confirmed(
+    tmp_path: Path,
+) -> None:
+    """Both give the refusal that the first planted call asks for."""
+    core = _copy_of_core(tmp_path)
+    for script in _ALL - {_DRAIN, _PREFIX}:
+        _is_not_registered(core, script)
+    refusal = {"hookSpecificOutput": {"permissionDecision": "deny"}}
+    _reply(refusal)(core, _DRAIN)
+    _script(
+        "import json, sys\n"
+        "command = json.load(sys.stdin)['tool_input']['command']\n"
+        f"print({json.dumps(refusal)!r} if command[:2] == 'cd' else 'hm')\n"
+    )(core, _PREFIX)
+    checked = _check(core)
+    unproven = checked.lines(_UNPROVEN)
+    assert (set(unproven), checked.code) == (_ALL, 1), checked.out
+    assert unproven[_DRAIN] == ("it also refuses `ls -la`, which it has to let through")
+    assert unproven[_PREFIX].startswith("for `ls -la`: another answer"), unproven
+    # Nobody said which project is meant, and the command stands in the plugin's folder.
+    last = checked.out.splitlines()[-1]
+    assert "is not known here" in last and "--project" in last, last
+
+
+def test_a_project_that_is_no_folder_is_a_wrong_use(tmp_path: Path) -> None:
+    checked = _check(_copy_of_core(tmp_path), "--project", str(tmp_path / "gone"))
+    assert checked.code == 2
+    assert "--project is not a directory" in checked.out
 
 
 def test_a_registration_that_cannot_be_read_is_no_verdict(tmp_path: Path) -> None:

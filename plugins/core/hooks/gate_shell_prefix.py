@@ -374,13 +374,16 @@ pins them.
 Contract: reads the PreToolUse payload on stdin and prints either one JSON object (a deny decision, or
 a warning when the switch file is unusable) or nothing. It exits 0 in every case, and a payload it
 cannot use, or a bug in the scanner, is an allow: a guard that crashes must not block unrelated work. A
-bug says so once a session (`own_error`).
+bug says so once a session (`own_error`). After the reply it leaves a line in the project's
+`.ai/tmp/hooks.log` (`leave_a_line`): for each refusal and each bug, and once a day for a session whose
+call it let through or whose switch file it could not use. While it is switched off it leaves none.
 """
 
 import json
 import os
 import re
 import sys
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -2794,8 +2797,12 @@ def kit_folder(folder: str, launched: str | None) -> str:
 # --- kit project: end -----------------------------------------------------------------------------
 
 
-def decide(raw: bytes, environ: Mapping[str, str]) -> str:
-    """The text to print on stdout for one payload: a deny reply, a warning, or nothing at all."""
+def decide(
+    raw: bytes, environ: Mapping[str, str], seen: dict[str, str] | None = None
+) -> str:
+    """The text to print on stdout for one payload: a deny reply, a warning, or nothing at all. `seen` is
+    handed what `leave_a_line` needs, and nothing of it while the hook is switched off."""
+    seen = {} if seen is None else seen
     try:
         payload: Any = json.loads(raw.decode("utf-8-sig", errors="replace"))
         tool = payload["tool_name"]
@@ -2810,11 +2817,14 @@ def decide(raw: bytes, environ: Mapping[str, str]) -> str:
     launched = environ.get("CLAUDE_PROJECT_DIR")
     # The folder whose switch file is read is also the one its forms' folders lie under.
     root = kit_folder(project, launched)
+    seen.update(folder=root, session=str(payload.get("session_id") or ""))
     config, problems = load_config(root)
     if problems:
+        seen["outcome"] = UNUSABLE
         return json.dumps({"systemMessage": _warning(problems)})
     if config is None or not config.enabled:
         return ""
+    seen["outcome"] = LET_THROUGH
     zsh = os.path.basename(environ.get("SHELL") or "") == "zsh"
     stands = payload.get("cwd")
     folder = stands if isinstance(stands, str) else project
@@ -2825,6 +2835,7 @@ def decide(raw: bytes, environ: Mapping[str, str]) -> str:
     reason = _TEXTS[family] + (
         _forms_sentence(config, tool, root, project) if family == MOVE else ""
     )
+    seen["outcome"] = f"refused ({family})"
     return json.dumps(
         {
             "hookSpecificOutput": {
@@ -2867,16 +2878,73 @@ def own_error(raw: bytes, error: Exception) -> str:
 # --- own error: end ---
 
 
+# --- hook log: begin ---
+# These lines stand in both guards, and tests/test_hook_log.py holds them equal: a hook script is one file that
+# imports nothing of the kit.
+LOG_PARTS = (".ai", "tmp", "hooks.log")
+LOG_BYTES = 64 * 1024  # a longer file becomes hooks.log.1, in the place of an older one
+LET_THROUGH, UNUSABLE = "let through", "switch file not usable"
+
+
+def leave_a_line(seen: dict[str, str]) -> None:
+    """One line in `.ai/tmp/hooks.log` of the project on what this call came to, `seen["outcome"]`, so that
+    `hook-check` can say when the client last called this guard: the time, the guard, the outcome, the first
+    characters of the session's id and the processor time of this process; no word of the call. That a call was
+    let through is noted once a day for each session. The answer is out by then, so whatever fails here is passed
+    over. No line where that folder is not there or is a link, which can lead out of the project, and none where
+    something else than a plain file stands in the log's place, a link too."""
+    try:
+        outcome = seen.get("outcome")
+        if not outcome:
+            return
+        launched = os.environ.get("CLAUDE_PROJECT_DIR")
+        folder = seen.get("folder") or kit_folder(launched or os.getcwd(), launched)
+        path = os.path.join(folder, *LOG_PARTS)
+        place = os.path.dirname(path)
+        if not os.path.isdir(place) or _kp_is_link(place):
+            return
+        now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        guard = os.path.basename(__file__).removesuffix(".py")
+        named = "".join(each for each in seen.get("session", "")[:8] if each.isalnum())
+        said = f" {guard}: {outcome}, session {named or '-'}, "
+        if os.path.lexists(path):
+            found = os.lstat(path)
+            if found.st_mode & 0o170000 != 0o100000:  # not stat.S_ISREG
+                return
+            if found.st_size > LOG_BYTES:
+                os.replace(path, path + ".1")
+            elif outcome in (LET_THROUGH, UNUSABLE):
+                held = (_kp_bytes(path, None) or b"").decode("ascii", "replace")
+                lines = held.splitlines()
+                if any(line[:10] == now[:10] and said in line for line in lines):
+                    return
+        flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_BINARY", 0)
+        line = f"{now}{said}{round(time.process_time() * 1000)} ms\n"
+        descriptor = os.open(path, flags, 0o666)
+        try:
+            os.write(descriptor, line.encode("ascii", "replace"))
+        finally:
+            os.close(descriptor)
+    except Exception:
+        return
+
+
+# --- hook log: end ---
+
+
 def main() -> None:
     raw = b""
+    seen: dict[str, str] = {}
     try:
         raw = sys.stdin.buffer.read()
-        out = decide(raw, os.environ)
+        out = decide(raw, os.environ, seen)
     except Exception as error:  # fail open: a bug here must never block unrelated work
         out = own_error(raw, error)
+        seen["outcome"] = f"failed ({type(error).__name__})"
     if out:
         sys.stdout.write(out)  # ASCII only: json.dumps escapes everything else
         sys.stdout.flush()
+    leave_a_line(seen)
 
 
 if __name__ == "__main__":

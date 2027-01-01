@@ -94,7 +94,11 @@ HONEST LIMITS — read these before trusting the guard
 
 Contract: reads the PreToolUse payload on stdin, prints a deny decision as JSON when the call
 would remove entries, or would rewrite a file of the store it cannot read, without an approved
-plan, prints nothing otherwise. Never raises.
+plan, prints nothing otherwise. Never raises. After that it leaves a line in the project's
+`.ai/tmp/hooks.log` (`leave_a_line`) for a refusal, and for the first shell call of a session on
+a day that it lets through. An edit that it lets through leaves none: to find the project can
+take a tenth of a second beside many folders. Before a shell call the shell-prefix hook takes
+that time as well, side by side with this one; before an edit this one runs alone.
 """
 
 import datetime
@@ -104,6 +108,7 @@ import posixpath
 import re
 import shlex
 import sys
+import time
 
 LEGACY_NAME = ".ai/learnings.md"
 # The legacy buffer's count: every `### ` heading at the start of a line.
@@ -1414,12 +1419,15 @@ def kit_folder(folder: str, launched: str | None) -> str:
 # --- kit project: end -----------------------------------------------------------------------------
 
 
-def decide(raw: bytes) -> str:
-    """The text to print on stdout for one payload: a deny reply, or nothing at all."""
+def decide(raw: bytes, seen: dict[str, str] | None = None) -> str:
+    """The text to print on stdout for one payload: a deny reply, or nothing at all. `seen` is handed
+    what `leave_a_line` needs."""
+    seen = {} if seen is None else seen
     try:
         payload = json.loads(raw.decode("utf-8-sig", errors="replace"))
         tool = payload.get("tool_name", "")
         ti = payload.get("tool_input", {}) or {}
+        seen["session"] = str(payload.get("session_id") or "")
     except Exception:
         return ""  # fail open
 
@@ -1451,6 +1459,7 @@ def decide(raw: bytes) -> str:
         removed = _write_removes(file_path, ti.get("content"), legacy)
 
     elif tool in ("Bash", "PowerShell"):
+        seen["outcome"] = LET_THROUGH
         cmd = ti.get("command", "")
         if not isinstance(cmd, str):
             return ""
@@ -1469,10 +1478,12 @@ def decide(raw: bytes) -> str:
         return ""
 
     launched = os.environ.get("CLAUDE_PROJECT_DIR")
-    ok, path = _gate_record_exists(kit_folder(project_dir, launched))
+    folder = kit_folder(project_dir, launched)
+    ok, path = _gate_record_exists(folder)
     if ok:
         return ""
 
+    seen.update(folder=folder, outcome="refused")
     if shape:
         reason = _shell_reason(path, shape, target)
     else:
@@ -1518,15 +1529,73 @@ def own_error(raw: bytes, error: Exception) -> str:
 # --- own error: end ---
 
 
+# --- hook log: begin ---
+# These lines stand in both guards, and tests/test_hook_log.py holds them equal: a hook script is one file that
+# imports nothing of the kit.
+LOG_PARTS = (".ai", "tmp", "hooks.log")
+LOG_BYTES = 64 * 1024  # a longer file becomes hooks.log.1, in the place of an older one
+LET_THROUGH, UNUSABLE = "let through", "switch file not usable"
+
+
+def leave_a_line(seen: dict[str, str]) -> None:
+    """One line in `.ai/tmp/hooks.log` of the project on what this call came to, `seen["outcome"]`, so that
+    `hook-check` can say when the client last called this guard: the time, the guard, the outcome, the first
+    characters of the session's id and the processor time of this process; no word of the call. That a call was
+    let through is noted once a day for each session. The answer is out by then, so whatever fails here is passed
+    over. No line where that folder is not there or is a link, which can lead out of the project, and none where
+    something else than a plain file stands in the log's place, a link too."""
+    try:
+        outcome = seen.get("outcome")
+        if not outcome:
+            return
+        launched = os.environ.get("CLAUDE_PROJECT_DIR")
+        folder = seen.get("folder") or kit_folder(launched or os.getcwd(), launched)
+        path = os.path.join(folder, *LOG_PARTS)
+        place = os.path.dirname(path)
+        if not os.path.isdir(place) or _kp_is_link(place):
+            return
+        now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        guard = os.path.basename(__file__).removesuffix(".py")
+        named = "".join(each for each in seen.get("session", "")[:8] if each.isalnum())
+        said = f" {guard}: {outcome}, session {named or '-'}, "
+        if os.path.lexists(path):
+            found = os.lstat(path)
+            if found.st_mode & 0o170000 != 0o100000:  # not stat.S_ISREG
+                return
+            if found.st_size > LOG_BYTES:
+                os.replace(path, path + ".1")
+            elif outcome in (LET_THROUGH, UNUSABLE):
+                held = (_kp_bytes(path, None) or b"").decode("ascii", "replace")
+                lines = held.splitlines()
+                if any(line[:10] == now[:10] and said in line for line in lines):
+                    return
+        flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_BINARY", 0)
+        line = f"{now}{said}{round(time.process_time() * 1000)} ms\n"
+        descriptor = os.open(path, flags, 0o666)
+        try:
+            os.write(descriptor, line.encode("ascii", "replace"))
+        finally:
+            os.close(descriptor)
+    except Exception:
+        return
+
+
+# --- hook log: end ---
+
+
 def main() -> None:
     raw = b""
+    seen: dict[str, str] = {}
     try:
         # The bytes, as UTF-8: on Windows the text stream decodes in the console's code page.
         raw = sys.stdin.buffer.read()
-        out = decide(raw)
+        out = decide(raw, seen)
     except Exception as error:  # fail open: a bug here must never block unrelated work
         out = own_error(raw, error)
+        seen["outcome"] = f"failed ({type(error).__name__})"
     sys.stdout.write(out)
+    sys.stdout.flush()
+    leave_a_line(seen)
 
 
 if __name__ == "__main__":

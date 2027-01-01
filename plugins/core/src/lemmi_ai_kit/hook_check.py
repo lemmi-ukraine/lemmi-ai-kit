@@ -5,11 +5,13 @@ hands the registered command one call that the hook has to answer, the way Claud
 its shell, with the plugin's folder filled in, the call on standard input and the registered time
 limit. A hook is `confirmed` only when the answer that belongs to the planted call came back. Everything
 else is `unproven`, with the reason, so that a hook which says nothing, or says something else, never
-reads as one that works.
+reads as one that works. A guard gets a second call, which it has to let through: one that refuses
+everything gives the first answer too.
 
 What that proves is the script, its launcher and the runner (`uv` and a Python) on this computer. It
 does not prove that the client calls the hook: it can have hooks switched off, or hold an older copy of
 the plugin in an open session. Nor can it report a missing `uv` when it is started through `uv` itself.
+When the client last did call some of them in one project, `last_calls` reads from what they leave there.
 
 Nothing outside the throwaway folder is written. The hooks get a configuration folder and a temporary
 folder of their own there. The home folder stays the person's, because `uv` keeps its Pythons below it.
@@ -32,10 +34,19 @@ from typing import Any, NamedTuple, cast
 
 from lemmi_ai_kit import __version__, checks
 from lemmi_ai_kit.programs import find_program
+from lemmi_ai_kit.spec_tables import CouldNotMeasure
 from lemmi_ai_kit.usage_ledger import (
+    SESSION_TYPE,
     _run_git,  # pyright: ignore[reportPrivateUsage]
     read_ledger,
+    require_regular_file,
 )
+from lemmi_ai_kit.usage_recorder import (
+    _places,  # pyright: ignore[reportPrivateUsage]
+    collects,
+)
+from lemmi_ai_kit.usage_sweep import sweep_place
+from lemmi_ai_kit.workspace import is_link, resolve_kit_project
 
 PLACEHOLDER = "${CLAUDE_PLUGIN_ROOT}"
 OLDEST_UV = (0, 5, 26)  # the first whose `uv tool run python` starts a Python
@@ -101,12 +112,13 @@ class Answer(NamedTuple):
 
 class Call(NamedTuple):
     """One planted call: what it makes and hands the hook, whether the answer belongs to it, and
-    what the line of a confirmed hook says."""
+    what the line of a confirmed hook says. `harmless`: for a guard, a command that it has to let through."""
 
     plant: Callable[[Place], dict[str, object]]
     answered: Callable[[Answer, Place], bool]
     said: str
     nothing: str = "printed nothing"
+    harmless: str = ""
 
 
 def _shell_call(command: str) -> dict[str, object]:
@@ -226,11 +238,20 @@ def _shows_the_note(answer: Answer, _: Place) -> bool:
     return _NOTE in answer.out
 
 
+_LS = "ls -la"
 CALLS: dict[str, Call] = {
     "gate_learnings_drain.py": Call(
-        _drain, _is_refused, "refused a planted removal of the lessons file"
+        _drain,
+        _is_refused,
+        f"refused a planted removal of the lessons file, and let `{_LS}` through",
+        harmless=_LS,
     ),
-    "gate_shell_prefix.py": Call(_prefix, _is_refused, "refused a planted `cd`"),
+    "gate_shell_prefix.py": Call(
+        _prefix,
+        _is_refused,
+        f"refused a planted `cd`, and let `{_LS}` through",
+        harmless=_LS,
+    ),
     "nudge_learnings_drain.py": Call(
         _nudge,
         _names_the_store,
@@ -383,13 +404,24 @@ def _try(hook: Hook, core: Path, base: Path) -> tuple[str, str]:
         "CLAUDE_CONFIG_DIR": str(place.config),
         "TMPDIR": str(place.tmp),
     }
-    said = json.dumps({"session_id": _NOW, "cwd": str(place.project), **event})
     command = hook.command.replace(PLACEHOLDER, root)
     limit = min(hook.limit, LONGEST_WAIT)
-    answer = _run(command, env, place.project, said, limit)
-    if answer.code == 0 and call.answered(answer, place):
-        return CONFIRMED, call.said
-    return UNPROVEN, _why(answer, limit, call)
+
+    def ask(event: dict[str, object]) -> Answer:
+        said = json.dumps({"session_id": _NOW, "cwd": str(place.project), **event})
+        return _run(command, env, place.project, said, limit)
+
+    answer = ask(event)
+    if answer.code != 0 or not call.answered(answer, place):
+        return UNPROVEN, _why(answer, limit, call)
+    if call.harmless:
+        answer = ask(_shell_call(call.harmless))
+        if _is_refused(answer, place):
+            refused = f"it also refuses `{call.harmless}`"
+            return UNPROVEN, f"{refused}, which it has to let through"
+        if answer.code != 0 or answer.out.strip():
+            return UNPROVEN, f"for `{call.harmless}`: {_why(answer, limit, call)}"
+    return CONFIRMED, call.said
 
 
 def _environment() -> dict[str, str]:
@@ -430,11 +462,139 @@ def _runner(base: Path) -> tuple[str, str | None]:
     return f"{named} ({needed})", None
 
 
+# ------------------------------------------------------------------------------ the last real calls
+
+LOG = ".ai/tmp/hooks.log"  # `leave_a_line` of the two guards writes it
+_LOG_BYTES = 1_000_000  # so much of its end is read: a guard begins a new one before
+_LINE = re.compile(
+    r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) (\w+): ([\w ()]{1,60}), session \S{1,8}, \d+ ms\r?$",
+    re.MULTILINE,
+)
+_SWITCH = ".ai/shell-prefix-hook.json"
+
+
+def started_in(core: Path) -> Path | None:
+    """The folder in which the command was started, or None when that is not known: `uv run --directory`
+    moves it into the plugin, and then only a POSIX shell says in PWD where it was."""
+    for name in (os.getcwd(), os.environ.get("PWD") or ""):
+        folder = Path(name).resolve()
+        if name and folder.is_dir() and not folder.is_relative_to(core.resolve()):
+            return folder
+    return None
+
+
+def _ago(then: datetime) -> str:
+    minutes = (datetime.now(UTC) - then).total_seconds() // 60
+    for size, unit in ((1440, "day"), (60, "hour"), (1, "minute")):
+        if minutes >= size:
+            many = int(minutes // size)
+            return f"{many} {unit}{'' if many == 1 else 's'} ago"
+    return "less than a minute ago"
+
+
+def _when(stamp: str) -> datetime | None:
+    with contextlib.suppress(ValueError):
+        return datetime.fromisoformat(stamp)
+    return None
+
+
+def _noted(project: Path) -> dict[str, str]:
+    """For each guard what its newest line says, out of the log and the one before it. A line that is not
+    whole, as two writes at one moment can leave it, is passed over."""
+    newest: dict[str, tuple[datetime, str]] = {}
+    for name in (f"{LOG}.1", LOG):
+        with contextlib.suppress(OSError):
+            require_regular_file(project / name)
+            end = (project / name).read_bytes()[-_LOG_BYTES:]
+            for stamp, guard, outcome in _LINE.findall(end.decode("ascii", "replace")):
+                at = _when(stamp)
+                if at is not None and (guard not in newest or at >= newest[guard][0]):
+                    newest[guard] = at, f"({stamp}), {outcome}"
+    return {guard: f"{_ago(at)} {said}" for guard, (at, said) in newest.items()}
+
+
+def _is_off(project: Path) -> bool:
+    """Whether the shell-prefix hook does nothing there. A switch file that it cannot use counts as on: the
+    hook is called then, and notes that."""
+    try:
+        data: object = json.loads((project / _SWITCH).read_bytes())
+    except FileNotFoundError:
+        return True
+    except (OSError, ValueError, RecursionError):
+        return False
+    if not isinstance(data, dict):
+        return False
+    return cast("dict[str, object]", data).get("enabled", False) is False
+
+
+def _counted(folder: Path) -> str:
+    """What the ledger says of the session counter: the newest record of its kind, one that a sweep wrote
+    included. The sessions of a worktree are counted in its main folder."""
+    ledger = sweep_place(_places(folder)[0], ".").ledger
+    if not collects(ledger):
+        return "switched off there, so it counts nothing"
+    stamps = [
+        str(record.get("at"))
+        for record in read_ledger(ledger).records
+        if record.get("type") == SESSION_TYPE and record.get("event") == "sweep"
+    ]
+    dated = [(at, stamp) for stamp in stamps if (at := _when(stamp)) is not None]
+    if not dated:
+        return "no session is counted there"
+    at, stamp = max(dated)
+    return f"{_ago(at)} ({stamp}), a session was counted"
+
+
+def last_calls(folder: Path | None) -> list[str]:
+    """When the client last called some of the hooks in the project of `folder`, from what these leave
+    there. It is no verdict: a project in which nobody worked for a week has an old line too."""
+    if folder is None:
+        return [
+            "Last calls: which project you mean is not known here, so they are not shown. Add "
+            '--project "<absolute project root>".'
+        ]
+    try:
+        project = resolve_kit_project(folder).path
+        counted = _counted(folder)
+    except (CouldNotMeasure, OSError) as problem:
+        why = (
+            problem.render(problem.path.parent)
+            if isinstance(problem, CouldNotMeasure)
+            else str(problem)
+        )
+        return [f"Last calls: those in {folder} could not be told: {why}"]
+    if project is None or not (project / ".ai").is_dir():
+        return [
+            f"Last calls: no folder .ai/ in {project or folder}, so no hook leaves anything there."
+        ]
+    noted = _noted(project)
+    quiet = "no call is noted there"
+    place = (project / LOG).parent
+    if not place.is_dir() or is_link(place):
+        quiet = "notes nothing there until the project has a folder .ai/tmp/ of its own"
+    lines = [f"Last calls in {project}:"]
+    for guard in ("gate_learnings_drain", "gate_shell_prefix"):
+        said = noted.get(guard, quiet)
+        if guard == "gate_shell_prefix" and _is_off(project):
+            said = "switched off there, so it notes nothing"
+        lines.append(f"- {guard}.py: {said}")
+    return [
+        *lines,
+        f"- record_session_usage.py: {counted}",
+        f"A guard notes in {LOG} each refusal, and once a day for each session a shell command that it let "
+        "through. The counter counts a session when another one opens, ten minutes after it ended or later. "
+        "Nothing there, or nothing since your last session in that folder? Run a shell command in a new "
+        "session there and look again. Still nothing new: your agent client does not call the hook, and "
+        "point 3 of `After an update of the host` says where to look.",
+    ]
+
+
 # ------------------------------------------------------------------------------------------ the report
 
 
-def report(core: Path) -> tuple[list[str], int]:
-    """The lines to print, and the exit code: 0 when every hook is confirmed, else 1."""
+def report(core: Path, project: Path | None) -> tuple[list[str], int]:
+    """The lines to print, the last calls in the project of the folder `project` among them, and the exit
+    code: 0 when every hook is confirmed, else 1."""
     hooks = registered(core)
     lines = [f"hook-check: the hooks of {core}, version {__version__}"]
     verdicts: dict[str, tuple[str, str]] = {}
@@ -460,4 +620,4 @@ def report(core: Path) -> tuple[list[str], int]:
         "computer, each switched on in a throwaway project, and not that your agent client calls them. "
         "How to see that in a session: README.md of the folder above, `After an update of the host`."
     )
-    return lines, 0 if confirmed == len(verdicts) else 1
+    return [*lines, *last_calls(project)], 0 if confirmed == len(verdicts) else 1

@@ -162,13 +162,27 @@ again after Claude Code, `uv` or this plugin was updated.
    uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit hook-check
    ```
 
-   It starts each hook once in a throwaway project and prints a line for it, such as
-   ``confirmed gate_shell_prefix.py: refused a planted `cd` ``, or `unproven` with the reason. When
-   that is a runner too old, update `uv`; when a script is missing or failed, update or reinstall the
-   plugin and start a new session; when no answer came in time, run it once more, because a first
-   start can wait for a Python. If `uv` is not found or cannot do its job, the command does not start,
-   and no hook does ([what to do then](#when-uv-does-not-work)).
-2. **Does the client call them?** That shows only in a new session, in what a hook leaves behind:
+   It starts each hook in a throwaway project, a guard once more with a command that it has to let
+   through, and prints a line for it, such as
+   ``confirmed gate_shell_prefix.py: refused a planted `cd`, and let `ls -la` through``, or `unproven`
+   with the reason. When that is a runner too old, update `uv`; when a script is missing or failed,
+   update or reinstall the plugin and start a new session; when no answer came in time, run it once
+   more, because a first start can wait for a Python. If `uv` is not found or cannot do its job, the
+   command does not start, and no hook does ([what to do then](#when-uv-does-not-work)).
+2. **Does the client call them?** That shows only in a real session, in what a hook leaves behind. For
+   the two guards, start a new session in the folder that holds your project's `.ai/`, and have it run
+   this, with that folder at the end:
+
+   ```bash
+   uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit hook-check --project "<absolute project root>"
+   ```
+
+   The lines below the count say when the client last called them there, from
+   [the log of the two guards](#the-log-of-the-two-guards). The guards see this very call too. So in a
+   new session `gate_learnings_drain.py: less than a minute ago` means that the client calls it, and an
+   older time or `no call is noted there` that it does not. Run in a terminal of your own, it shows the
+   calls of the last session there. The rest shows in this: that a refusal holds, and that the client
+   calls the other hooks.
 
    | Hook | What to do | What it looks like |
    |---|---|---|
@@ -340,10 +354,42 @@ Taken apart, just as roughly, by the medians of the differences within a round: 
 `uv` 250, and the script 440 in the learnings guard and 770 in the shell-prefix hook switched off. macOS: not
 measured. Linux: not measured.
 
+[The log below](#the-log-of-the-two-guards) came after this table. Reading and writing it takes 1 to 3 ms of a
+shell call and nothing of an edit that passes. Measured on the same busy computer with each script started 30
+times before and after, the whole start takes as long as it did (0.29 s and 0.40 s without the shell and `uv`).
+
 These times are a record and no limit. What a test holds is how many modules one start of each hook loads,
 because that number does not move with the load of the computer. It counts a call about which the hook has
 nothing to say, for the learnings guard a shell call and an edit: a hook that begins to load more for it turns
 `tests/test_hook_registration.py` red.
+
+### The log of the two guards
+
+A guard that the client no longer calls is silent, and so is one that has nothing to say. So both guards leave
+lines in `.ai/tmp/hooks.log` of the project whose `.ai/` files they read:
+
+```text
+2027-01-01T20:38:12Z gate_learnings_drain: let through, session 1a2b3c4d, 203 ms
+2027-01-01T20:41:03Z gate_shell_prefix: refused (move), session 1a2b3c4d, 250 ms
+```
+
+| A line says | When it is written |
+|---|---|
+| `let through` | once a day (UTC) for each session, with the first shell call that the guard let through. An edit that the learnings guard lets through leaves none |
+| `refused`, for the shell-prefix hook with the rule behind it | with each refusal |
+| `failed (KeyError)` | each time the script fails, with the kind of the error |
+| `switch file not usable` | once a day for each session, while the shell-prefix hook cannot use that file and so judges nothing |
+
+Behind that stand the first characters of the session's id and the processor time of Python and the script. No
+word of the call is in it. The shell-prefix hook writes nothing while it is switched off. Set-up makes the folder
+`.ai/tmp/`, and git ignores it. Where it is missing, as in a fresh git worktree, nothing is written, and neither
+where a link stands in the place of the folder or of the file, because it could lead out of the project. A file of
+more than 64 KB becomes `hooks.log.1`, in the place of an older one. A line that cannot be written is left out, and
+the guard answers all the same. On Windows two guards that write at one moment can lose a line. The launch gate of
+the pack Orchestration writes to this file too.
+
+[`hook-check`](#after-an-update-of-the-host) shows the newest line of each guard. It proves that the client
+called the guard, and not that it held a refusal.
 
 ### The drain-nudge hook
 
@@ -733,7 +779,8 @@ sessions of all.
 
 **Hook runs are not counted.** A transcript names a hook when it failed, was cancelled, refused a call or
 added text, and after `Stop` hooks it holds a line that says how many ran; the kit has no `Stop` hook, and
-every other hook that ran and said nothing leaves no trace.
+every other hook that ran and said nothing leaves no trace there. The two guards keep
+[a log of their own](#the-log-of-the-two-guards), which is not counted either.
 
 **What is kept.** Counts, names, dates and ids, never message text or a path. A program's name is the first
 word of a shell command as typed, without its path and its arguments; known forms of tokens and addresses
