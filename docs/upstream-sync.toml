@@ -829,6 +829,7 @@ note = [
     "Local override, 2026-12-31 (closing a session, and the tree a reader gets): references/closing-a-session.md runs the closing command once for each task by its --slug, without --finished when the task has work left, and has a session that took its task from a hand-off write and check the task's last note; references/fresh-context-review.md reads HEAD into the copy of the index first, so that the tree leaves out what others have staged. Re-apply on the next sync.",
     "Local override, 2026-12-31 (mode and link): references/fixture-design.md 11a has the swap of the 2026-12-30 override made at the target's real path and with its mode copied (shutil.copymode). Re-apply on the next sync.",
     "Local override, 2027-01-01 (closing page): references/closing-a-session.md prints every line of close_state.py, one run for each task, and gives the line that starts the next session with the work that is left, not with any note. Re-apply on the next sync.",
+    "Local override, 2027-01-01: references/reading-gate-output.md has the expected count said before the run, a closing count taken a second way, another program's output taken as bytes and decoded as UTF-8, and new warnings compared by file, code and message with how often each stands; the line of references/review-checklist.md on new warnings follows. Re-apply on the next sync.",
 ]
 
 [[skills]]
