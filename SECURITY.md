@@ -216,6 +216,9 @@ Worth knowing, none of it a vulnerability report:
      about a file that may have changed, as `git status` does. `leak-check` runs
      git in the repository you stand in or name, with the same few settings, and
      starts none.
+     No other script or command of the kit starts the file monitor either, but
+     from some of them a content filter, a text conversion, a git hook or what
+     fetches a missing object can still start, as from a git command of your own.
 
      Before you open such a project in a shell, an editor or an agent, clone it
      and work in the clone. Look at `git --version` first: a git older than

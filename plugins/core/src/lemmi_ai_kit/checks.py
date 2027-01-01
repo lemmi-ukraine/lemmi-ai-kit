@@ -803,7 +803,7 @@ _RULES_NOTE_DAYS = 28
 def _history(root: Path, *args: str) -> tuple[int, str, str]:
     """Exit code, stdout and stderr of one git call in `root`, git's messages in English."""
     done = subprocess.run(
-        [find_program("git"), *args],
+        [find_program("git"), "-c", "core.fsmonitor=", *args],
         cwd=root,
         env={**git_environment(), "LC_ALL": "C"},
         capture_output=True,
@@ -2545,10 +2545,11 @@ class AnchorResolver:
 
     def _ask(self, *args: str) -> _GitAnswer:
         """One git call in the project. What it says about a failure is fixed text: git's own
-        message can carry an absolute path, and this output is pasted into hand-offs."""
+        message can carry an absolute path, and this output is pasted into hand-offs. No file monitor
+        starts, here and in each other call: the project can name any program as one."""
         try:
             done = subprocess.run(
-                [find_program("git"), *args],
+                [find_program("git"), "-c", "core.fsmonitor=", *args],
                 cwd=self.root,
                 capture_output=True,
                 env=git_environment(),
@@ -3833,7 +3834,15 @@ def _config_tracking(root: Path) -> str:
     (`unused_git_dir`), and tracked does where it may be that repository's (`another_git_dir`)."""
     try:
         done = subprocess.run(
-            [find_program("git"), "ls-files", "-z", "--", CODEX_CONFIG],
+            [
+                find_program("git"),
+                "-c",
+                "core.fsmonitor=",
+                "ls-files",
+                "-z",
+                "--",
+                CODEX_CONFIG,
+            ],
             cwd=root,
             capture_output=True,
             env=git_environment(),

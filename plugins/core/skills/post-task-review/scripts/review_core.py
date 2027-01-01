@@ -676,7 +676,8 @@ def _git(
     warned: list[bytes] | None = None,
 ) -> bytes:
     """What git prints. What it says on stderr is added to `warned`, if one is given, and is in the
-    C locale's words then: a translation can put a name in quotes of its own."""
+    C locale's words then: a translation can put a name in quotes of its own. No file monitor starts: the
+    repository can name any program as one, and git believes what it says of the changed files."""
     env = {k: v for k, v in os.environ.items() if not _REDIRECTING.fullmatch(k)}
     if warned is not None:
         env["LC_ALL"] = "C"
@@ -684,6 +685,8 @@ def _git(
         command = [
             find_program("git"),
             "--no-optional-locks",
+            "-c",
+            "core.fsmonitor=",
             "-c",
             "core.quotePath=false",
             *args,

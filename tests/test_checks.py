@@ -1788,7 +1788,7 @@ def test_anchor_resolution_costs_at_most_four_git_calls_and_only_when_asked(
         args: list[str], **kwargs: object
     ) -> subprocess.CompletedProcess[bytes]:
         calls.append(args)
-        is_repo_check = args[1:3] == ["rev-parse", "--git-dir"]
+        is_repo_check = args[-2:] == ["rev-parse", "--git-dir"]
         return subprocess.CompletedProcess(args, 0 if is_repo_check else 1)
 
     monkeypatch.setattr(subprocess, "run", fake_run)
@@ -1803,7 +1803,7 @@ def test_anchor_resolution_costs_at_most_four_git_calls_and_only_when_asked(
 
     assert [f.note for f in findings] == [True], "nothing resolved, so one note"
     assert len(calls) == 4, [" ".join(call[1:]) for call in calls]
-    probes = [call for call in calls if call[1] == "cat-file"]
+    probes = [call for call in calls if "cat-file" in call]
     assert [call[-2:] for call in probes] == [["--", "-x/y"], ["--", "HEAD:-x/y"]]
 
 

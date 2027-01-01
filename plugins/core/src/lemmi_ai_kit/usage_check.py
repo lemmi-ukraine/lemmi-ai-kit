@@ -191,12 +191,21 @@ def _call(
 ) -> _Answer:
     """`git <command> <args>` run in `repository`, with `config` given as `-c` settings and
     `feed` on its standard input. Could not measure when git is missing, cannot be run or gives
-    no answer within `GIT_TIMEOUT_SECONDS`."""
+    no answer within `GIT_TIMEOUT_SECONDS`. No file monitor starts, whatever the command: the
+    repository can name any program as one."""
     settings: list[str] = []
     for setting in config:
         settings += ["-c", setting]
     try:
-        argv = [find_program("git"), "--no-replace-objects", *settings, command, *args]
+        argv = [
+            find_program("git"),
+            "--no-replace-objects",
+            "-c",
+            "core.fsmonitor=",
+            *settings,
+            command,
+            *args,
+        ]
         if feed is None:
             done = subprocess.run(
                 argv,

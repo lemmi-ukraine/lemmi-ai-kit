@@ -211,11 +211,20 @@ def _why(error: OSError) -> str:
 def tracked_problem(repository: Path, relative: str) -> str | None:
     """None when git would track the team file `relative` (its path under the team folder) in
     `repository`: `git check-ignore -q` exits 1. Otherwise why the share may not write it, which
-    names the team folder to track and never quotes git, whose words can hold an absolute path."""
+    names the team folder to track and never quotes git, whose words can hold an absolute path. No file
+    monitor starts: the repository can name any program as one."""
     path = f"{TEAM_FOLDER_RELATIVE_PATH}/{relative}"
     try:
         done = subprocess.run(
-            [find_program("git"), "check-ignore", "-q", "--", path],
+            [
+                find_program("git"),
+                "-c",
+                "core.fsmonitor=",
+                "check-ignore",
+                "-q",
+                "--",
+                path,
+            ],
             cwd=repository,
             env=git_environment(),
             stdin=subprocess.DEVNULL,

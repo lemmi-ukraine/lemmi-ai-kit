@@ -285,6 +285,10 @@ read files or a repository the package did not write.
   current git the two variables cover each other, so no plant shows that one of them is gone: fire the
   call also through a stand-in for git that drops the first, and through one that writes down what the
   call carries (`tests/test_remind_readme_reads.py` has both).
+  Each place in a shipped Python file that starts git has `-c core.fsmonitor=`, in that spelling:
+  `tests/test_git_file_monitor.py` finds the places, and one without it goes into a list there with its
+  reason. The fetch stays on where a script compares with an older version, which a partial clone has to
+  fetch, and filters and hooks stay on, since in a person's own checkout they are that person's.
 - **A script that runs git in a repository it was not started in drops `GIT_DIR`, `GIT_WORK_TREE`,
   `GIT_COMMON_DIR` and `GIT_INDEX_FILE`:** `git commit -a`, `git commit -- <path>` and any commit in
   a linked worktree hand a hook an absolute index, so the script reads the wrong one there, while a

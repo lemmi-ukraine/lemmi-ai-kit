@@ -617,9 +617,9 @@ def git(folder: Path, *args: str) -> list[str]:
     """Run a git command in `folder` and return the names it prints with `-z`. Without `-z` git puts
     a name that holds a quote, a tab or a line break in quotes, and it is no name on the disk.
     Raises OSError on any exit but 0, since a failed listing read as 'no rows' calls a tracked file
-    untracked."""
+    untracked. No file monitor starts: the repository can name any program as one."""
     proc = subprocess.run(
-        [find_program("git"), "-C", str(folder), *args],
+        [find_program("git"), "-c", "core.fsmonitor=", "-C", str(folder), *args],
         capture_output=True,
         env=git_environment(),
     )
@@ -641,6 +641,8 @@ def _resolves_to_commit(root: Path, ref: str) -> bool:
     proc = subprocess.run(
         [
             find_program("git"),
+            "-c",
+            "core.fsmonitor=",
             "-C",
             str(root),
             "rev-parse",
@@ -670,6 +672,8 @@ def _git_grep_files(root: Path, symbol: str, ref: str) -> tuple[list[str], str |
     proc = subprocess.run(
         [
             find_program("git"),
+            "-c",
+            "core.fsmonitor=",
             "-C",
             str(root),
             "grep",

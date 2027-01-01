@@ -237,10 +237,13 @@ def _git(root: Path, argv: tuple[str, ...], *, stdin: bytes | None = None) -> by
     the variable, and where the one around it tracks the payload too, that one is measured and
     each pack's version line names the variable. The check can then pass on a file that the
     checkout's own repository does not track, when the one around it does.
+
+    No file monitor starts: the repository can name any program as one, and git believes what it says
+    of the changed files.
     """
     try:
         completed = subprocess.run(
-            (find_program("git"), *argv),
+            (find_program("git"), "-c", "core.fsmonitor=", *argv),
             cwd=root,
             input=stdin,
             capture_output=True,

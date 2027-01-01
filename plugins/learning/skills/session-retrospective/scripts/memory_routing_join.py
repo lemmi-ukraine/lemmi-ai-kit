@@ -748,6 +748,8 @@ def list_path_problem(path: Path, config: str) -> str | None:
         done = subprocess.run(
             [
                 find_program("git"),
+                "-c",
+                "core.fsmonitor=",  # the repository can name any program as its file monitor
                 "-C",
                 str(target.parent),
                 "check-ignore",

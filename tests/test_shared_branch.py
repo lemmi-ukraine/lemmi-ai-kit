@@ -241,7 +241,7 @@ READING_GIT = frozenset(
 )
 # What the runner overrules in a repository's settings, before the command.
 OVERRULED = (
-    "core.fsmonitor=false",
+    "core.fsmonitor=",
     "advice.graftFileDeprecated=false",
     "help.autocorrect=0",
 )

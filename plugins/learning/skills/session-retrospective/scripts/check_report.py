@@ -338,7 +338,7 @@ PINNED = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE")
 
 def _git(root: Path, args: list[str]) -> tuple[int, str]:
     proc = subprocess.run(
-        [find_program("git"), *args],
+        [find_program("git"), "-c", "core.fsmonitor=", *args],
         cwd=root,
         env={k: v for k, v in os.environ.items() if k not in PINNED},
         capture_output=True,

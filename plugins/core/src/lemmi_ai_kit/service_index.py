@@ -1872,10 +1872,9 @@ def _tracked_files(root: Path) -> frozenset[str]:
     """The paths git tracks under `root`, relative to it: one `git ls-files` in the team
     project only. Could not measure when git cannot say."""
     try:
-        # Each setting may lead git to a program that the repository names: the first before it reads
-        # the index, the second in place of a transport it does not have (`_git_environment`).
-        settings = ("-c", "core.fsmonitor=false", "-c", "help.autocorrect=0")
-        listed = _git(root, *settings, "ls-files", "-z")
+        # The setting may lead git to a program that the repository names, in place of a transport it
+        # does not have (`_git_environment`).
+        listed = _git(root, "-c", "help.autocorrect=0", "ls-files", "-z")
     except _Stop as stop:
         raise CouldNotMeasure(
             root, None, f"the files git tracks could not be listed: {stop}"
@@ -5139,7 +5138,7 @@ def _git_environment() -> dict[str, str]:
 def _git(folder: Path, *args: str) -> subprocess.CompletedProcess[str]:
     try:
         return subprocess.run(
-            [find_program("git"), "-C", str(folder), *args],
+            [find_program("git"), "-c", "core.fsmonitor=", "-C", str(folder), *args],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -7259,9 +7258,7 @@ def _ignored_claude(tracked: Path) -> str | None:
     """The line saying that the team project `tracked` ignores its own `CLAUDE.md`, which holds
     the team block, so no other member gets it, or that git could not say; None when the file is
     shared, a tracked one that a rule names included. No hook of the repository runs."""
-    ignored = _git(
-        tracked, "-c", "core.fsmonitor=false", "check-ignore", "-q", CLAUDE_FILE
-    )
+    ignored = _git(tracked, "check-ignore", "-q", CLAUDE_FILE)
     if ignored.returncode == 1:
         return None
     if ignored.returncode != 0:

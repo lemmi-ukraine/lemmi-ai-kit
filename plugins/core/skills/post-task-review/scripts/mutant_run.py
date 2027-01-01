@@ -585,10 +585,19 @@ def load_definitions(path: Path) -> Definitions:
 
 def git_files(project: Path) -> list[str] | None:
     """The files git lists for the project (tracked, and untracked but not ignored), relative to it;
-    None when git is not found or the folder is not a work tree, which takes the walk instead."""
+    None when git is not found or the folder is not a work tree, which takes the walk instead. No file
+    monitor starts: the project can name any program as one."""
     try:
         done = subprocess.run(
-            [find_program(GIT), "ls-files", "-co", "--exclude-standard", "-z"],
+            [
+                find_program(GIT),
+                "-c",
+                "core.fsmonitor=",
+                "ls-files",
+                "-co",
+                "--exclude-standard",
+                "-z",
+            ],
             cwd=project,
             capture_output=True,
             check=False,
