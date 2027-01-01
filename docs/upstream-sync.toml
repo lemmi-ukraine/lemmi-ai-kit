@@ -618,6 +618,7 @@ note = [
     "Local override, 2026-12-27 (old wording, one home): the sweep on a change in references/dispatch-gates.md takes the method of the search from Core's post-task-review references/rule-text-review.md, section Searching for the old wording, and keeps its own places (every dispatched and pending prompt, every approved spec and plan), its keys (the old wording and the name of each row or file the change touches) and its evidence. This replaces in part the sweep's search, which commit 1bff506d added on 2026-11-03 with no override note, and the guidance of the override of 2026-12-25 (learnings drain) on dispatch-gates.md's sweep on a change. Re-apply on the next sync.",
     "Local override, 2026-12-30: references/reading-returns.md has a worker's quotes checked by command, in the return and in the text that goes out. Re-apply on the next sync.",
     "Local override, 2027-01-01 (a cancelled check is no pass): in references/limit-recovery.md the loop that waits for a pull request's checks reads the list at its end, because `gh pr checks` ends with 0 where a check was only cancelled. Re-apply on the next sync.",
+    "Local override, 2027-01-02 (which model answered): references/reading-returns.md says when a worker answers on another model than its call named, which of the two cases its report tells, and prints the command that lists the models that answered in a transcript. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -881,6 +882,7 @@ note = [
     "Local override, 2027-01-02 (a package that is raised): the line on new packages in Step 2 of references/review-checklist.md also has the report say what changed between the two releases of a package that is raised to a new major release or runs something at its install; the history in the checklist's first paragraph is gone. Re-apply on the next sync.",
     "Local override, 2027-01-02 (a required check always starts): section 3 of references/tests-by-area.md says that a check which a merge waits for has no filter on paths at its trigger, compares the change with its paths first and ends green with a line that says so when there is nothing to do. Re-apply on the next sync.",
     "Local override, 2027-01-02 (the report names places and says a fact once): the Output Format of references/full-review.md asks for at most three places with path and line beside what the person has to do, joins the sections on findings and on fixes, keeps of the checks only what the closing lines do not say, points from the rows of steps 7 to 9 to their sections, and gathers what has nothing to say in one line, `Nothing under:`. Re-apply on the next sync.",
+    "Local override, 2027-01-02 (how the result is seen): the Output Format of references/full-review.md has a line of its own on how the person sees the result themselves, and on what still runs with the way to stop it. Re-apply on the next sync.",
 ]
 
 [[skills]]

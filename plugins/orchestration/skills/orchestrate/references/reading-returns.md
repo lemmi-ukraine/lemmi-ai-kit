@@ -33,6 +33,17 @@ the folder. Run the line once on a path the worker is known to have read before 
 and read a missing transcript as UNKNOWN, never as "not read". The field names are those of the
 transcript format seen on 2026-12-03.
 
+Which model answered stands there too. A host can run a worker on another model than its call named.
+In Claude Code a worker that switched because its model could not be used says so in the first line of
+its report. One whose model the settings do not allow runs on another as well, and the page names a
+warning for an interactive session only ([subagents](https://code.claude.com/docs/en/sub-agents), read
+2027-01-02). Where the model matters, in a review or a measurement above all, list the models that
+answered. Nothing printed means another format of the transcript, not that none answered:
+
+```sh
+grep -o '"message":{"model":"[^"]*"' TRANSCRIPT | sort | uniq -c
+```
+
 ## That a read-only brief held is shown from the transcripts, not from `toolsUsed` or a listing
 
 A journal's `toolsUsed` names tools, not what a Bash call did, so a file written through a heredoc
