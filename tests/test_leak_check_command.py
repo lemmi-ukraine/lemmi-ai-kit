@@ -1,4 +1,4 @@
-"""The command that looks for keys in what is staged, and in each commit of a range.
+"""The command that looks for keys in what is staged, in each commit of a range, and in a whole history.
 
 The finder it calls has tests of its own (tests/test_secret_forms.py and its neighbours); here every form
 goes through git once more, and the rest is what only the command can get wrong: which version of a file is
@@ -52,6 +52,7 @@ def _address(password: str) -> str:
 class Looked(NamedTuple):
     code: int
     out: str
+    err: str
 
     @property
     def found(self) -> list[str]:
@@ -131,7 +132,7 @@ class Repository:
         for number, value in enumerate(self.planted):
             middle = value[len(value) // 2 - 5 :][:10]
             assert middle not in said.out + said.err, f"value {number} is shown"
-        return Looked(code, said.out)
+        return Looked(code, said.out, said.err)
 
 
 @pytest.fixture
@@ -197,6 +198,31 @@ def test_a_url_with_a_password_or_a_user_and_a_token_in_a_query_stop_too(
         "deploy.md:4",
         "deploy.md:5",
     ]
+
+
+def test_an_address_with_a_placeholder_passes_and_the_verdict_counts_it(
+    huts: Repository,
+) -> None:
+    """Since a real password can look like one. What the file held before is not counted again."""
+    address = "url: postgres://app:{}@db.example.com/huts\n"
+    first = address.format("${DB_PASSWORD}")
+    huts.stage("compose.yml", f"# one\n{first}")
+    looked = huts.look()
+    assert looked.code == 0
+    assert (
+        "nothing found in 1 staged file of huts; 1 address passed with a placeholder in the place of the "
+        "password, the first at compose.yml:2"
+    ) in looked.out
+    huts.commit("the first address")
+    huts.stage("compose.yml", f"# one\n{first}{address.format('<password>')}")
+    huts.stage("deploy.yml", address.format("{password}") + address.format(_PASSWORD))
+    looked = huts.look()
+    assert looked.code == 1
+    assert [line.partition(": holds ")[0] for line in looked.found] == ["deploy.yml:2"]
+    assert (
+        "1 found in 2 staged files of huts; 2 addresses passed with a placeholder in the place of the "
+        "password, the first at compose.yml:3. Do not commit it"
+    ) in looked.out
 
 
 def test_an_absolute_home_path_is_no_key(huts: Repository) -> None:
@@ -1042,6 +1068,151 @@ def test_a_range_without_a_commit_to_read_is_no_clean_look(
     assert looked.code == 2
     assert said in looked.out
     assert "nothing found" not in looked.out
+
+
+# --- every commit that a branch or a tag holds ----------------------------------------------------
+
+
+def _without_a_commit(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> Repository:
+    old = Repository(tmp_path / "old", capsys)
+    old.git("update-ref", "-d", "HEAD")
+    return old
+
+
+def test_one_look_names_the_keys_of_every_branch_and_tag(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """In the first commit, out of the file since; on a side branch; under a tag whose branch is gone; on the
+    branch of somebody else, which is here as `origin/theirs` alone; and where `HEAD` stands on no branch. What
+    lies in the stash goes to nobody, so it is not read."""
+    old = _without_a_commit(tmp_path, capsys)
+    keys = [_TOKEN, _OTHER, *("gh" + f"p_{_run(36, kind)}" for kind in ("Lm8", "Bv3"))]
+    old.planted += keys[2:]
+    old.write("first.md", f"{keys[0]}\n")
+    held = {"first.md": old.commit("the first one")}
+    old.write("first.md", "taken out\n")
+    old.commit("the page, cleaned")
+    for name, key in (("side", keys[1]), ("gone", keys[2]), ("theirs", keys[3])):
+        old.git("switch", "-q", "-c", name, "main")
+        old.write(f"{name}.md", f"{key}\n")
+        held[f"{name}.md"] = old.commit(name)
+    old.git("init", "-q", "--bare", "../theirs.git")
+    old.git("remote", "add", "origin", "../theirs.git")
+    old.git("push", "-q", "origin", "theirs")
+    old.git("tag", "v1", "gone")
+    old.git("switch", "-q", "--detach", "main")
+    old.write("alone.md", f"{_address(_PASSWORD)}\n")
+    held["alone.md"] = old.commit("on no branch")
+    old.git("branch", "-q", "-D", "gone", "theirs")
+    old.write("README.md", f"{_TOKEN}{_TOKEN}\n")
+    old.git("stash", "-q")
+    looked = old.look("--history")
+    assert looked.code == 1
+    assert sorted(_places(looked)) == sorted(
+        f"{commit[:10]} {name}:1" for name, commit in held.items()
+    )
+    assert "5 found in 6 commits of old" in looked.out
+    assert "The owner of a real key replaces it now" in looked.out
+    assert "Do not push it" not in looked.out
+
+
+def test_a_look_through_the_history_says_how_far_it_is(
+    huts: Repository, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After each step, two commits here and no 200, and apart from the report."""
+    monkeypatch.setattr("lemmi_ai_kit.commit_keys._STEP", 2)
+    for number in range(4):
+        huts.write(f"{number}.md", f"{_TOKEN if number == 2 else number}\n")
+        huts.commit(f"page {number}")
+    looked = huts.look("--history")
+    assert looked.err.splitlines() == [
+        "2 of 5 commits read, 0 found so far",
+        "4 of 5 commits read, 1 found so far",
+        "5 of 5 commits read, 1 found so far",
+    ]
+    assert "commits read" not in looked.out
+    assert "1 found in 5 commits of huts (5 versions of files" in looked.out
+
+
+def test_a_history_names_each_file_and_kind_once_and_leaves_none_out(
+    huts: Repository,
+) -> None:
+    """A test with made-up keys shows them in many commits, and a list that is cut hides the one that is real."""
+    third = _run(36, "Lm8Vb3")
+    huts.planted.append(third)
+    for name in range(41):
+        huts.write(f"{name}.md", f"{_TOKEN}\n")
+    first = huts.commit("many pages")
+    huts.write("0.md", f"{_TOKEN}\n{_OTHER}\n{_address(_PASSWORD)}\n")
+    huts.commit("two more on one of them")
+    huts.write("0.md", "gh" + f"p_{third}\n")
+    last = huts.commit("another one")
+    looked = huts.look("--history")
+    assert len(looked.found) == 42
+    assert looked.found[0] == (
+        f"{first[:10]} 0.md:1: {_TOKEN_SAID}, and 2 more, the last in {last[:10]}"
+    )
+    assert "0.md:3: holds an http or https URL" in looked.found[41]
+    assert "44 found in 4 commits of huts" in looked.out
+    assert "placeholder" not in looked.out, "an old commit is not written anew"
+
+
+def _lose(huts: Repository, place: str) -> None:
+    """Take the object at `place` out of the repository, as a clone that holds only a part lacks it."""
+    name = huts.git("rev-parse", place)
+    file = huts.folder / ".git" / "objects" / name[:2] / name[2:]
+    file.chmod(0o600)
+    file.unlink()
+
+
+def test_a_step_that_git_does_not_answer_costs_only_itself(
+    huts: Repository, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("lemmi_ai_kit.commit_keys._STEP", 1)
+    huts.write("lost.md", "a page\n")
+    lost = huts.commit("a page that will be missing")
+    huts.write("held.md", f"{_TOKEN}\n")
+    held = huts.commit("a key behind it")
+    _lose(huts, "HEAD~1:lost.md")
+    looked = huts.look("--history")
+    assert looked.code == 1
+    assert _places(looked) == [f"{held[:10]} held.md:1"]
+    said = f"not looked at: 1 commit from {lost[:10]} to {lost[:10]}: git does not hold the object"
+    assert said in looked.out
+    huts.git("update-ref", "HEAD", lost)
+    looked = huts.look("--history")
+    assert looked.code == 2
+    assert "no verdict: a part of 2 commits of huts" in looked.out
+    assert "nothing found" not in looked.out
+
+
+def test_a_shallow_clone_is_no_clean_history(huts: Repository, tmp_path: Path) -> None:
+    huts.write("a.md", f"{_TOKEN}\n")
+    huts.commit("a key")
+    huts.write("a.md", "taken out\n")
+    huts.commit("the page, cleaned")
+    shallow = tmp_path / "shallow"
+    huts.git("clone", "-q", "--depth", "1", huts.folder.as_uri(), str(shallow))
+    looked = huts.look("--history", project=shallow)
+    assert looked.code == 2
+    assert "this clone is shallow (git fetch --unshallow brings them)" in looked.out
+    assert "nothing found" not in looked.out
+    huts.git("-C", str(shallow), "fetch", "-q", "--unshallow")
+    assert huts.look("--history", project=shallow).code == 1
+
+
+def test_a_repository_without_a_commit_has_no_clean_history(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    looked = _without_a_commit(tmp_path, capsys).look("--history")
+    assert looked.code == 2
+    assert "no verdict: no commit in old" in looked.out
+
+
+def test_a_whole_history_and_a_range_are_two_questions(huts: Repository) -> None:
+    with pytest.raises(SystemExit) as refused:
+        huts.look("--history", "--commits", "HEAD^!")
+    assert refused.value.code == 2
 
 
 # --- the lists of git that two pages print for the commits of a range -----------------------------

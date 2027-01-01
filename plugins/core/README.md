@@ -23,7 +23,7 @@ Commands that a skill, or you through your agent, can run:
 |---|---|
 | `settings` | each setting of the kit in a project, its value and whose it is ([Settings](#settings)) |
 | `hook-check` | whether Core's hooks work on this computer ([After an update of the host](#after-an-update-of-the-host)) |
-| `leak-check` | which keys a commit would keep, by file and line, never the key itself |
+| `leak-check` | which keys a commit would keep, by file and line, never the key itself; with `--history` in every commit there is |
 | `spec-lists` | where the lists that one spec keeps by hand disagree |
 
 [Every command, with its options](../../docs/working-on-the-kit.md#the-support-cli).

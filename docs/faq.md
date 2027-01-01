@@ -450,6 +450,31 @@ No. The seeded rules hold one line that forbids such paths, and it names their s
 folder of a user on macOS or on Linux), so a scan for the shapes finds the line that forbids them. Exempt that one line, by its words
 "Hardcode an absolute local path". Do not exempt the whole file: a real path can land in it one day.
 
+## Our private repository becomes public. Are there keys in its old commits?
+
+Look before you switch it. A key that somebody took out of a file still stands in the commit that held it, and
+whoever can read the repository can read that commit. Ask a session to look, or run these two lines yourself. In
+place of `${CLAUDE_PLUGIN_ROOT}` goes the folder of the installed Core plugin, the one that holds `hooks/` and `src/`:
+
+```sh
+git fetch --all --tags
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit leak-check --history --project "<absolute project root>"
+```
+
+The second one reads every commit that a branch or a tag holds, the first ones too, and names each file and kind of
+key, with the oldest commit that holds it, never the key. It says on the way how far it is: 4,200 commits took eight
+minutes on one busy computer.
+
+- **After a hit** the owner of the key replaces it, before anything else. Then the old commit can stay: once a secret
+  can no longer be used, GitHub says, "you generally don't need to rewrite repository history"
+  ([removing sensitive data](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository),
+  read on 2027-01-01).
+- **It does not see** a key in a form that it does not know, such as a plain password; a commit that only the host
+  still has, such as one of a closed pull request; the text of issues and comments; and the logs of old workflow
+  runs, which everybody can read from then on
+  ([GitHub's page](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/setting-repository-visibility),
+  read the same day).
+
 ## A session's `git push` or `git fetch` hangs and says nothing. What is it waiting for?
 
 Most often for a sign-in window that opens on your desktop, or for a question in a terminal that nobody sees. Sign in

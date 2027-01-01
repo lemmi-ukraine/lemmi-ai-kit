@@ -184,7 +184,7 @@ gives their agent to join.
 The agent checks the files of the first commit before it makes
 it, and the files and the message of each commit you already made that the push would send too: no file
 from a service folder or a local-only folder, no URL with a password, no http or https URL with a user
-name, no value behind `?password=`, `?pwd=`, `?token=` or `?secret=` in an address, no absolute home
+name (a placeholder such as `<password>` or `${DB_PASSWORD}` in its place passes), no value behind `?password=`, `?pwd=`, `?token=` or `?secret=` in an address, no absolute home
 path, no key or token of a form it knows, no file whose name says that it holds keys, such as `.env`,
 and, on a first push, one branch only. **It finds no other secret:** a password in plain words, a token
 behind another name (`?access_token=`) or a key in an archive passes, so read the table's list of files

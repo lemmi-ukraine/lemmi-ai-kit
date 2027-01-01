@@ -3,7 +3,8 @@
 `reasons` judges the bytes of a file, a message or a text: a key or a token of a known form
 (`secret_forms.py`), an http or https URL with user information, any URL with a password, a
 password, a token or a secret in the query of an address, and an absolute home path. `places` gives
-each of these values but the paths, where `reasons` gives the first of a kind. `name_reasons`
+each of these values but the paths, where `reasons` gives the first of a kind, and `stand_ins` the
+addresses that pass because a placeholder stands for the password. `name_reasons`
 judges a name, such as a branch's, and `masked` takes each value out of a line before it is printed,
 `masked_name` out of the name of a file before it is put into a line. `notes` is no refusal: it gives what a
 colleague cannot open, or what is a person's own, in a text that a team shares.
@@ -71,6 +72,22 @@ _RAW_PASSWORD_RE = re.compile(
     re.IGNORECASE,
 )
 _URL_PATTERNS = (_USERINFO_RE, _PASSWORD_RE, _RAW_PASSWORD_RE)
+# What people write in the place of a password: `<password>`, `${DB_PASSWORD}`, `$DB_PASSWORD`, `$(a command)`,
+# `{password}`, `{{ password }}`, `***`. Each only as the whole of it, since a password can begin with any of these
+# signs, and never with a default behind the name, which is a value. The pattern is `_PLACEHOLDER_RE` of the session
+# report's script, which runs alone and cannot import this module; tests/test_leak_check_dev_addresses.py compares them.
+_STAND_IN_RE = re.compile(
+    r"<[\w .,:'/\\-]+>|\$\{[\w.\\]+(?::?[-=?+])?\}|\$[A-Z_\\][A-Z0-9_\\]*"
+    r"|\$\((?:[^()]|\((?:[^()]|\([^()]*\))*+\))*+\)"
+    r"|\{\{\s*[\w.\\]+\s*\}\}|\{[A-Za-z_][\w.\\]*\}|\*+|\.{3,}|\u2026|\[REDACTED[A-Z0-9_\\]*\]"
+)
+# One more `@` before the path: a client reads the password up to the last one, so what stood before the first is its
+# beginning alone.
+_MORE_PASSWORD_RE = re.compile(r"[^\s/?#\"'`<>@]*@")
+# This computer by one of its names, with a port or without, and with no second server behind a comma.
+_THIS_COMPUTER_RE = re.compile(
+    r"(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]+)?+(?!\.?[\w-]|,)", re.IGNORECASE
+)
 # The same in a line that is printed, where the user stands behind the empty group. The name of a file has
 # one slash for the two of an address, on Windows a backslash, and the four signs that JSON can write are
 # read as four slashes, so that no place moves. A scheme has two letters: one before a slash is a drive.
@@ -123,6 +140,10 @@ _STANDS_FOR_A_VALUE_RE = re.compile(_STANDS_FOR_A_VALUE, re.IGNORECASE)
 _NAME_RE = re.compile(
     r"[:@][a-z_]\w*(?:\.[a-z_]\w*)*(?:/[gimpsuy]{1,3})?", re.IGNORECASE
 )
+# The value that a shell takes where a variable is not set, as in `${NAME:-value}` and `${NAME=value}`. One can stand in
+# another; deeper than this nobody writes them, and each level costs a reading of the whole value.
+_DEFAULT_RE = re.compile(r"\$\{\w+:?[-=]([^{}\n]*)\}")
+_DEFAULTS_DEEP = 3
 _ENCODED_RE = re.compile(r"%([2-7][0-9A-Fa-f])")
 # An encoded `$`, `:` or `@`.
 _ENCODED_SIGN_RE = re.compile(r"%(?:24|3[Aa]|40)")
@@ -186,6 +207,11 @@ _NOBODY_RE = re.compile(
     re.IGNORECASE,
 )
 # What of these is not found, for the run to print beside `secret_forms.LIMITS`.
+_ADDRESSES = (
+    "An address passes whose password, or whose user where it has no password, is as a whole a placeholder"
+    " ($NAME, ${NAME}, <a name>, {name}, {{ name }}, $(a command), ***), and so does changeme at localhost:"
+    " a real password of that form is not found."
+)
 _QUERIES = (
     "In a query a value passes that reads as a variable ($NAME, $NAME!24, :name, @Name), begins as a regular"
     " expression or with one of , ; ) ] ' \" ` | < > = & #, or stands behind &#38;token=."
@@ -262,8 +288,8 @@ def _first(text: str, patterns: Sequence[re.Pattern[str]]) -> int | None:
 
 
 def _in_urls(text: str) -> Iterator[re.Match[str]]:
-    """Each match of `_URL_PATTERNS` in `text`. They try every word, which takes most of the time of a
-    look, so only a line that holds a `://` is read; no match goes on over its end."""
+    """Each match of `_URL_PATTERNS` in `text`, line by line. They try every word, which takes most of the
+    time of a look, so only a line that holds a `://` is read; no match goes on over its end."""
     at = 0
     while (at := text.find("://", at)) >= 0:
         start = text.rfind("\n", 0, at) + 1
@@ -271,6 +297,19 @@ def _in_urls(text: str) -> Iterator[re.Match[str]]:
         at = len(text) if end < 0 else end
         for pattern in _URL_PATTERNS:
             yield from pattern.finditer(text, start, at)
+
+
+def _is_stand_in(match: re.Match[str]) -> bool:
+    """Whether the address that `match` of `_in_urls` begins holds no password: a placeholder stands in its
+    place, or in that of the user where there is none. And `changeme` at this computer, which tells
+    whoever reads it what to do, and opens nothing to anybody else."""
+    user, colon, password = match[0].partition("://")[2][:-1].partition(":")
+    held = password if colon else user
+    if _MORE_PASSWORD_RE.match(match.string, match.end()):
+        return False
+    if held.lower() == "changeme":
+        return _THIS_COMPUTER_RE.match(match.string, match.end()) is not None
+    return _STAND_IN_RE.fullmatch(held) is not None
 
 
 def _in_queries(text: str) -> Iterator[re.Match[str]]:
@@ -287,6 +326,8 @@ def _in_queries(text: str) -> Iterator[re.Match[str]]:
             value = value.partition("&")[0]
         if _NAME_RE.fullmatch(value):
             continue
+        for _ in range(_DEFAULTS_DEEP):
+            value = _DEFAULT_RE.sub(r" \1 ", value)
         # A space for each, so that the signs on its two sides do not read as flags together.
         rest = _FLAGS_RE.sub("", _STANDS_FOR_A_VALUE_RE.sub(" ", value))
         if any(map(str.isalnum, rest)):
@@ -319,8 +360,9 @@ def reasons(data: bytes) -> dict[str, int]:
     for line, text in _texts(data):
         # JSON may escape each slash of a URL.
         plain = text.replace("\\/", "/")
-        if not url and "://" in plain:
-            at = _first(plain, _URL_PATTERNS)
+        if not url:
+            held = (each for each in _in_urls(plain) if not _is_stand_in(each))
+            at = next((each.start() for each in held), None)
             url = 0 if at is None else line + plain.count("\n", 0, at)
         if not query and (value := next(_in_queries(text), None)) is not None:
             query = line + text.count("\n", 0, value.start())
@@ -369,21 +411,42 @@ class Place(NamedTuple):
 def places(data: bytes) -> list[Place]:
     """Each value that `reasons` refuses the content `data` for, and not only the first of a kind, in the
     order of the lines. A home path is left out."""
+    return look_through(data)[0]
+
+
+def stand_ins(data: bytes) -> list[Place]:
+    """Each address in `data` that is no reason because a placeholder stands for its password, in the order
+    of the lines: a real password can look like one, so a caller says how many it let pass."""
+    return look_through(data)[1]
+
+
+def look_through(data: bytes) -> tuple[list[Place], list[Place]]:
+    """`places` and `stand_ins` of the content `data`, from one reading."""
+    passed: list[Place] = []
     found = [
         Place(each.line, _holds(each.form), each.lines) for each in each_secret_in(data)
     ]
     for line, text in _texts(data):
         # JSON may escape each slash of a URL.
         plain = text.replace("\\/", "/")
-        for reason, read, matches in (
-            (HOLDS_A_URL, plain, _in_urls(plain)),
-            (HOLDS_A_QUERY, text, _in_queries(text)),
+        urls: list[re.Match[str]] = []
+        stand_in: dict[int, re.Match[str]] = {}
+        for match in _in_urls(plain):
+            if _is_stand_in(match):
+                # Two patterns can know one address, and then both end at its `@`.
+                stand_in[match.end()] = match
+            else:
+                urls.append(match)
+        for reason, read, matches, into in (
+            (HOLDS_A_URL, plain, urls, found),
+            (HOLDS_A_URL, plain, stand_in.values(), passed),
+            (HOLDS_A_QUERY, text, _in_queries(text), found),
         ):
             lines = Lines(read)
             for start, end in sorted(match.span() for match in matches):
                 at = line - 1 + lines.number(start)
-                found.append(Place(at, reason, lines.same(start, end)))
-    return sorted({*found})
+                into.append(Place(at, reason, lines.same(start, end)))
+    return sorted({*found}), passed
 
 
 def _holds(form: str) -> str:
@@ -396,7 +459,8 @@ def way_out(reason: str) -> str:
     says how a text can show the place of a value."""
     if reason == HOLDS_A_URL:
         return (
-            "; write the URL without them, or <your token> in their place, which passes"
+            "; write the URL without them. A placeholder passes when it is the whole password: <password>, "
+            "${DB_PASSWORD} or $DB_PASSWORD, with no default value behind the name"
         )
     if reason == HOLDS_A_QUERY:
         return "; write <your token> in the place of the value, which passes"
@@ -502,7 +566,7 @@ def _places(form: SecretForm, line: str, readings: _Readings) -> list[tuple[int,
 
 
 def looked_for(not_read: Sequence[str]) -> tuple[str, ...]:
-    """The lines that say what the check finds, and what it does not: `secret_forms.LIMITS`,
+    """The lines that say what the check finds, and what it does not: `secret_forms.LIMITS`, `_ADDRESSES`,
     `_QUERIES`, `_WIDE_TEXTS`, and the caller's sentences on what it does not read."""
     *endings, last = (f".{ending}" for ending in EXAMPLE_ENDINGS)
     return (
@@ -513,5 +577,8 @@ def looked_for(not_read: Sequence[str]) -> tuple[str, ...]:
         f"refused by name: {', '.join(REFUSED_NAMES)}; a name that ends in "
         f"{', '.join(endings)} or {last} passes",
         "nothing else is looked for:",
-        *(f"- {sentence}" for sentence in (*LIMITS, _QUERIES, _WIDE_TEXTS, *not_read)),
+        *(
+            f"- {sentence}"
+            for sentence in (*LIMITS, _ADDRESSES, _QUERIES, _WIDE_TEXTS, *not_read)
+        ),
     )

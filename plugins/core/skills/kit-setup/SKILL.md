@@ -418,6 +418,19 @@ file in `$CODEX_HOME` or `~/.codex` it cannot read is only a note), else its `er
 the last line it printed (a traceback, or a shell that found no `uv`). Never say that the
 file or its rules fit: a file the check could not read is not an empty one.
 
+### Offer one look through the old commits
+
+After the first seed of a repository that has commits, and only then, ask once whether to look through all of them for
+keys: one that was taken out of a file still stands in the commit that held it. The look changes nothing, takes minutes
+for thousands of commits and says on the way how far it is, so start it in the background:
+
+```bash
+uv run --no-project --directory "${KIT_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit leak-check --history --project "<absolute project root>"
+```
+
+It names each file and kind once, with the oldest commit. Report that list, and never open such a line or repeat it.
+The owner of a real key replaces it now, and after that an old commit may stay. Exit 2 names what it could not read.
+
 ## Workspace mode
 
 For a team whose services live in several git repositories under one parent folder
