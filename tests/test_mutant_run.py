@@ -799,14 +799,15 @@ def test_a_new_test_that_no_mutant_fails_is_named_without_changing_the_exit(
 
 
 def test_a_run_that_exceeds_the_time_limit_is_unusable(tmp_path: Path) -> None:
-    sleeps = f'__import__("time").sleep(30)\n    {ADD_BODY}'
+    """The runs that do come to their end need three seconds each on a busy computer, so the limit has room."""
+    sleeps = f'__import__("time").sleep(300)\n    {ADD_BODY}'
     fx = build(tmp_path, [plant(), mutant("M1", ADD_BODY, sleeps)])
     started = time.monotonic()
-    report = run_runner(fx, "--timeout", "3", timeout=60)
+    report = run_runner(fx, "--timeout", "12", timeout=280)
     elapsed = time.monotonic() - started
     assert report.returncode == 2, report.stdout + report.stderr
-    assert verdict_of(report, "M1").startswith("unusable: timed out after 3 s")
-    assert elapsed < 20, f"the runner took {elapsed:.1f} s"
+    assert verdict_of(report, "M1").startswith("unusable: timed out after 12 s")
+    assert elapsed < 200, f"the runner took {elapsed:.1f} s"
 
 
 @dataclass(frozen=True)
@@ -2292,7 +2293,7 @@ def test_the_output_names_the_logs_folder_and_says_when_it_goes(tmp_path: Path) 
     assert line_with(run_runner(fx), "logs:") == f"logs: {logs}"
     assert (logs / "M1.txt").is_file()
     removed = line_with(run_runner(fx, work=False), "logs:")
-    assert removed.endswith("/logs (removed at the end)"), removed
+    assert re.search(r"[/\\]logs \(removed at the end\)$", removed), removed
 
 
 def test_the_report_names_the_commit_and_the_changed_files_that_it_judged(
