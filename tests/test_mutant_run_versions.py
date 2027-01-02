@@ -168,6 +168,22 @@ def _with_other_line_ends(fx: Fixture) -> None:
     path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
 
 
+def _windows_line_ends_then_and_now(fx: Fixture) -> None:
+    """A repository that stores them: the commit and the working copy hold the same bytes."""
+    today = {"mod.py": MOD_SOURCE.replace("\n", "\r\n")}
+    history(fx, {**DEFAULT_FILES, "mod.py": FAULTY}, today)
+
+
+def _a_link_then(fx: Fixture) -> None:
+    """Git holds the name that a link leads to. Run as a program it ends with an error, which a test of the exit code
+    reads as its own."""
+    _todays_own(fx)
+    (fx.root / "target").write_text("real.py", encoding="utf-8", newline="\n")
+    held = git(fx.project, "hash-object", "-w", str(fx.root / "target"))
+    git(fx.project, "update-index", "--cacheinfo", f"120000,{held},mod.py")
+    git(fx.project, "commit", "-q", "-m", "a link")
+
+
 def _a_folder_then(fx: Fixture) -> None:
     (fx.project / "mod.py").unlink()
     history(fx, {"mod.py/read.me": "x\n"})
@@ -194,6 +210,9 @@ _NOT_HERE = ("names no commit that this repository holds",)
     [
         pytest.param(_todays_own, "HEAD", _SAME, id="the fix itself"),
         pytest.param(_with_other_line_ends, "HEAD", _SAME, id="other line ends"),
+        pytest.param(
+            _windows_line_ends_then_and_now, "HEAD", _SAME, id="line ends of Windows"
+        ),
         pytest.param(_todays_own, "HEAD~7", (*_NOT_HERE, "git log"), id="no commit"),
         pytest.param(_todays_own, "--all", _NOT_HERE, id="an option"),
         pytest.param(
@@ -201,6 +220,9 @@ _NOT_HERE = ("names no commit that this repository holds",)
         ),
         pytest.param(
             _a_folder_then, "HEAD", ("mod.py is no file of commit",), id="a folder then"
+        ),
+        pytest.param(
+            _a_link_then, "HEAD", ("mod.py is no file of commit",), id="a link then"
         ),
         pytest.param(
             _no_repository, "HEAD", ("is no git repository",), id="no repository"
@@ -241,6 +263,22 @@ def test_without_git_the_run_says_that_nothing_knows_the_old_file(
     assert report.returncode == 2, report.stdout + report.stderr
     assert_names(error_line(report), word("before"), "git gave no answer")
     assert_nothing_ran(report, fx)
+
+
+def test_a_repository_that_a_git_hook_names_is_not_asked(tmp_path: Path) -> None:
+    """In a hook git names the hook's own repository for every git that is started. An old file out of that one would
+    fail today's tests as well, and read as the bug."""
+    fx = fixed(tmp_path)
+    other = tmp_path / "other"
+    other.mkdir()
+    git(other, "init", "-q")
+    for number in range(3):
+        (other / "mod.py").write_text(f"def add(a, b):\n    return {number}\n")
+        git(other, "add", "-A", ".")
+        git(other, "commit", "-q", "-m", f"version {number}")
+    report = run_runner(fx, env={"GIT_DIR": str(other / ".git")})
+    assert report.returncode == 0, report.stdout + report.stderr
+    assert line_with(report, FIRST) == f"{FIRST}{THE_BUG}"
 
 
 @pytest.mark.parametrize("older", [False, True], ids=["this git", "an older git"])
@@ -396,7 +434,8 @@ def test_a_persons_own_words_for_the_failure_decide_for_an_old_file_too(
     report = run_runner(fx)
     assert report.returncode == 0, report.stdout + report.stderr
     assert killers(verdict_of(report, "before")) == {TEST_TWICE}
-    assert FIRST not in report.stdout
+    # Whoever reads the report sees on what the verdict rests.
+    assert line_with(report, FIRST) == f"{FIRST}{NO_TWICE}"
 
 
 def test_an_older_test_that_fails_too_says_that_the_old_file_no_longer_fits(
@@ -453,28 +492,68 @@ def test_each_way_to_assert_counts_and_a_long_message_is_cut(tmp_path: Path) -> 
         "    def test_equal(self):\n        self.assertEqual(add(1, 2), 3)\n\n"
         "    def test_parts(self):\n"
         "        with self.subTest('asserts'):\n            self.assertEqual(add(1, 2), 3)\n"
+        "        with self.subTest('breaks'):\n            self.assertEqual({3: 1}[add(1, 2)], 1)\n\n"
+        "    def test_turned(self):\n"
         "        with self.subTest('breaks'):\n            self.assertEqual({3: 1}[add(1, 2)], 1)\n"
+        "        with self.subTest('asserts'):\n            self.assertEqual(add(1, 2), 3)\n\n\n"
+        "def test_quotes():\n    if add(1, 2) != 3:\n        raise RuntimeError('a worker said: assert 0 == 3')\n"
     )
     old = MOD_SOURCE.replace(ADD_BODY, "return 0")
-    names = ("test_long", "test_raises", "TestUnit::test_equal", "TestUnit::test_parts")
+    names = (
+        *("test_long", "test_raises", "TestUnit::test_equal"),
+        *("TestUnit::test_parts", "TestUnit::test_turned"),
+    )
     now = {"mod.py": MOD_SOURCE, "test_mod.py": asks}
     fx = build(
         tmp_path,
         [plant(), old_file("HEAD~1")],
         tests=["test_mod.py"],
         files=now,
+        new_tests=["test_mod.py"],
     )
     history(fx, {**now, "mod.py": old}, now)
     report = run_runner(fx)
     assert report.returncode == 0, report.stdout + report.stderr
     counted = killers(verdict_of(report, "before"))
     assert counted == {f"test_mod.py::{name}" for name in names}
-    assert TRIPPED not in report.stdout, "one part of a test asserted, and that will do"
+    # One part of a test asserted, the first or the last, and that will do. An error that quotes an assertion is none.
+    assert line_with(report, TRIPPED) == f"{TRIPPED}test_mod.py::test_quotes"
     # A test's own message comes first, and behind it stands what was compared, which is what a person has to see.
     own, _, compared = line_with(report, FIRST)[len(FIRST) :].partition(" / ")
     assert own.startswith("AssertionError: mmm")
     assert len(own) == 203 and own.endswith("...")
     assert compared == "assert 0 == 3"
+
+
+@pytest.mark.parametrize(
+    ("body", "shown"),
+    [
+        pytest.param(
+            "    with pytest.raises(ValueError, match='^3$'):\n"
+            "        raise ValueError(str(mod.add(1, 2)))\n",
+            "AssertionError: / - -1 / + 3",
+            id="words that begin on the next line",
+        ),
+        pytest.param(
+            "    with subtests.test('breaks'):\n        assert {3: 1}[mod.add(1, 2)] == 1\n"
+            "    for b, both in ((2, 3), (5, 6)):\n        with subtests.test(str(b)):\n"
+            "            assert mod.add(1, b) == both, f'part {b}'\n",
+            "AssertionError: part 2 / assert -1 == 3",
+            id="parts of one test",
+        ),
+    ],
+)
+def test_the_first_message_says_what_came_and_stays_with_one_failure(
+    tmp_path: Path, body: str, shown: str
+) -> None:
+    given = "subtests" if "subtests" in body else ""
+    asks = f"import mod\nimport pytest\n\n\ndef test_add({given}):\n{body}"
+    now = {"mod.py": MOD_SOURCE, "test_mod.py": asks}
+    fx = build(tmp_path, [plant(), old_file("HEAD~1")], tests=[TEST_ADD], files=now)
+    history(fx, {**now, "mod.py": FAULTY}, now)
+    report = run_runner(fx)
+    assert report.returncode == 0, report.stdout + report.stderr
+    assert line_with(report, FIRST) == f"{FIRST}{shown}"
 
 
 def test_a_message_in_letters_that_the_console_lacks_is_printed(tmp_path: Path) -> None:
@@ -604,6 +683,11 @@ _ALL_GREEN = "a harmless version must leave every test green"
             mutant("before", *_TEXTS, kind="harmless", expect_message="x"),
             f"expect_message: {_ALL_GREEN}",
             id="a message of a harmless version",
+        ),
+        pytest.param(
+            mutant("before", *_TEXTS, file="other.py", kind="harmless"),
+            "file: the plant stands in mod.py, so nothing shows that a test loads other.py",
+            id="a harmless version that no plant stands beside",
         ),
         pytest.param(
             mutant("before", *_TEXTS, kind="right"),

@@ -46,9 +46,10 @@ mutant <id>: killed by <node id>[, <node id>...]
 mutant <id>: survived
 mutant <id>: killed, not for its reason (failed: <node id>[, ...])
 first message under <id>: <text>                behind the verdict on a fault from a commit under which a test failed: its first line, and behind " / " what
-                                                was compared, where the test has words of its own there; then, where it was so,
+                                                was compared, or the two lines behind it, where the first does not say it; then, where it was so,
                                                 "not counted under <id>, failed at no assertion: <node id>[, ...]" and "older tests fail under <id>
-                                                too, so the old file does not fit today's code, or the fix changed these tests: <node id>[, ...]"
+                                                too, so the old file does not fit today's code, or the fix changed these tests or made them green:
+                                                <node id>[, ...]"
 harmless <id>: green                            a version that is right too; or "red, so a test depends on how the code is written, or
                                                 this version is not harmless: <node id>[, ...]", or "unusable: <reason>"
 mutant <id>: unusable: <reason>                 reasons as the spec words them: collection error | errors, not failures |

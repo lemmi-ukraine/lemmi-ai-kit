@@ -7,8 +7,8 @@ should choose them. The bars stood in writing before the first run, and so did t
 | Question | What ran | Refuted if | Result |
 |---|---|---|---|
 | Do several faults at a time take less time and give the same verdicts? | 17 faults in this script's own newest code, with 14 of its tests, by 1, 2 and 4 workers | 4 workers save less than a third of the time, or one verdict differs | **held:** 47 % less over two rounds, every verdict the same |
-| Do faults that a program chooses lead to new tests? | 101 faults of five kinds, in the changed lines of eight finished changes of this kit | fewer than one in ten of those that pass every test does | **held, and no more than that:** 7 passed, and 2 of them show the same missing test |
-| Does one fault a line, in a fixed order of kinds, find more than a draw? | the same changes, 64 faults each way, 27 of them in both | the order leads to fewer new tests than the draw | **refuted:** none, against one |
+| Do faults that a program chooses lead to new tests? | 101 faults of five kinds, in the changed lines of eight finished changes of this kit | fewer than one in ten of those that pass every test does | **held, and no more than that:** 7 passed, and 2 of them, at one place, show a missing test each |
+| Does one fault a line, in a fixed order of kinds, find more than a draw? | the same changes, 64 faults each way, 27 of them in both | the order leads to fewer new tests than the draw | **refuted:** none, against two at one place |
 
 Nothing became an option of the script. What did change is said below each trial.
 
@@ -58,17 +58,20 @@ which way each fault came from.
 | a word swapped, such as `and` for `or`, `True` for `False`, `startswith` for `endswith` | 18 | 0 | |
 | a condition negated | 22 | 0 | |
 | a default changed | 3 | 2 | 0 |
-| a number off by one | 11 | 5 | 2, the same one |
+| a number off by one | 11 | 5 | 2, at one place |
 
-**The one gap:** `if nul < 0` in `task_header.py`, moved to `nul < 1`, lets a file pass whose first byte is a NUL, as text in UTF-16
-with the high byte first has. At `770d85d6` all 323 tests of that program still pass with it. The other five that passed cut a
+**The one place:** `if nul < 0` in `task_header.py`, moved to `nul < 1`, lets a file pass whose first byte is a NUL, as text in UTF-16
+with the high byte first has. At `770d85d6` all 323 tests of that program still pass with it. Four lines above, the same number moved
+in `at = error.start if nul < 0 else min(nul, error.start)` takes a test of its own: a file that begins with a NUL and holds a byte that
+is no UTF-8 on a later line, for which the message then names that line and not the first. The other five that passed cut a
 title in a message at 61 characters in place of 60 (twice), emptied a word or a sentence of a help text (twice), and changed a default
 that nothing reads.
 
 **What the order did:** it puts the loud kinds first, and the tests caught all 87 of those. On the line with the gap it turned the
 comparison round, which was caught, and stopped there. For 207 of the 300 changed lines of code none of the five kinds fits.
 
-**What was decided:** no such program. One missing test for 101 faults does not pay for a reader of one language in a shipped script.
+**What was decided:** no such program. Two missing tests at one place for 101 faults do not pay for a reader of one language in a
+shipped script.
 Fresh readers who proposed wrong versions of finished changes did better: of 40 such versions 25 passed every test (note 2c of the page
 above). The page now says which faults are worth writing by hand: move the number at a boundary by one before you turn a comparison
 round.
@@ -81,6 +84,10 @@ round.
 - The whole time of the eight small files: two were run, and six were reckoned from them.
 - A firm share. Seven faults that passed are few. The five planned changes alone had 43 faults, of which 3 passed and none led to a test,
   so by them the idea would be refuted.
+- That a fixed order is worse than a draw in general. One place decided it. The draw took 12 of the 35 possible faults of that change,
+  so with another seed it would have missed both in about four of ten cases.
+- How tests do at a boundary. Of the 11 numbers that were moved only the two at that place are compared with something; the others
+  are places in a list, lengths of a cut, the start of a count and a default.
 - What loud faults find where the tests are weaker. Most tests here were themselves tried with planted faults when they were written.
 - Changes whose tests take long, which were most of those drawn. Their times were reckoned from eight tests each, and too high for
   files of many quick tests: one that was reckoned at 108 seconds took 16.

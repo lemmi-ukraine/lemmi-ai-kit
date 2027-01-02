@@ -305,14 +305,16 @@ folder, with your own names in it.
 
 ```toml
 [run]
-tests = ["tests/test_bill.py::test_tax_is_added_once"]  # the test that came with the fix
+# The test that came with the fix, and an older one that goes through the same file and has to stay green.
+tests = ["tests/test_bill.py::test_tax_is_added_once", "tests/test_bill.py::test_two_parts_are_summed"]
+new_tests = ["tests/test_bill.py::test_tax_is_added_once"]
 
-# The control, which every file needs: a fault so gross that the test has to notice it.
+# The control, which every file needs: a fault so gross that each of these tests has to notice it.
 [[mutant]]
 id = "control"
 kind = "plant"
 file = "garage/bill.py"
-old = "    return round(total, 2)"
+old = "    return round(total, 2)"  # stands once in the file
 new = "    return -1"
 reason = "every bill is -1"
 
@@ -320,7 +322,7 @@ reason = "every bill is -1"
 [[mutant]]
 id = "before-the-fix"
 file = "garage/bill.py"
-commit = "HEAD"  # while the fix is not committed; afterwards "HEAD~1", or "<id of the fix>~1"
+commit = "HEAD"  # while the fix is not committed; once it is, "<id of the fix>~1"
 reason = "tax was added twice to the parts"
 ```
 
@@ -335,30 +337,27 @@ uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/mutant_r
 | It says | It means |
 |---|---|
 | `mutant before-the-fix: killed by ...` | The test would have caught the bug, if the next line, `first message under before-the-fix`, shows the bug's own wrong result, such as `assert 144.0 == 120.0`. Read it: `assert 2 == 0` can be an old script that does not know a new option. |
-| `mutant before-the-fix: survived` | The test passes on the old file too. If the fix changed a second file, name that one and run again: the bug may lie there. Else the test does not hold the fix: mend the test. |
+| `mutant before-the-fix: survived` | The test passes on the old file too. First look whether that file has the bug: `git diff <commit> -- <file>` has to show the fix. (After a later commit to the same file `HEAD~1` holds the fix already, which the script cannot see.) If the fix changed a second file, give that one a table of its own. Where both survive, run today's test in a copy of the whole commit (`git archive -o <scratch>/before.zip <commit>`): each part of the fix may be enough alone. A test that passes there too does not hold the fix: mend it. |
 | `mutant before-the-fix: killed, not for its reason`, and `failed at no assertion` | The test broke, which says nothing yet. Read the first message. A name, a field or a parameter that the old file does not have says nothing of the bug: give the fault as `old` and `new` text in today's file. Only when it is the very crash that you fixed, or a line of the test that could not take the wrong result apart, put its words into that table, such as `expect_message = "KeyError: 'vat'"`, and run again. |
-| the same, and `older tests fail under before-the-fix too` | The old file does not fit today's code any more: give the fault as `old` and `new` text. If the fix changed those tests, list them under `new_tests` as well. |
-| `mutant before-the-fix: unusable: collection error` | The missing name again, at the test file's import. |
-| `mutant before-the-fix: unusable: timed out ...` | The test does not come to its end on the old file. If the bug was that it hangs or crawls, this is it. A test with a limit of its own says so with an assertion. |
+| the same, and `older tests fail under before-the-fix too` | Most often the old file does not fit today's code: the fix changed its neighbours too, or weeks have passed. Then give the fault as `old` and `new` text. Tests that were red before the fix as well, or that it changed, belong under `new_tests`. |
+| `mutant before-the-fix: unusable: ...` | `collection error`: the missing name again, at the test file's import. `errors, not failures`: the same, or the bug, in a fixture. `timed out`: if the bug was that it hangs or crawls, this is it (`--timeout 60` shortens the wait of 600 s). In the other cases give the fault as `old` and `new` text. |
 | `plant control: not killed by ...` | These tests do not see even the gross fault. If one never reaches that line, name the others in the control's `expect_tests`. Else they import the project from elsewhere: under `[run]` add `import_roots = ["src"]`, the folder that holds your packages, or `["."]`. |
-| `baseline: ...`, and it is not green | The tests do not pass as they are, so mend that first. With `No module named pytest`, `--python` names another Python than the one that runs them. |
-| `error: ...` | Nothing was measured. The line names the field and the way out. |
+| `old text found 0 times`, or 2 | `old` has to stand in the file letter by letter, once. Over several lines of a file with Windows line ends it needs `\r\n`. |
+| `baseline: ...`, and it is not green | The tests do not pass in the copy; `--keep` keeps the folder behind `logs:`, where the reason stands. If they pass in the project, the copy lacks a file that git ignores, or needs `import_roots`. With `No module named pytest`, `--python` names another Python than the one that runs them. |
 
-- **After a bug fix** use `commit`, and at once, because an old file ages. Three past fixes of this kit were tried: at the fix
-  itself each old file broke its new test; a week later one still did, one had moved, and one no longer fitted the code around it,
-  and its test failed for that alone. So later, or where the fix changed several files, put older tests of the same file beside the
-  new one and list the new one under `new_tests`: the older ones have to stay green. A fault that you want to keep for good is
-  written as `old` and `new` text.
+- **After a bug fix** use `commit`, and at once: of three old files of this kit one still showed its bug a week later. A fault that you
+  want to keep for good is written as `old` and `new` text.
 - **When a reader doubts a strict test,** write another version that is right too (another order, another name inside, the file
-  before a change that only tidied up) and give it `kind = "harmless"`, with the control in the same file. `green`: the test holds
-  what the code does. `red`: it holds how the code is written, so loosen it or say why it has to be so strict; or your version is
-  not harmless after all.
-- **Keep each file small.** Every test under `tests` runs again for every fault, so name only those that have to notice it. 17 faults
-  took 13 to 18 minutes here while each ran all 14 tests. In small files, each with the control, a few faults and the one or two
-  tests that have to notice them, they come to about eight, one file after the other. Several faults at once saved no more.
-- **Which faults to write.** Move the number at a boundary by one (`if at < 0` to `if at < 1`) before you turn a comparison round. In
-  eight finished changes of this kit a program planted 101 faults. The tests caught all 87 loud ones: a comparison turned round, a
-  word swapped, a condition negated. Of 11 numbers moved by one 5 passed, and two of those showed a missing test.
+  before a change that only tidied up) and give it `kind = "harmless"`, with the control on the lines that you rewrote, because a
+  version that no test runs is `green` too. `green`: the test holds what the code does. `red`: it holds how the code is written, so
+  loosen it or say why it has to be so strict; or your version is not harmless after all. A fault that no test caught does not
+  become one by this word, which makes the exit code 0: it stays a fault, and a reader settles why it does no harm (2a).
+- **Keep each file small.** Every test under `tests` runs again for every fault, so name only those that have to notice it, and
+  beside a `commit` the older one. 17 faults took 13 to 18 minutes here with all 14 tests for each, and would take about eight in
+  small files.
+- **Which faults to write.** Move the number at a boundary by one (`if at < 0` to `if at < 1`) before you turn a comparison round:
+  the tests of eight finished changes here caught all 87 loud faults (a comparison turned round, a word swapped, a condition
+  negated), and the only missing tests showed at such a number.
 - **In a round of fixes** list its tests under `new_tests` too: the report ends with each one that no fault failed. Keep the file,
   because its faults run again at each new tip (2a). `--help` has every key.
 

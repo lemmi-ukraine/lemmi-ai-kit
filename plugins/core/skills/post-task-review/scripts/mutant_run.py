@@ -62,8 +62,9 @@ the run, and the line says what to do.
 
 A key outside these, a missing required key, `old == new`, no plant or two, no
 mutant besides the plant, `expect_message` on the plant (only `expect_tests`
-judges a plant), either of the two on a harmless version, `commit` beside what
-it replaces, a `file` that is absolute or holds "..", a `file` that is a
+judges a plant), either of the two on a harmless version, a harmless version
+of another file than the plant's, `commit` beside what it replaces, a `file`
+that is absolute or holds "..", a `file` that is a
 test file (the file part, before "::", of an entry of `tests` or
 `new_tests`, or a file named as pytest's defaults name them: `test_*.py`,
 `*_test.py`, `conftest.py`), or an entry of `tests`, `new_tests` or
@@ -124,9 +125,10 @@ A fault from a commit is judged more strictly while it has no
 `expect_message`. Only a test that failed at an assertion counts (its message
 begins with `assert`, `AssertionError` or `Failed:`), because an old file often
 lacks a name that today's tests use. And where `new_tests` is given, a failed
-test outside it is an older one, which the old file passed in its time: then
-that file does not fit today's code any more, and nothing counts. Whether the
-first message is the bug's own, only a person can say.
+test outside it is an older one, and nothing counts: most often the old file
+does not fit today's code any more. A test that was red before the fix too, or
+that the fix changed, belongs into `new_tests`. Whether the first message is the
+bug's own, only a person can say.
 
 THE REPORT
 ----------
@@ -160,12 +162,13 @@ test id, a path or a message that a terminal acts on is printed as its escape
         | killed, not for its reason (failed: <node id>[, ...])
     first message under <id>: <text>
         behind the verdict on a fault from a commit under which a test
-        failed: the message's first line and, where the test has words of
-        its own there, " / " and what was compared; each up to 200 characters
+        failed: the message's first line and, where that does not say it,
+        " / " and what was compared, or the two lines behind it; each up to
+        200 characters
     not counted under <id>, failed at no assertion: <node id>[, ...]
         behind that line
     older tests fail under <id> too, so the old file does not fit today's code,
-        or the fix changed these tests: <node id>[, ...]
+        or the fix changed these tests or made them green: <node id>[, ...]
         the same
     harmless <id>: green | unusable: <reason> | red, so a test depends on how
         the code is written, or this version is not harmless: <node id>[, ...]
@@ -220,8 +223,9 @@ folder away, the lock stays in it.
 
 An old file that does not know a new option can fail a test's assertion on the
 exit code, and an `assert` of the program itself reads as one of the test: so
-read the first message. A harmless version is green too when no test loads its
-file: put the plant into the same file.
+read the first message. A harmless version has to stand in the plant's file, or
+a file that no test loads would be green; it is green too when no test runs the
+lines that it changes, so put the plant there.
 
 Python 3.11 or later, standard library only.
 """
@@ -248,7 +252,7 @@ import time
 import traceback
 import xml.etree.ElementTree as ET
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from types import FrameType
 from typing import BinaryIO, NoReturn, cast
@@ -291,6 +295,8 @@ REPLACED = ("old", "new", "count")
 # `assert`, an AssertionError, a check of pytest's own. Any other message begins with its error's name.
 ASSERTIONS = ("assert ", "AssertionError", "Failed: ")
 SHOWN_OF_A_LINE = 200
+# A git hook sets these, and git then answers for the repository that they name.
+ANOTHER_REPOSITORY = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE")
 COLLECTION_FAILURE = "collection failure"
 NOT_GREEN = "only tests failed that were not green in the baseline"
 GIT = "git"
@@ -445,6 +451,8 @@ class Case:
     errored: bool
     text: str
     skipped: bool
+    asserted: bool  # one of its failures is that of an assertion
+    told: str  # what a person needs of that failure, else of the first
 
 
 @dataclass(frozen=True)
@@ -633,6 +641,14 @@ def load_definitions(path: Path) -> Definitions:
             f'{path}: field kind: exactly one mutant must have kind = "{PLANT_KIND}", found '
             f"{len(plants)}" + (f": {', '.join(plants)}" if plants else "")
         )
+    control = next(mutant.file for mutant in mutants if mutant.plant)
+    for mutant in mutants:
+        if mutant.harmless and mutant.file != control:
+            problem = (
+                f"the plant stands in {control}, so nothing shows that a test loads {mutant.file}; "
+                "give this version a definitions file of its own, with a plant in the same file"
+            )
+            raise blame(path, f"mutant {mutant.id}", "file", problem)
     if len(mutants) == 1:
         raise Refusal(
             f"{path}: field mutant: the file holds the plant and no other mutant, so nothing is measured"
@@ -725,6 +741,13 @@ def from_history(project: Path, commit: str, file: str) -> tuple[str, bytes]:
     fetched: a file that the clone lacks git would get by itself, through a program that the repository's
     settings can name, so the refusal says which command does it."""
     instead = "give the fault as old and new"
+    env = {
+        name: value
+        for name, value in os.environ.items()
+        if name not in ANOTHER_REPOSITORY
+    }
+    # A git before 2.45 does not know the first variable. No git has a transport named `_`.
+    env |= {"GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "_"}
 
     def ask(*asked: str) -> tuple[int, bytes]:
         try:
@@ -738,8 +761,7 @@ def from_history(project: Path, commit: str, file: str) -> tuple[str, bytes]:
                     *asked,
                 ],
                 cwd=project,
-                # A git before 2.45 does not know the first variable. No git has a transport named `_`.
-                env={**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "_"},
+                env=env,
                 capture_output=True,
                 check=False,
                 timeout=GIT_SECONDS,
@@ -755,7 +777,8 @@ def from_history(project: Path, commit: str, file: str) -> tuple[str, bytes]:
         code, shallow = ask("rev-parse", "--is-shallow-repository")
         if code != 0:
             raise Refusal(
-                f"the project is no git repository, so nothing says how {file} stood; {instead}"
+                "the project is no git repository, or one that git does not read (`git status` says why), "
+                f"so nothing says how {file} stood; {instead}"
             )
         way = (
             "the clone is shallow, so fetch more of its history first, as with `git fetch --deepen 100`"
@@ -767,7 +790,8 @@ def from_history(project: Path, commit: str, file: str) -> tuple[str, bytes]:
     short = found[:12]
     # `./` makes the name relative to the project, which can lie below the top of its repository.
     code, entry = ask("ls-tree", "-z", found, "--", f"./{file}")
-    if code == 0 and b" blob " not in entry.partition(b"\t")[0]:
+    # Mode 100...: a file. Of a link (120000) git holds the name that it leads to, which is no program.
+    if code == 0 and not entry.startswith(b"100"):
         raise Refusal(f"{file} is no file of commit {short}; {instead}")
     if code == 0:
         code, held = ask("cat-file", "blob", f"{found}:./{file}")
@@ -898,6 +922,25 @@ def failure_text(item: ET.Element) -> str:
     return "\n".join([item.get("message") or "", *marked])
 
 
+def first_message(item: ET.Element) -> str:
+    """What a person needs of a `failure` element: the first line of its message and, where that does not say
+    it, what was compared, or else the two lines behind the first (`pytest.raises` with `match` says there
+    what came). pytest 9.2 cuts a long message, so pytest's own lines ("E ...") are looked at too."""
+    first, *rest = (line.strip() for line in (item.get("message") or "").split("\n"))
+    marked = [
+        line[1:].strip()
+        for line in (item.text or "").splitlines()
+        if line.startswith("E ")
+    ]
+    more = [line for line in (*rest, *marked[1:]) if line.startswith("assert ")][-1:]
+    if not more and "assert " not in first:
+        more = [line for line in rest if line][:2]
+    return " / ".join(
+        line[:SHOWN_OF_A_LINE] + "..." * (len(line) > SHOWN_OF_A_LINE)
+        for line in (first, *more)
+    )
+
+
 def read_junit(path: Path) -> Junit | None:
     try:
         root = ET.parse(path).getroot()
@@ -914,7 +957,16 @@ def read_junit(path: Path) -> Junit | None:
         # A collection failure names its module: its file is the id, not a test's.
         node = (element.get("file") if collection else None) or node_id(element)
         skipped = bool(element.findall("skipped"))
-        cases.append(Case(node, bool(failures), bool(errors), text, skipped))
+        # A test with parts (`subTest`, `subtests`) has a failure for each: it asserted where one of them did.
+        at = [
+            item
+            for item in failures
+            if (item.get("message") or "").startswith(ASSERTIONS)
+        ]
+        told = first_message((at or failures)[0]) if failures else ""
+        cases.append(
+            Case(node, bool(failures), bool(errors), text, skipped, bool(at), told)
+        )
     return Junit(tuple(cases), collection_failed)
 
 
@@ -1452,28 +1504,22 @@ class Runner:
         def names(cases: Sequence[Case]) -> str:
             return ", ".join(dict.fromkeys(case.node for case in cases))
 
-        at = [case for case in failed if case.text.startswith(ASSERTIONS)]
+        at = [case for case in failed if case.asserted]
         killers = tuple(dict.fromkeys(case.node for case in at))
         off = [case for case in failed if case.node not in killers]
         new = selected(self.defs.new_tests, self.baseline_ids)
         older = [case for case in failed if new and case.node not in new]
         expected = selected(mutant.expect_tests, self.baseline_ids)
         proof = at and not older and all(node in killers for node in expected)
-        lines = (at if proof else older or off or failed)[0].text.split("\n")
-        # A test's own message stands in front of the line that says what was compared.
-        compared = [line for line in lines[1:] if line.startswith("assert ")][-1:]
-        shown = [
-            line[:SHOWN_OF_A_LINE] + "..." * (len(line) > SHOWN_OF_A_LINE)
-            for line in (lines[0], *compared)
-        ]
-        notes = [f"first message under {mutant.id}: {' / '.join(shown)}"]
+        told = (at if proof else older or off or failed)[0].told
+        notes = [f"first message under {mutant.id}: {told}"]
         if off:
             said = f"not counted under {mutant.id}, failed at no assertion"
             notes.append(f"{said}: {names(off)}")
         if older:
             said = (
                 f"older tests fail under {mutant.id} too, so the old file does not fit today's code, "
-                "or the fix changed these tests"
+                "or the fix changed these tests or made them green"
             )
             notes.append(f"{said}: {names(older)}")
         if proof:
@@ -1502,6 +1548,12 @@ class Runner:
                     f"{WEAK} (failed: {', '.join(verdict.failed)})",
                     verdict.failed,
                 )
+            if mutant.commit is not None:
+                # The person's words decided, and whoever reads the report has to see on what.
+                words = mutant.expect_message or ""
+                hit = next((case for case in reasoned if words in case.text), failed[0])
+                note = f"first message under {mutant.id}: {hit.told}"
+                verdict = replace(verdict, notes=(note,))
         if verdict.kind in (KILLED, WEAK):
             self.fired.update(verdict.failed)
         self.counts[SURVIVED if verdict.kind == WEAK else verdict.kind] += 1
