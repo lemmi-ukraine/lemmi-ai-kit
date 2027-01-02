@@ -14,7 +14,6 @@ from __future__ import annotations
 import os
 import re
 import shlex
-import shutil
 import subprocess
 import sys
 import time
@@ -23,6 +22,8 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
+from spellings import link_to, other_names
+from stand_in import older_git
 from test_team_project import NO_NETWORK, git, repository, snapshot
 
 from lemmi_ai_kit import git_objects
@@ -392,12 +393,8 @@ def as_the_current_folder(
 
 
 def through_a_link(root: Path, folder: Path, _monkeypatch: pytest.MonkeyPatch) -> Path:
-    link = root / "link"
-    try:
-        link.symlink_to(folder, target_is_directory=True)
-    except OSError as error:
-        pytest.skip(f"no link can be made here ({type(error).__name__})")
-    return link
+    link_to(root / "link", folder)
+    return root / "link"
 
 
 def in_other_letter_case(
@@ -452,20 +449,19 @@ def test_a_plain_folder_is_refused_where_git_finds_the_repository_above_it(
     assert "repository" in refusal(folder)
 
 
-@pytest.mark.parametrize(
-    "named",
-    [
-        as_the_current_folder,
-        through_a_link,
-        in_other_letter_case,
-        under_a_name_with_a_colon,
-    ],
-)
+@pytest.mark.parametrize("named", [as_the_current_folder, under_a_name_with_a_colon])
 def test_a_repository_has_its_answer_however_its_folder_is_named(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, named: Naming
 ) -> None:
     folder = named(tmp_path, cloned(tmp_path), monkeypatch)
     assert default_branch(folder) == DefaultBranch(BranchState.KNOWN, "main")
+
+
+def test_a_repository_has_its_answer_under_each_other_name_of_its_folder(
+    tmp_path: Path,
+) -> None:
+    for kind, folder in other_names(cloned(tmp_path), tmp_path / "names").items():
+        assert default_branch(folder) == DefaultBranch(BranchState.KNOWN, "main"), kind
 
 
 def test_a_git_folder_in_the_environment_does_not_answer_for_another_repository(
@@ -637,7 +633,6 @@ def test_the_day_origin_last_gave_a_branch_is_the_day_of_gits_file(
     assert snapshot(tmp_path) == before
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in for ssh is a script")
 @pytest.mark.parametrize(
     ("address", "written"),
     [
@@ -835,7 +830,6 @@ def as_a_near_name(clone: Path, program: Path) -> str:
     return "_"
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="the planted program is a script")
 @pytest.mark.parametrize("named", [as_an_empty_name, as_a_near_name])
 def test_an_older_git_starts_no_program_that_a_repository_names_as_a_transport(
     tmp_path: Path,
@@ -855,13 +849,7 @@ def test_an_older_git_starts_no_program_that_a_repository_names_as_a_transport(
     program.write_text(f"#!/bin/sh\n: > '{mark}'\n", encoding="utf-8")
     program.chmod(0o755)
     allowed = named(clone, program)
-    older = tmp_path / "older" / "git"
-    older.parent.mkdir()
-    real = shutil.which("git")
-    older.write_text(
-        f"#!/bin/sh\nunset GIT_NO_LAZY_FETCH\nexec '{real}' \"$@\"\n", encoding="utf-8"
-    )
-    older.chmod(0o755)
+    older = older_git(tmp_path / "older")
     asks = [str(older), "cat-file", "blob", missing]
     subprocess.run(
         asks,

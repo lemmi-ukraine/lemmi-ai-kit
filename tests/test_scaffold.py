@@ -17,6 +17,7 @@ import pytest
 from lemmi_ai_kit import __version__, cli, scaffold, workspace
 from lemmi_ai_kit.cli import main
 from lemmi_ai_kit.manifest import Manifest, assets_root, load_manifest
+from lemmi_ai_kit.whole_file import ChangedMeanwhile
 
 
 @pytest.fixture(scope="module")
@@ -272,6 +273,30 @@ def test_a_forced_run_replaces_a_stale_kit_new_and_a_second_run_changes_nothing(
         dataclasses.replace(r, replaces_other_text=False) for r in first.results
     ]
     assert second.results == first.results
+
+
+@pytest.mark.parametrize(("force", "changed"), [(False, "CLAUDE.md"), (True, _KIT_NEW)])
+def test_a_change_after_the_first_look_stops_the_run_before_its_first_write(
+    tmp_path: Path, manifest: Manifest, force: bool, changed: str
+) -> None:
+    """`CLAUDE.md` is the last file of the plan. A stop at it alone would leave the others replaced, and
+    the next run would call them unchanged. A kit's copy is replaced only as the first look named it."""
+    scaffold.scaffold(tmp_path, manifest)
+    for relative in (_HANDOFF, _KIT_NEW, "AGENTS.md", "CLAUDE.md"):
+        (tmp_path / relative).write_bytes(b"ours\n")
+    first = scaffold.scaffold(
+        tmp_path, manifest, force=force, reseed=not force, dry_run=True
+    )
+    (tmp_path / changed).write_bytes(b"ours, and saved since\n")
+    before = _snapshot(tmp_path)
+
+    with pytest.raises(ChangedMeanwhile) as raised:
+        scaffold.scaffold(
+            tmp_path, manifest, force=force, reseed=not force, first=first
+        )
+
+    assert raised.value.path == tmp_path / changed
+    assert _snapshot(tmp_path) == before
 
 
 @pytest.mark.parametrize(("force", "reseed"), _FLAG_PAIRS)
@@ -938,6 +963,27 @@ def _a_named_pipe(path: Path) -> None:
 
 def _a_file(path: Path) -> None:
     path.write_bytes(b"mine\n")
+
+
+def test_a_named_pipe_at_the_kit_copys_name_is_never_opened(
+    tmp_path: Path, manifest: Manifest
+) -> None:
+    """A read of a pipe that nobody writes to does not end, so the run has a limit here."""
+    scaffold.scaffold(tmp_path, manifest)
+    (tmp_path / _HANDOFF).write_bytes(_older_contract())
+    _a_named_pipe(tmp_path / _KIT_NEW)
+    done = subprocess.run(
+        [sys.executable, "-B", "-m", "lemmi_ai_kit", "scaffold", "--force", "."],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+        check=False,
+    )
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert "handoff.md.kit-new: it is no plain file" in done.stdout
+    assert "nothing written" in done.stdout
 
 
 def _a_file_nobody_may_read(path: Path) -> None:

@@ -1467,6 +1467,101 @@ def test_tc12_a_moved_limit_is_reported() -> None:
     assert 250 in _text_limits(moved)
 
 
+# --- the lines of a file that git shows as binary --------------------------------------------------
+
+
+def _numbers(count: int, times: int = 1) -> str:
+    return "".join(f"v{n} = {n * times}\n" for n in range(count))
+
+
+def _committed(root: Path) -> str:
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "work")
+    return _git(root, "rev-parse", "HEAD").strip()
+
+
+@pytest.mark.parametrize("tip", [None, "HEAD"])
+def test_a_file_that_the_change_itself_marks_as_binary_counts_its_lines(
+    tmp_path: Path, tip: str | None
+) -> None:
+    """One line of `.gitattributes` made 400 new lines of code a change of none."""
+    root, base = _seeded(tmp_path)
+    weight = _weight_module()
+    _write(root, ".gitattributes", "src/big.py binary\n")
+    _write(root, "src/big.py", _numbers(400))
+    _committed(root)
+    shown = _git(root, "diff", "--numstat", base, "HEAD").splitlines()
+    assert "-\t-\tsrc/big.py" in shown, "the control: git counts nothing there"
+    size = weight.measure(root, base, [], tip)
+    assert (size.lines, size.top, size.top_lines) == (401, "src/big.py", 400)
+    without_the_mark = weight.measure(root, base, [":(literal)src"], tip)
+    assert without_the_mark.lines == 400, "the task paths need not name the mark"
+
+
+def test_such_a_file_counts_before_it_is_committed_too(tmp_path: Path) -> None:
+    root, base = _seeded(tmp_path)
+    _write(root, ".gitattributes", "src/a.py binary\n")
+    _write(root, "src/a.py", "a = 1\n" + _numbers(150))
+    assert _weight_module().measure(root, base, []).lines == 151
+
+
+@pytest.mark.parametrize("tip", [None, "HEAD"])
+def test_a_file_marked_before_a_picture_and_wide_text_count_no_line(
+    tmp_path: Path, tip: str | None
+) -> None:
+    """The mark that stood before is the project's word: a generated file written anew would owe the
+    full closing review each time."""
+    root, _ = _seeded(tmp_path)
+    _write(root, ".gitattributes", "*.gen.ts binary\n")
+    _write(root, "src/api.gen.ts", _numbers(600))
+    base = _committed(root)
+    _write(root, "src/api.gen.ts", _numbers(600, 2))
+    (root / "src" / "a.png").write_bytes(b"\x89PNG\0\0" + b"\n" * 400)
+    (root / "src" / "wide.py").write_bytes((_numbers(200)).encode("utf-16"))
+    _write(root, "src/a.py", "a = 2\n")
+    _committed(root)
+    size = _weight_module().measure(root, base, [], tip)
+    assert (size.lines, size.top) == (2, "src/a.py")
+    assert "src/api.gen.ts" in size.tried, "the reader's list still sees its name"
+
+
+def test_a_file_whose_mark_the_change_takes_away_counts_its_lines(
+    tmp_path: Path,
+) -> None:
+    """Beside a picture, for which git is asked again by the marks of the base."""
+    root, _ = _seeded(tmp_path)
+    _write(root, ".gitattributes", "src/big.py binary\n")
+    _write(root, "src/big.py", _numbers(200))
+    base = _committed(root)
+    (root / ".gitattributes").unlink()
+    _write(root, "src/big.py", _numbers(200, 2))
+    (root / "src" / "a.png").write_bytes(b"\x89PNG\0\0")
+    _committed(root)
+    # `v0 = 0` is the same in both; the mark's own line went.
+    assert _weight_module().measure(root, base, []).lines == 2 * 199 + 1
+
+
+def test_many_pictures_cost_git_one_question_more(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Git is started once for all of them: one start a picture would be minutes on a slow computer."""
+    root, base = _seeded(tmp_path)
+    weight = _weight_module()
+    starts: list[int] = []
+    for count in (0, 1, 20):
+        for n in range(count):
+            (root / f"{n}.png").write_bytes(b"\x89PNG\0\0")
+        _write(root, "src/a.py", f"a = {count}\n")
+        _committed(root)
+        trace = tmp_path / f"trace-{count}.json"
+        monkeypatch.setenv("GIT_TRACE2_EVENT", str(trace))
+        weight.measure(root, base, [])
+        monkeypatch.delenv("GIT_TRACE2_EVENT")
+        starts.append(trace.read_text(encoding="utf-8").count('"event":"start"'))
+    none, one, many = starts
+    assert none > 0 and (one, many) == (none + 1, none + 1), starts
+
+
 # --- who gets a second reader -------------------------------------------------------------------
 # The list of "The fresh reader", as far as a name or the size shows it (TC-19, TC-40): one planted
 # path for each word, and names that look alike and are none.
@@ -1485,6 +1580,8 @@ def _weight_module() -> ModuleType:
 
 _SIGN_IN = "sign-in or permissions"
 _AGENTS = "text that agents follow"
+_STARTS = "what starts by itself"
+_CHECKS = "settings of a check"
 _KINDS = [
     *(
         (f"src/{word}/a.py", _SIGN_IN)
@@ -1598,6 +1695,91 @@ _KINDS = [
     ("setup.py", "dependency files"),
     ("requirements/base.txt", "dependency files"),
     ("bun.lockb", "dependency files"),
+    # What decides what a check sees, and what starts something by itself
+    *(
+        (path, _CHECKS)
+        for path in (
+            "conftest.py",
+            "tests/conftest.py",
+            "app/tests/unit/conftest.py",
+            "pytest.ini",
+            ".pytest.ini",
+            "pytest.toml",
+            ".pytest.toml",
+            "tox.ini",
+            ".coveragerc",
+            "jest.config.js",
+            "vitest.config.ts",
+            "web/playwright.e2e.config.ts",
+            "ruff.toml",
+            ".ruff.toml",
+            "mypy.ini",
+            ".mypy.ini",
+            "tsconfig.json",
+            "web/tsconfig.build.json",
+            ".eslintrc",
+            ".eslintrc.json",
+            ".eslintignore",
+            "eslint.config.js",
+            ".golangci.yml",
+            ".golangci.yaml",
+            ".golangci.toml",
+            ".golangci.json",
+            ".semgrepignore",
+            ".gitleaksignore",
+            ".trivyignore",
+            ".gitattributes",
+            "src/.gitattributes",
+        )
+    ),
+    *(
+        (path, _STARTS)
+        for path in (
+            ".mcp.json",
+            ".codex/config.toml",
+            ".cursor/mcp.json",
+            ".vscode/mcp.json",
+            ".vscode/tasks.json",
+            ".gemini/settings.json",
+            # a link, or a repository of its own
+            ".claude",
+            ".codex",
+            ".cursor",
+            ".gemini",
+            ".vscode",
+        )
+    ),
+    ("REVIEW.md", _AGENTS),
+    ("docs/REVIEW.md", _AGENTS),
+    ("GEMINI.md", _AGENTS),
+    (".coderabbit.yaml", _AGENTS),
+    (".cursorrules", _AGENTS),
+    (".cursor/rules/a.mdc", _AGENTS),
+    (".cursor/BUGBOT.md", _AGENTS),
+    (".gitlab-ci.yaml", "pipeline and deploy"),
+    (".gitlab/ci/build.yml", "pipeline and deploy"),
+    ("azure-pipelines/build.yml", "pipeline and deploy"),
+    (".azure-pipelines/build.yml", "pipeline and deploy"),
+    ("Jenkinsfile.release", "pipeline and deploy"),
+    ("deploy.sh", "pipeline and deploy"),
+    ("scripts/deploy-all.ps1", "pipeline and deploy"),
+    ("scripts/deploy.bash", "pipeline and deploy"),
+    ("serverless.yml", "pipeline and deploy"),
+    ("serverless.yaml", "pipeline and deploy"),
+    ("fly.toml", "pipeline and deploy"),
+    *(
+        (path, "dependency files")
+        for path in (
+            ".npmrc",
+            "pnpm-workspace.yaml",
+            ".yarnrc.yml",
+            "bunfig.toml",
+            "uv.toml",
+            "pip.conf",
+            "renovate.json",
+        )
+    ),
+    ("db/changelog/001.sql", "a change of already stored data"),
     ("src/authorship.py", None),
     ("src/composer.py", None),
     ("docs/compose.md", None),
@@ -1609,6 +1791,21 @@ _KINDS = [
     ("src/labels.py", None),
     ("docs/setup.md", None),
     ("CHANGELOG.md", None),
+    ("src/conftest_helper.py", None),
+    ("src/tsconfig.py", None),
+    ("docs/review.md", None),
+    ("docs/REVIEW-notes.md", None),
+    ("docs/changelog/a.md", None),
+    (".vscode/settings.json", None),
+    ("config/tasks.json", None),
+    ("src/deploy.py", None),
+    (".gitlab/merge_request_templates/a.md", None),
+    # A page or a picture beside the migrations changes no data.
+    ("app/migrations/README.md", None),
+    ("db/migrate/schema.png", None),
+    ("db/migrate/plan.rst", None),
+    ("db/migrate/schema.SVG", None),
+    ("app/migrations/CLAUDE.md", _AGENTS),
 ]
 
 
@@ -1689,7 +1886,19 @@ def test_tc19_a_test_and_a_version_line_are_not_tried(tmp_path: Path) -> None:
         ("cloudbuild.test.yaml", "pipeline and deploy"),
         ("helm/values.test.yaml", "pipeline and deploy"),
         ("db/migrate/fixtures/seed.sql", "a change of already stored data"),
+        ("db/changelog/fixtures/seed.sql", "a change of already stored data"),
+        ("db/migrate/fixtures/schema.md", None),
         (".githooks/pre_push_test.sh", "hooks"),
+        ("fixtures/app/.npmrc", "dependency files"),
+        # A check's settings, also where the name or a folder says something else; test data is none.
+        ("web/tsconfig.spec.json", _CHECKS),
+        ("integration_tests/conftest.py", _CHECKS),
+        ("app/tests/migrations/conftest.py", _CHECKS),
+        ("tests/hooks/conftest.py", _CHECKS),
+        ("fixtures/app/tsconfig.json", None),
+        ("fixtures/app/tsconfig.spec.json", None),
+        ("fixtures/app/conftest.py", None),
+        ("testdata/conftest.py", None),
         ("x/skills/y/scripts/fixtures/page.md", None),
         ("fixtures/AGENTS.md", None),
         ("src/auth.test.ts", None),
@@ -1731,6 +1940,44 @@ def test_tc19_a_test_outside_a_test_folder_is_tried_and_one_inside_is_not(
         assert weight.reader_kinds(size) == [
             ("pipeline and deploy", "docker-compose.test.yml")
         ]
+
+
+def test_a_conftest_is_tried_in_a_test_folder_too_and_its_lines_do_not_count(
+    tmp_path: Path,
+) -> None:
+    """It decides which tests run. A test beside it, and a test's data of the same name, stay untried."""
+    root, base = _seeded(tmp_path)
+    weight = _weight_module()
+    for name in (
+        "tests/conftest.py",
+        "tests/test_export.py",
+        "tests/fixtures/hooks/conftest.py",
+        "tests/fixtures/app/tsconfig.json",
+    ):
+        _write(root, name, "x = 1\n" * 200)
+    untracked = weight.measure(root, base, [])
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "work")
+    committed = weight.measure(root, base, [], "HEAD")
+    for size in (untracked, committed, weight.measure(root, base, [])):
+        assert (size.tests, size.lines, size.tried) == (True, 0, ["tests/conftest.py"])
+        assert weight.reader_kinds(size) == [(_CHECKS, "tests/conftest.py")]
+
+
+def test_a_settings_file_on_one_line_is_tried_when_more_than_its_version_changed(
+    tmp_path: Path,
+) -> None:
+    """`.vscode/tasks.json` always holds a version: on one line with it a changed command was taken for a
+    version line. A version line of its own is the control."""
+    root, _ = _seeded(tmp_path)
+    weight = _weight_module()
+    one = '{"version": "2.0.0", "tasks": [{"label": "x", "command": "%s"}]}\n'
+    _write(root, ".vscode/tasks.json", one % "true")
+    _write(root, "package.json", '{\n  "version": "1.0.0",\n  "name": "a"\n}\n')
+    base = _committed(root)
+    _write(root, ".vscode/tasks.json", one % "false")
+    _write(root, "package.json", '{\n  "version": "1.0.1",\n  "name": "a"\n}\n')
+    assert weight.measure(root, base, []).tried == [".vscode/tasks.json"]
 
 
 def _prompts(tmp_path: Path, text: str) -> list[str]:

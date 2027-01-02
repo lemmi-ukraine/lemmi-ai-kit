@@ -10,7 +10,285 @@
 
 ---
 
+## 2027-01-02
+
+### SKILL-MODIFIED: the closing lines say when a second reader's pass names no changed file, and ask about a changed hook or rules file that the task did not name
+- **What:** `reader_state` and the new `beside_the_paths` in `close_state.py`, words only; one clause in Step 9 of `review-checklist.md`, one sentence in the brief of `fresh-context-review.md`; `tests/test_close_state_evidence.py` holds a finished task and takes its pieces away
+- **Why:** as in `CHANGELOG.md`, entry of this title. Found by taking one piece of evidence away at a time; baseline until then not measured
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title
+- **Files:** core: `post-task-review/` (`scripts/close_state.py`, `references/fresh-context-review.md`, `references/review-checklist.md`); `docs/upstream-sync.toml`, `tests/` (`test_close_state_evidence.py` (new), `test_close_state.py`, `test_settings.py`)
+- **Affected workflows:** `post-task-review`, at every finished close
+
+### SKILL-MODIFIED: the release check stops when a criterion got lost from the report
+- **What:** the header field `Criteria declared` and the condition C13 in the checker of `release-readiness`; without the field one more item among what was not checked; three pages follow
+- **Why:** as in `CHANGELOG.md`, entry of this title. Found by the same method; baseline until then not measured
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title: above all, it sees a lost row and no deceit
+- **Files:** qa: `release-readiness/` (`references/checker.md`, `references/intake.md`, `references/report-format.md`, `scripts/check_release_readiness.py` and its test)
+- **Affected workflows:** `release-readiness`, where the standard is read, where the report is written and at the gate
+
+### SKILL-MODIFIED: the page on building a check says what a verdict accounts for, and how a check is tried beyond its own cases
+- **What:** sections 1, 2, 4 and 16 of `fixture-design.md`; its closing section on why it is prose is gone
+- **Why:** as in `CHANGELOG.md`, entry of this title
+- **Limits:** no agent has tried the sentences
+- **Files:** core: `post-task-review/references/fixture-design.md`; `docs/upstream-sync.toml`
+- **Affected workflows:** whoever writes a checker, a guard or a gate
+
+### SKILL-MODIFIED: the closing report names a place beside each point for the person's own eyes, says each fact once, and says how the result is seen
+- **What:** the Output Format of `full-review.md`, and the start of its step 7c-extra
+- **Why:** as in `CHANGELOG.md`, entry of this title. Two other sentences fell to trials and are not built: a copy of the base for a check that fails (three of three agents knew an old fault from a fresh one with today's page), and how tests pass without proof (today's pages found all three shapes, three of three)
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title
+- **Files:** core: `post-task-review/references/full-review.md`; `docs/upstream-sync.toml`
+- **Affected workflows:** `post-task-review`, the report of the full closing review
+
+### SKILL-MODIFIED: what to look for when a package is raised, and a check that a merge waits for always starts
+- **What:** the line on new packages in Step 2 of `review-checklist.md`, the last paragraph of section 3 in `tests-by-area.md`, one sentence in the readme of the bundled search program
+- **Why:** as in `CHANGELOG.md`, entry of this title
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title
+- **Files:** core: `post-task-review/references/` (`review-checklist.md`, `tests-by-area.md`), `vendor/fff/README.md`; `docs/upstream-sync.toml`
+- **Affected workflows:** `post-task-review`, Step 2 of the full review; a project's CI files
+
+### SKILL-MODIFIED: which model a helper ran on is read from its transcript, and a reader settles the planted faults that an author calls harmless
+- **What:** one paragraph with a command in `reading-returns.md`, one sentence in note 2a of `fix-rounds.md`
+- **Why:** as in `CHANGELOG.md`, entry of this title. The first draft said that a helper never tells of another model, and its command also counted the models that a helper orders for helpers of its own; both were put right before the commit
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title
+- **Files:** orchestration: `orchestrate/references/reading-returns.md`; core: `post-task-review/references/fix-rounds.md`; `docs/upstream-sync.toml`
+- **Affected workflows:** `orchestrate`, when a return is read; `post-task-review`, when faults are planted
+
+### INFRA-MODIFIED: one line before the install shows whether `uv` will do, and a table leads from the words on a screen to what to do
+- **What:** the line in `README.md` and the guide, and in one row of the FAQ, held to `script_form.FORM` by `tests/test_first_hour.py`; the FAQ's table, whose messages that test finds in the strings of the files that print them (`_OURS`) or in a list with the speaker's name (`_OF_OTHERS`); the guide's "Two looks before you install", the request below "Check that it worked", the table of a team project's files; two last points in Step 6 of `kit-setup`; `NoBuild` and a second line in `fff.py`. Links to the README's first screen go to its title, because `tests/test_doc_references.py` takes headings alone, and the line stands below none.
+- **Why:** as in `CHANGELOG.md`, entry of this title
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title
+- **Files:** `README.md`, `docs/adoption-guide.md`, `docs/faq.md`; core: `kit-setup/SKILL.md`, `plugins/core/src/lemmi_ai_kit/fff.py`, both `plugin.json` files; `tests/test_first_hour.py` (new), `tests/test_fff.py`
+- **Affected workflows:** the install; `kit-setup`, in the last lines of its report
+
+### SKILL-MODIFIED: set-up ends with what to commit, and the FAQ helps somebody who sees no message at all
+- **What:** a point in Step 6 of `kit-setup` with `git status --short -uall -- .` and `git check-ignore -v`; three rows in the FAQ's table, whose form `tests/test_first_hour.py` holds (a symptom in bold, a command in the last cell)
+- **Why:** as in `CHANGELOG.md`, entry of this title
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title
+- **Files:** core: `kit-setup/SKILL.md`, both `plugin.json` files; `docs/faq.md`, `tests/test_first_hour.py`
+- **Affected workflows:** `kit-setup`, at the end of each run
+
+### INFRA-MODIFIED: the README says what this round of changes brought, and three pages lead to it
+- **What:** the README read whole against the joined branch at 4cd4e699; the pages of Core, QA and Python beside it; one sentence each in the guide, the FAQ and the card on skills
+- **Why:** as in `CHANGELOG.md`, entry of this title
+- **Files:** `README.md`, `docs/adoption-guide.md`, `docs/faq.md`, `docs/workflows.md`, `plugins/core/README.md`, `plugins/qa/README.md`, `plugins/python/README.md`, the `plugin.json` files of Core, QA and Python
+- **Affected workflows:** no skill
+
+### SKILL-MODIFIED: after a bug fix a script puts the old file back by its commit and says whether the new test would have caught the bug, and a version that is right too must leave every test green
+- **What:** `[[mutant]]` in the definitions file of `mutant_run.py` has the key `commit`, in place of `old`, `new` and `count`, and the kind `harmless`. `from_history` reads the old file before any run, without a fetch; `judge_old_file` counts only assertions and reads `new_tests` as the line between new and older tests; `must_stay_green` prints `harmless <id>: ...`. New lines: `old version`, `first message under` (the first line and, behind a test's own words, the last `assert` line), `not counted under`, `older tests fail under`, and `<g> of <n> harmless green` in the summary. No new JSON key. Standard output is UTF-8, and the definitions file is read as `utf-8-sig`. Note 2g of `fix-rounds.md` is new, and 2a leads there in place of the command and the list of keys.
+- **Why:** the version that was really wrong lies in the history, and nothing used it; a version that is right too had no word of its own.
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title
+- **Files:** core: `post-task-review/` (`scripts/mutant_run.py`, `references/fix-rounds.md`), `docs/upstream-sync.toml`, `tests/` (`test_mutant_run_versions.py` (new), `test_mutant_run.py`, `test_git_file_monitor.py`), both `plugin.json` files of Core
+- **Affected workflows:** `post-task-review`, after a bug fix, when a reader doubts a strict test, and in a round of fixes
+
+### SKILL-MODIFIED: two trials say how to write files of planted faults: small ones, and with the number at a boundary moved by one
+- **What:** two bullets in note 2g of `fix-rounds.md` and the record of both trials. Nothing of either became an option of `mutant_run.py`: workers inside it saved 47 % and small files save as much; a generator over changed lines found two missing tests at one place for 101 faults; one fault a line with the turned comparison first found none, a draw both.
+- **Why:** both ideas came out of an analysis of another tool, with a bar for each that was written down before the runs.
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title
+- **Files:** core: `post-task-review/references/fix-rounds.md`; `docs/research/2027-01-01-planted-faults-several-at-once-and-chosen.md` (new), `docs/upstream-sync.toml`, both `plugin.json` files of Core
+- **Affected workflows:** `post-task-review`, where somebody writes faults to try tests with
+
+### SKILL-MODIFIED: the look for keys lets a placeholder pass, names hidden characters in the files that agents follow, and reads a whole history once
+- **What:** `leak_check._STAND_IN_RE` is `_PLACEHOLDER_RE` of `extract_sessions.py`, and `_is_stand_in` judges the whole password up to the last `@`; `look_through` gives places and stand-ins, so `reasons`, `places` and `preflight` change together. `commit_keys._FOLLOWED` and `_IGNORABLE` are the copies of `AGENT_TEXT` (`review_weight.py`) and `DEFAULT_IGNORABLE` (`scan_hidden_text.py`), each held equal by a test; `_is_ordinary` is Core's own list. `look(history=True)` walks `--branches --tags --remotes HEAD` in steps of 200 and names a step that git does not answer. The first page of `post-task-review` has 8,650 bytes, 47 more.
+- **Why:** the plan's own list of ordinary characters would have named 584 of the 978 honest lines, every line in Khmer among them, and the info sign; it was tried before it was built.
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title
+- **Files:** core: `plugins/core/src/lemmi_ai_kit/` (`leak_check.py`, `commit_keys.py`, `cli.py`), `plugins/core/skills/` (`commit-message/SKILL.md`, `kit-setup/SKILL.md`, `kit-setup/references/team-project.md`, `post-task-review/SKILL.md`), `plugins/core/README.md`; `docs/` (`faq.md`, `working-as-a-team.md`, `working-on-the-kit.md`, `upstream-sync.toml`), `tests/` (`test_leak_check_hidden_text.py` (new), `test_leak_check_command.py`, `test_leak_check_dev_addresses.py`, `test_leak_check_queries.py`, `test_team_project.py`)
+- **Affected workflows:** `commit-message`, before each commit; `post-task-review`, at the close; `kit-setup`, after the first set-up; the gate before a team project is published
+
+### INFRA-MODIFIED: the shell guard can refuse a commit or a push that skips a git hook
+- **What:** `_skipped_hooks` reads the command's words and then `.git`, `commondir` and `config` of the repository itself, with the bounded readers of the kit-project block; `judge` gets the folder of the shell from the payload's `cwd`. Limits in the header: `skipped-other-command`, `skipped-by-a-switch`, `skipped-folder-not-known`, `skipped-hook-not-seen`, and refused for nothing `skipped-idle-hook`. Part 2 of the suggestion, a command that would print a key, waits for the second count of suggestion 30.
+- **Why:** who asks git which hooks are installed starts a program before each shell call, which a guard must not do.
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title
+- **Files:** core: `plugins/core/hooks/gate_shell_prefix.py`, `plugins/core/README.md`, `plugins/core/skills/task-learnings/scripts/` (`extract_sessions.py`, `test_extract_sessions.py`); learning: `session-retrospective/references/extractor-output-schema.md`; `docs/upstream-sync.toml`, `tests/test_gate_shell_prefix.py`
+- **Affected workflows:** every session in a project that sets the key; `session-retrospective`, in its counts of refused calls
+
+### INFRA-MODIFIED: `hook-check` says when your agent client last called the guards, and a guard that refuses everything is no longer confirmed
+- **What:** `leave_a_line` stands in both guards between `# --- hook log: begin ---` and `end`, held equal by a test, and runs after the answer is out; `decide` hands it the folder, the session and the outcome. `hook_check.last_calls` reads the log, the one before it and the ledger; `started_in` takes `PWD` where `uv run --directory` moved the command. The module ceilings of the guards did not move.
+- **Why:** silence had three meanings: nothing to say, failed, and no longer called.
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title
+- **Files:** core: `plugins/core/hooks/` (`gate_learnings_drain.py`, `gate_shell_prefix.py`), `plugins/core/src/lemmi_ai_kit/` (`hook_check.py`, `cli.py`), `plugins/core/README.md`; `docs/working-on-the-kit.md`, `tests/` (`test_hook_log.py` (new), `test_hook_check_command.py`, `test_hook_registration.py`)
+- **Affected workflows:** every session with Core on, which leaves the lines; whoever runs `hook-check` after an update
+
+### SKILL-MODIFIED: a skill's saved test cases run before a change and after it, with a price, a cap and a rule for "better"
+- **What:** in `skill-patterns.md`, "Eval Methodology": a tag in the example case, a paragraph on `guard` and `measure`, and a new part "Before a change and after it" with seven steps, in place of the single line and its notes; the sentences on runs that nobody graded are its step 6. In `skill-creator/SKILL.md`: steps 7 and 8 of Phase 5, and one line under "When This Skill Activates". A new test runs the printed copy and holds the cap and the results folder of each printed line.
+- **Why:** the standing rule for a later edit ran no saved case, and the printed line had neither a cap nor a results folder of its own.
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title: above all, no such pair of runs was made
+- **Files:** `plugins/skill-authoring/skills/skill-creator/SKILL.md`, `plugins/skill-authoring/skills/skill-creator/references/skill-patterns.md`, `tests/test_saved_case_runs.py`, `docs/upstream-sync.toml`, `CHANGELOG.md`, `.ai/ai-changelog.md`, both `plugin.json` files of Skill Authoring
+- **Affected workflows:** `skill-creator`, Phase 5; `skill-creation-workflow`, Phase 8, where a trigger case is saved
+
+### SKILL-MODIFIED: a test plan says who has seen the real service do what its stand-in claims, and no fallback in the code hides a call to the outside
+- **What:** `design-techniques.md` gets the part "What a stand-in claims", a row for odd values and one case of draws between the edges; `harness-contract.md` prints the network guard, which `SKILL.md` of `test-conventions` links; `tests/test_network_guard_example.py` runs it out of the page
+- **Why:** as in `CHANGELOG.md`, entry of this title. Keys, inputs and outputs of the trials: `.specs/adopt-test-forms/research/`, local
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title
+- **Files:** qa: `test-planner/references/design-techniques.md`; python: `test-conventions/` (`SKILL.md`, `references/harness-contract.md`); `tests/test_network_guard_example.py`, `docs/upstream-sync.toml`, both `plugin.json` files of QA and Python
+- **Affected workflows:** `test-planner`, Step 2; `test-conventions`
+
+### SKILL-MODIFIED: the review of a product's prompt asks about the code around the call when a change touches it, and a test run that broke off still counts for what it had done
+- **What:** `prompt-review.md` gets section 3, "The code around the call", and the old section 3 is 4; `model-behaviour-cases.md`, section 5, one sentence becomes a point of its own and is corrected
+- **Why:** as in `CHANGELOG.md`, entry of this title
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title
+- **Files:** core: `post-task-review/references/prompt-review.md`; qa: `test-planner/references/model-behaviour-cases.md`; `docs/upstream-sync.toml`, both `plugin.json` files of Core and QA
+- **Affected workflows:** `post-task-review`, step 7c-extra; `test-planner`
+
+### RULE-ADDED: the rules that set-up seeds say what to do with code from outside and with an act that got no answer
+- **What:** three new lines of the seeded `AGENTS.md` and one that says more: a look before a new package, an installer from an address or an MCP server; an act without an answer; a yes before places outside the project that run or open something later; text from outside only through a variable in a CI step, no secret beside a fork's files, an exact version for a fetched tool. The new page `references/code-from-outside.md` of `post-task-review` with a line in its checklist; a table of the four lines on the page for 1.6.0.
+- **Why:** as in `CHANGELOG.md`, entry of this title. Two sentences fell to a trial: that each project rule names what holds it changed nothing in a later session, and that a limit in a request is kept changed nothing for the better in eight runs and made three of four write files that nobody had asked for.
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title: above all, two requests on two models of one maker.
+- **Files:** core: `assets/templates/AGENTS.md`, `post-task-review/references/` (`code-from-outside.md` (new), `review-checklist.md`); `docs/migrating-to-1.6.0.md`, `docs/upstream-sync.toml`, `tests/test_lines_to_copy.py` (new)
+- **Affected workflows:** every session in a project that set-up seeds from now on; `post-task-review`, Step 2 of the full review
+
+### SKILL-MODIFIED: a bug is cut down to what it needs, a review rule says how to try it, and a merge names the commit that was reviewed
+- **What:** `templates/task.md` (fewest steps, newest version of somebody else's program), `review-rules.md` (the field `Check:`, and since when a rule counts), `git-stacked-pr-workflow.md` (own lines against what the base changed, `--match-head-commit`).
+- **Why:** as in `CHANGELOG.md`, entry of this title.
+- **Files:** core: `assets/ai/` (`git-stacked-pr-workflow.md`, `review-rules.md`, `templates/task.md` with its copy in `.ai/templates/`); `docs/migrating-to-1.6.0.md`, `tests/test_review_rules_form.py` (new)
+- **Affected workflows:** every task filed from the form; the reviews that read a team's rules; the page on stacked pull requests
+
+### SKILL-MODIFIED: a change that was split is compared with the whole, and a layer that is merged alone has a run of its own
+- **What:** a last section in `layer-mechanics.md` of `stacked-pr-planner` with two commands, and one point under "Merging a stack" on the page on stacked pull requests.
+- **Why:** as in `CHANGELOG.md`, entry of this title. The plan's own comparison, with the tree of the commit before the split, gave two ids on a newer trunk with nothing lost.
+- **Files:** orchestration: `stacked-pr-planner/references/layer-mechanics.md`, `orchestrate/references/limit-recovery.md`; core: `assets/ai/git-stacked-pr-workflow.md`; `docs/upstream-sync.toml`, `tests/test_stacked_pr_planner_layer_wording.py`
+- **Affected workflows:** `stacked-pr-planner`; the page on stacked pull requests
+
+### SKILL-MODIFIED: which run of a check counts, whose approval counts, and a try of the lock, as GitHub's own pages have them
+- **What:** the point on the newest run in `git-stacked-pr-workflow.md`, two parts of `protect-the-team-project.md`, one point of `docs/sharing-usage-with-a-team.md`.
+- **Why:** as in `CHANGELOG.md`, entry of this title.
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title: above all, nothing was tried on GitHub.
+- **Files:** core: `assets/ai/git-stacked-pr-workflow.md`, `kit-setup/references/protect-the-team-project.md`; `docs/sharing-usage-with-a-team.md`
+- **Affected workflows:** the page on stacked pull requests; `kit-setup`; a team's usage check in CI
+
+### SKILL-MODIFIED: a second agent also reads a change of what a check sees, of what starts by itself and of what a review bot reads
+- **What:** `READER_KINDS` of `review_weight.py` has two kinds more, `settings of a check` and `what starts by itself`, and more names in four others; `tried_by_name` says on which changed paths the list is tried, and in a test folder that is `conftest.py` alone; the first page has a point on a weakened or silenced test or check and on a new call that starts a program, or runs text or data as code
+- **Why:** of 50 such names none owed a reader, and a hook in `conftest.py` that took a test out of every run closed with "no reader owed"
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title
+- **Files:** `plugins/core/skills/post-task-review/` (`SKILL.md`, `scripts/review_weight.py`, `references/effort-weights.md`), `docs/faq.md`, `docs/upstream-sync.toml`, `tests/test_review_weight.py`, `tests/test_close_state.py`, both Core `plugin.json` files
+- **Affected workflows:** `post-task-review`, at the close of a small task
+
+### SKILL-MODIFIED: the list of a change's facts finds where the work began, says when there is nothing to compare, and names tests that are gone and checks that were silenced
+- **What:** `review_core.py` has no fixed default for `--base` (`_where_head_left`), stops behind section 1 where nothing differs and no `--symbol` is given, and prints in section 7 the lines `tests gone or renamed` and `silenced`; `review_weight.measure` asks git once more, by the `.gitattributes` of the base, for files that it shows without a count
+- **Why:** an unchanged or wholly committed tree read as a clean review, and the list named neither a deleted test nor a silenced check
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title
+- **Files:** `plugins/core/skills/post-task-review/` (`scripts/review_core.py`, `scripts/review_weight.py`, `references/full-review.md`, `references/effort-weights.md`), `docs/upstream-sync.toml`, `tests/test_review_core.py`, `tests/test_review_core_test_changes.py`, `tests/test_review_weight.py`, both Core `plugin.json` files
+- **Affected workflows:** `post-task-review`, in the output and the exit code of its script
+
+### SKILL-MODIFIED: the closing lines say which checks ran, on which files, and which marked check has no record
+- **What:** `gate_run.py start` and `end` write one record a run into `.ai/tmp/checks/<slug>/` (form version 1: commit and content ids, no machine path but one in the command or in the last line), in the project that `close_state.checks_place` names; `gate_run.marked` and `belongs` read the marks and match them, `lines_of` and `close_state.check_state` print; `report_place` asks `_kp_own`; `mutant_run.py` has the lines `judged:` and `to come:` and no new JSON key.
+- **Why:** pages asked a session to save a check's result by hand and to compare the files from memory; no program did either.
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title
+- **Files:** core: `post-task-review/` (`SKILL.md`, `scripts/`: `gate_run.py` (new), `close_state.py`, `mutant_run.py`; `references/`: `recording-checks.md` (new), `effort-weights.md`, `reading-gate-output.md`, `review-checklist.md`), `assets/templates/AGENTS.md`; `docs/migrating-to-1.6.0.md`, `docs/upstream-sync.toml`, `tests/` (`test_gate_run.py` (new), `test_close_state_checks.py` (new), `test_close_state.py`, `test_mutant_run.py`, `test_settings.py`), both `plugin.json` files of Core
+- **Affected workflows:** `post-task-review`, at each check that is run for a close and in the closing lines of every finished task; a run of planted faults
+
+### INFRA-MODIFIED: a run of the kit's own tests starts with an empty home, a test that hangs ends and is named, and CI says which skip nobody expected
+- **What:** `pytest_sessionstart` in `tests/conftest.py` (the stop, uv's folders, the home, `PERSONS_HOME` for the two places that have to know the person's own), `_SKIPS_IN_CHECKS` and the verdict on skips in the count at the end, `pytest_handlecrashitem`, which takes a test that ended its process out of xdist's queue, so that it is not tried again; `timeout = 1200` and `pytest-timeout` in `pyproject.toml`; in the root `conftest.py` the summary line on a folder that stays, and a second try at what Windows refuses because it is read-only. `tests/test_run_start.py` runs planted suites with a copy of both files, in one process and side by side.
+- **Why:** a person's settings decided two tests, a hang had no name, and nobody reads the names of skipped tests in a green log.
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title: above all, macOS and GitHub have seen nothing of it.
+- **Files:** the same as there
+- **Affected workflows:** every run of the kit's own tests; a brief for a worker may name a `--basetemp` folder that nobody else uses, since each run empties it
+
+### INFRA-MODIFIED: a slow test of the kit shows where it stands, each test puts the environment back, and the reads of a list are counted in place of timed
+- **What:** `faulthandler_timeout = 300`; the autouse fixture `_environment_put_back`; `CountedReads`, used first on `_skip_prefixes` of `gate_shell_prefix.py`.
+- **Why:** the limit for each test ends a hang after twenty minutes and says nothing before.
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title.
+- **Files:** the same as there
+- **Affected workflows:** every run of the kit's own tests
+
+### INFRA-ADDED: three helpers for the kit's own tests: what a measurement ran on, a stand-in for a program on Windows too, and the other names of a folder
+- **What:** `run_context.py` (`Measurement`, and a command), `stand_in.py` (`stand_in`, `handing_on`, `older_git`), `spellings.py` (`other_names`, `link_to`), each with tests of its own; the guide names them where it speaks of records and of writing tests.
+- **Why:** each test and each record did this by hand, for the one system its author had.
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title.
+- **Files:** the same as there
+- **Affected workflows:** whoever writes a test or a record of times for the kit
+
+### INFRA-ADDED: a new pause, a wait without an end and a limit on the wall's clock are refused in the kit's own tests
+- **What:** `tests/test_waits.py`, marked `whole_surface`, with a table for each of the three kinds.
+- **Why:** the rule stood in a skill for users and nowhere for the kit's own suite.
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title.
+- **Files:** the same as there
+- **Affected workflows:** whoever writes a test for the kit: a span of time in a test's own process is read with `time.process_time()` or counted
+
+### INFRA-MODIFIED: the Windows and macOS test runs use every processor of their machine
+- **What:** `pytest -v -n logical --dist loadfile` in the step `Tests (pytest)` of the job `portability`; four plants of `_PYTHON_PLANTS` rebuilt from the new line; three places of "The portability report" in the guide
+- **Why:** the Windows cell took about two hours in one process, and GitHub gives no log of a failed gate before the slowest cell ends
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title
+- **Files:** `.github/workflows/ci.yaml`, `tests/test_ci_workflow_policy.py`, `tests/test_cite_check.py`, `docs/working-on-the-kit.md`
+- **Affected workflows:** every CI run of this repository
+
+### INFRA-ADDED: once a week the kit asks for known holes in its pinned packages, compares the bundled program's digests with its maker's, and installs its packs
+- **What:** `weekly.yaml` with the jobs `pins` and `install`; `holes`, `digests` and `main` in `tests/outside_pins.py`; the rule `_clock_findings` with 14 plants, `test_each_file_that_the_weekly_run_looks_at_starts_it` and `test_the_installed_copy_is_used_by_the_words_that_its_users_get`; the section "The weekly run" in the guide; `AGENTS.md`, `publish.py`, the help of `publish-check` and the set-up skill say that Claude Code 2.1.358 reads a pack in place when its source is a local folder, so the clone that one installs from has to stay
+- **Why:** nothing looked at what can go bad here with no change here
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title
+- **Files:** `.github/workflows/weekly.yaml`, `tests/outside_pins.py`, `tests/test_outside_pins.py` (new), `tests/test_ci_workflow_policy.py`, `.github/dependabot.yml`, `docs/working-on-the-kit.md`, `CONTRIBUTING.md`, `AGENTS.md`, `plugins/core/vendor/fff/README.md`, `plugins/core/src/lemmi_ai_kit/` (`publish.py`, `cli.py`), `plugins/core/skills/kit-setup/SKILL.md`, both Core `plugin.json` files
+- **Affected workflows:** maintenance of this repository
+
+### SKILL-MODIFIED: the Bruno commands let no package run an install script
+- **What:** `--ignore-scripts` in the three `npx` lines of `bruno-collection.md`, a bullet that says why, and the same line in `SECURITY.md`
+- **Why:** the pin covers the CLI only, and one of its 520 packages has an install script today
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title
+- **Files:** `plugins/core/skills/post-task-review/references/bruno-collection.md`, `SECURITY.md`, `docs/upstream-sync.toml`, both Core `plugin.json` files
+- **Affected workflows:** `spec-driven-dev` and `post-task-review`, in a project with a Bruno collection
+
+### INFRA-MODIFIED: no script or command of the kit starts the programs that a repository names to watch its files and to check signatures
+- **What:** every place in a shipped Python file that starts git has `-c core.fsmonitor=`, in the hooks' spelling: new in eight skill scripts and four support commands, and in the two open helpers of `check_report.py` and `usage_check.py`. `git_objects.py` and `service_index.py` had another spelling. Every `git log` and `git reflog show` has `--no-show-signature`, new in `checks.py`, `audit_cleanup_targets.py` and `review_weight.py`. `tests/test_git_file_monitor.py` finds the places and holds the list of the few that need none, each with its reason and, where a stranger's repository is asked, a run that shows it. The fetch of missing objects stays on in all twelve, decided script by script in the head of that test.
+- **Why:** the setting lies in the repository, and in one that named a program each of the twelve started it; one that named no changed file hid an edit from the closing review.
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title: above all, a content filter, a text conversion, a git hook or the fetch of a missing object can still start a program from some of them.
+- **Files:** core: `post-task-review/scripts/` (`review_core.py`, `mutant_run.py`, `review_weight.py`), `branch-switch/scripts/pre_switch_backup.py`, `plugins/core/src/lemmi_ai_kit/` (`checks.py`, `cite_check.py`, `git_objects.py`, `publish.py`, `service_index.py`, `usage_check.py`, `usage_share.py`); learning: `learning-consolidator/scripts/` (`buffer_table.py`, `drain_audit.py`), `session-retrospective/scripts/` (`check_report.py`, `memory_routing_join.py`); orchestration: `initiative-cleanup/scripts/audit_cleanup_targets.py`, `parallel-session-safety/scripts/landing_gate.py`; `SECURITY.md`, `docs/working-on-the-kit.md`, `docs/upstream-sync.toml`, `tests/test_git_file_monitor.py` (new), `tests/test_checks.py`, `tests/test_publish.py`, `tests/test_review_core.py`, `tests/test_shared_branch.py`
+- **Affected workflows:** `post-task-review`, `branch-switch`, `parallel-session-safety`, `initiative-cleanup`, `learning-consolidator`, `session-retrospective`
+
+### INFRA-MODIFIED: a command that rewrites one of your files stops when that file was saved meanwhile
+- **What:** `write_whole` takes the bytes that its caller read (`was`) and raises `ChangedMeanwhile` when the file holds others, is gone or is there where none was; each command turns that into exit 2 and the advice to run again. `service-index` takes the bytes before the search whose rows it goes by, and `scaffold` holds its run to the first look that named what it replaces. Both look at every file before their first write (`workspace.refuse_changed`, `stop_if_changed`). The new copy is opened for its owner alone and gets the old rights before its text.
+- **Why:** the rows of the team map were read long before the write, and the file once more right before it, so an edit in between was lost without a word.
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title: above all, the instant between the last look and the swap stays open.
+- **Files:** core: `plugins/core/src/lemmi_ai_kit/` (`whole_file.py`, `workspace.py`, `service_index.py`, `team_project.py`, `progress_page.py`, `accepted_findings.py`, `spec_check.py`, `brief_check.py`, `scaffold.py`, `cli.py`); `docs/working-on-the-kit.md`, `tests/test_saved_meanwhile.py` (new), `tests/test_whole_file.py`, `tests/test_scaffold.py`
+- **Affected workflows:** `kit-setup`, where it seeds a project, writes the team map or the workspace folder's rules; `team-progress`, where it builds the page of the tasks
+
+### SKILL-MODIFIED: a plan says what a refusal leaves as it was, what each entry point refuses and what the design takes for granted
+- **What:** titles of scenarios and use cases are promises, a refusal ends with what is exactly as it was before or, where nothing is written, with what the caller does not get, and what is left out says later or not planned (`requirements.md`, `spec.md`, `requirements-guide.md`); one table for every entry point, each refusal with its scenario, and a risk row for what a design takes for granted (`design.md`, `spec.md`, `design-guide.md`); a phase ends by ids, and `spec-check` runs at the close too (`tasks.md`, `phased-execution.md`, `multi-service.md`); a tool's limit needs a proof, and a trial has a place and a limit (`spec-driven-dev` Step 1.5, `ai-docs-lookup` Step 0); an optional look at other products (`product-brief`); how much of a source was read (`manifest-schema.md`, `research-source-claim`, `orchestration.md`).
+- **Why:** as in `CHANGELOG.md`, entry of this title.
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title: above all, one session has written one plan from the shorter form, and none from the longer ones.
+- **Files:** core: `assets/ai/templates/` (`tasks.md`, `requirements.md`, `design.md`, `spec.md`) with their copies in `.ai/templates/`, `plan-critic/references/requirements-guide.md`, `ai-docs-lookup/SKILL.md`; planning: `spec-driven-dev/` (`SKILL.md`, `references/`: `design-guide.md`, `multi-service.md`, `phased-execution.md`), `product-brief/SKILL.md`; research: `research-source-planner/references/manifest-schema.md`, `research-source-claim/` (`SKILL.md`, `assets/consumer-prompt-block.md`), `parallel-deep-research/` (`SKILL.md`, `references/orchestration.md`); `tests/test_overview_templates.py`, `SECURITY.md`, `docs/upstream-sync.toml`, both `plugin.json` files of Core, Planning and Research
+- **Affected workflows:** `spec-driven-dev`, in every document it writes and at the close; `plan-critic`, which reads the guide; `product-brief`; `ai-docs-lookup`; `research-source-planner`, `research-source-claim` and `parallel-deep-research`
+
+### SKILL-MODIFIED: a change cannot steer the reader who judges it, and that reader's brief has a file of its own
+- **What:** the brief of the second reader moves from the first page of `post-task-review` into `references/reader-brief.md`; the page keeps the message that starts the reader, in a fence with one line for each thing the session fills in, and has 8,326 bytes, 373 under the most that its test allows. The line on the report names the places in the order in which `close_state.py` looks. The brief gains a paragraph on text under review and one on what the reader may run, both quoted word for word in `fresh-context-review.md`; the list of changed files comes before the rules, with what a wrong base looks like; and a section on `.ai/review-rules.md` as it stood before the change, to which `full-review.md` leads. That section stands in `reading-the-change.md` of `pr-review-concise` too, because no pack links into another; `scout-review` and `branch-diff-review` lead there, and the latter says which ref is the base. `reading-the-change.md` also asks of an edit to a reviewer's instructions or settings in which direction it goes. Four phrases of the brief that were cut for the page's size have their longer words back. `tests/test_reader_brief.py` holds the message's lines to those the brief explains and the copies to each other, runs the printed commands in seven made-up projects, and gives `close_state.py` a report at the place and with the verdicts that the two pages ask for.
+- **Why:** one branch can change the code and the rules that judge it, four of six places did not say which version counts, and the most used brief said nothing of orders inside the text. The page was full, and later changes want words there. A fresh reviewer of the first version found that a project without `.ai/` got no place for its report and that "act it out" stood without a limit.
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title: above all, one agent has read one made-up change with the new brief.
+- **Files:** core: `post-task-review/` (`SKILL.md`, `references/`: `reader-brief.md` (new), `fresh-context-review.md`, `full-review.md`, `effort-weights.md`); orchestration: `scout-review/SKILL.md`, `branch-diff-review/SKILL.md`, `pr-review-concise/references/reading-the-change.md`; `docs/upstream-sync.toml`, `tests/test_reader_brief.py` (new), both `plugin.json` files of Core and Orchestration
+- **Affected workflows:** `post-task-review`, at a small task that owes a reader, before Step 1 of the full review and in a review by a fresh agent; `scout-review`, where it builds the review profile; `branch-diff-review`, at its third step; `pr-review-concise`, for the rules of a workspace and for an edit of a reviewer's instructions
+
+### INFRA-MODIFIED: a `uv` that cannot do its job no longer blocks every edit and shell call, and a test holds how much one start of each hook loads
+- **What:** in `hooks/hooks.json` the two `PreToolUse` lines end with `exit 0`; the other four keep `exit $LASTEXITCODE`, because their events cannot block and the one at a session's start is where the terminal can show a broken `uv`. A person sees the error there if `uv` gives up within the hook's 10 seconds. They do not see it in the VS Code panel, in a forked session, in a session that is open when `uv` breaks, or on Windows without Git Bash when `uv` is missing: the pages say so and send them to `hook-check`. `tests/test_hook_registration.py` holds each ending to its event and each handler to its exact keys, runs the stand-in `uv` that exits 2 in PowerShell too, asks the launcher's exit code of a line that passes it on, and has a ceiling on the modules that one start loads beside each script's name (`_LOADS`), for the learnings guard with a shell call and an edit; `tests/test_gate_agent_launch.py` has the one of Orchestration's gate. The README's part on registration is split: how a command ends, and when `uv` does not work. A new section beside the shell-prefix hook holds the time that the two guards took.
+- **Why:** before a tool call the host reads exit 2 as a refusal, and a `uv` that finds no Python, cache or configuration it can use ends with 2, before the launcher can check anything.
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title: above all, the guards guard nothing while `uv` does not work, often nothing shows it, the VS Code panel was read and not tried, and the times are from one busy Windows computer.
+- **Files:** core: `plugins/core/hooks/hooks.json`, the header text of `gate_shell_prefix.py`, `nudge_learnings_drain.py` and `remind_readme_reads.py` beside it, `plugins/core/README.md`; orchestration: `plugins/orchestration/README.md`; `README.md`, `SECURITY.md`, `docs/adoption-guide.md`, `docs/faq.md`, `tests/` (`script_form.py`, `test_gate_agent_launch.py`, `test_hook_check_command.py`, `test_hook_registration.py`, `test_interpreter_traps.py`), both `plugin.json` files of Core and Orchestration
+- **Affected workflows:** no skill; the hooks before each edit and shell call, and whoever changes a hook script, whose start is now counted
+
+### INFRA-MODIFIED: a new push ends the older CI run of its pull request, the job `checks` has a time limit, and CI works with one named version of uv and of the builder
+- **What:** `.github/workflows/ci.yaml` gets a `concurrency:` block (the group by the pull request's number, else by the run's id; only a pull request's run cancels), `timeout-minutes` on the job `checks` and a shorter one on its test step, `persist-credentials: false` on all three checkouts, and uv's version in the top-level `env:`, read by all three set-up steps; `[build-system] requires` in `pyproject.toml` names `hatchling==1.33.0`. `tests/test_ci_workflow_policy.py` gains a small reader of GitHub's expressions (names, strings, `!`, `==`, `!=`, `&&`, `||`, brackets, and the status functions in an `if:`) that refuses every other form, and seven checks with their plants, one of them for a `uv.toml`. In `ci.yaml` an `env:` of a job or a step is written as a block with plain names, or the check of uv's version refuses the file. A change that adds a step which chooses extends its rule on conditions, and one that adds an event to `on:` plants runs of it first. Two open predictions in `.ai/improvement-hypotheses.md` that count a pull request's first CI run get a dated note.
+- **Why:** a superseded run went on for hours, a hang had no limit but GitHub's, and two tools came in whatever version was the newest.
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title: above all, nothing of this has run on GitHub yet.
+- **Files:** `.github/workflows/ci.yaml`, `pyproject.toml`, `tests/test_ci_workflow_policy.py`, `docs/working-on-the-kit.md`, `.ai/improvement-hypotheses.md`
+- **Affected workflows:** every CI run of this repository, and each local `uv sync`; nothing an adopter installs
+
+### SKILL-MODIFIED: three scripts of the closing review write out the control characters in what they print, so that no file name acts on the terminal
+- **What:** `mutant_run.py`, `review_core.py` and `probe_checker.py` pass each name, argument, line of a file and message of another program through `harmless` before they print it. Each holds a copy of this function, held equal by `tests/test_harmless_output.py`. It asks for the characters a terminal acts on, not `str.isprintable`, which is false for the joiners and wide spaces of other languages too. The `--json` file of `mutant_run.py` keeps the text itself, and `review_core.py` prints a message of git's over several lines on one. Its `--plan` reads a path with those escapes back, because the report tells people to copy one into the plan: only where the text as it stands names nothing and this reading names something, since a path typed with backslashes can look the same.
+- **Why:** these three printed test ids, file names and messages with no such step, and a terminal acts on a control character in them.
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title: above all, `close_state.py` still prints one kind of path as it was given.
+- **Files:** core: `post-task-review/scripts/` (`mutant_run.py`, `probe_checker.py`, `review_core.py`), both `plugin.json` files; `docs/upstream-sync.toml`, `tests/test_harmless_output.py` (new), `tests/test_mutant_run.py`, `tests/test_probe_checker.py`, `tests/test_review_core.py`
+- **Affected workflows:** `post-task-review`, in the output of three of its scripts and in the plan file that `review_core.py` reads
+
+### INFRA-MODIFIED: a check that found nothing to read says so and no longer ends as passed, and the session reader follows a moved settings folder
+- **What:** `lint handoffs`, `changelog`, `hypotheses` and `learnings` end in `NOTHING TO CHECK`, exit 0, where they found no hand-off or no entry, and `lint all` names such parts above its verdict (`_LintRun.nothing`, `_lint_exit`; the logs decide by `checks.holds_an_entry`, the store by the number of entries it prints, and a hand-off folder that cannot be listed is named as such by `checks.handoff_listing_problem`); a NOTE for a status `blocked` without a reason (`_blocked_note`, which takes the lines that belong to the `Blocked on:` point from `_blocked_reason`); `usage table` counts the keys it read as 0 for their shape (`_Reader.unread`), those of the older records that Mandated skills reads included (`_unread_keys`), and prints their number in Coverage; `extract_sessions.py` takes the session folder from `CLAUDE_CONFIG_DIR` when that is set (`_projects_dir`), held equal to the memory hook's `config_dir` by a test. `tests/conftest.py` drops the variable, so that no test reads the sessions of whoever runs it.
+- **Why:** `LINT PASSED` over nothing, a key of another form read as 0 and a look into the old folder each made an empty answer look like a clean one.
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title: above all, no exit code changed, and no session was run with a moved settings folder. An older record adds all its keys that could not be read to the number, not only those of the mandated skills.
+- **Files:** core: `plugins/core/src/lemmi_ai_kit/` (`cli.py`, `checks.py`, `usage_report.py`), `task-learnings/` (`SKILL.md`, `scripts/extract_sessions.py`, `scripts/test_extract_sessions.py`), `post-task-review/references/claim-boundaries.md`; learning: `session-retrospective/` (`SKILL.md`, `references/extractor-output-schema.md`, `references/kit-usage.md`); `tests/` (`conftest.py`, `test_checks.py`, `test_evidence_discipline_wording.py`, `test_handoff_anchor_classes.py`, `test_learnings_store.py`, `test_usage_report.py`), `docs/working-on-the-kit.md`, `docs/upstream-sync.toml`, both `plugin.json` files of Core and Learning
+- **Affected workflows:** whoever runs `lint`, above all in a new project; `task-learnings`, `session-retrospective` and `usage sweep`, where Claude Code's settings folder was moved; `session-retrospective`, in the Coverage part of its usage table; a session that writes or takes up a blocked hand-off
+
 ## 2027-01-01
+
+### SKILL-MODIFIED: the hand-off of a prior-art analysis reads as a sentence when the target is a checkout
+- **What:** `next-session-prompt.md` of `extension-plan` holds one field for the case of an installed kit, left out for a checkout, in place of a field inside a sentence
+- **Why:** the prompt of every run but an onboarding one read "compare the installed packs' versions with the target is a checkout instead"; the closing review of an analysis found it by reading the filled prompt whole.
+- **Files:** `plugins/prior-art/skills/extension-plan/assets/next-session-prompt.md`
+- **Affected workflows:** `prior-art-review`, phase 9; `extension-plan`
 
 ### SKILL-MODIFIED: a search that finds nothing has to show that it can find, a count is said before the run, and a brief is written from the rules as they stand
 - **What:** two lines of the seeded `AGENTS.md`; in `reading-gate-output.md` two corollaries in section 6, one row in section 7 and one point in section 9, with the line of `review-checklist.md` Step 6 that leads there; three places of `worker-preamble.md` (its opening, section 2, section 4); in `brief-template.md` two rules under "Rules a dispatch brief carries" and one optional line in the form.

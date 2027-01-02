@@ -335,6 +335,9 @@ prompts live in files also adds `Prompt folders: <folder>/, <folder>/`; to try i
 word in one prompt and run the closing command with `--finished` and that file in `--paths`: it must
 print `Reader: owed (…: <that file, or the ignored folder that holds it>)`. Take the word back afterwards.
 
+Four more lines with newer rules, one of them on a package that is new to the project, come into your `AGENTS.md` by
+hand too: [which, and where each goes](migrating-to-1.6.0.md#new-sentences-for-your-rules).
+
 ## Where did the retrospective and the consolidation go after an update?
 
 They were in Core. Now `session-retrospective`, `learning-consolidator` and the two skills they run,
@@ -402,12 +405,50 @@ nothing. A find-and-replace of the old prefix works too.
 plugin, including four renamed skills and one removed skill. Then use
 [Migrating to 0.2.0](migrating-to-0.2.0.md) to retain the skills moved out of Core.
 
-## Every edit and shell call shows a hook error: "python was not found in the package registry"
+## I see a message, or nothing happens. What do I do?
 
-Your uv is too old: Core's hooks need uv 0.5.26 or newer. They start Python with
-`uv tool run --python "~=3.11" python`, and an older uv reads `python` there as the name of a
-package to install, finds none and exits 1. Claude Code reports that as a hook that failed
-without blocking, at each edit and shell call and when a session starts, with uv's message
+Look for the words that you see. `…` stands for what differs from case to case. Many messages say themselves what to
+do, and not all of those are here. The last three rows are for when there is none.
+
+| You see | What it is | What you do |
+|---|---|---|
+| `uv: command not found`, `uv: not found` or, on a Mac, `command not found: uv`; in PowerShell `The term 'uv' is not recognized` | `uv` is not installed, or your terminal was open before it came | [install it](https://docs.astral.sh/uv/getting-started/installation/), then open a new terminal and restart your editor |
+| `python was not found in the package registry`, without a network `python was not found in the cache` | `uv` is older than 0.5.26, and no hook of the kit runs | update it: [the next answer](#a-session-starts-with-a-hook-error-python-was-not-found-in-the-package-registry) |
+| `No interpreter found for Python ~=3.11`, or after a while `Failed to download …/cpython-…` | `uv` has no Python 3.11 or newer and cannot fetch one | run `uv python install 3.11` once, with a network |
+| `blocking because Git Bash wasn't found` | on Windows without Git Bash Claude Code refuses a call whose guard did not end in time, or ended badly | look for the two causes at the end of [the next answer](#a-session-starts-with-a-hook-error-python-was-not-found-in-the-package-registry) |
+| `claude: command not found`, in PowerShell `The term 'claude' is not recognized` | Claude Code's command is not on your path. Its extension for an editor puts none there | type `/plugins` in the editor's panel, add the marketplace `lemmi-ukraine/lemmi-ai-kit` there and install Core ([Claude Code's page](https://code.claude.com/docs/en/plugins/install), not tried here) |
+| `Cannot add marketplace "lemmi": its source doesn't match …` | Claude Code holds a marketplace of this name from another source | stop, because an install line would bring that one's plugins, and [see whose it is](adoption-guide.md#two-looks-before-you-install) |
+| `Invalid marketplace source format` | the address after `marketplace add` has no form that Claude Code takes: a bare name such as `lemmi-ai-kit` lacks its owner, and a bare `.` is no folder to it | write `lemmi-ukraine/lemmi-ai-kit`, or `./` in your own clone of the kit |
+| `Plugin "lemmi-ai-kit-…" is on in project settings but isn't installed here`, or at an install `No marketplace by that name has been added` | a colleague turned the pack on for this project. Each person installs it on their own computer, and Claude Code has to know the kit's address there | run `claude plugin marketplace add lemmi-ukraine/lemmi-ai-kit`, which changes nothing where it is known, then `claude plugin install <pack>@lemmi --scope project` in the project, and start a new session |
+| `Unknown command: /lemmi-ai-kit-…` | the pack is not installed or is off, or it came after this session began. A name that begins with `/lemmi-ai-kit:` is [an old one](#my-lemmi-ai-kit-commands-stopped-working-what-happened) | look at `claude plugin list`, install what is missing with [these lines](../README.md#claude-code), the first one too, and start a new session |
+| `… is already at the latest version` | nothing newer is there, or your install stays on one release | nothing, or [change the release](adoption-guide.md#stay-on-a-numbered-release). When a file of the pack is missing or damaged, an update keeps the copy that you have: uninstall the pack and install it again |
+| `Requires "lemmi-ai-kit-core@lemmi" …, installed …` | this pack needs a newer Core, and does not load until then | run `claude plugin update lemmi-ai-kit-core@lemmi`, with the `--scope` that `claude plugin list` shows for Core |
+| `lemmi-ai-kit-…: this hook does nothing, because its script is missing.` | the script is gone, as when an update moved the plugin while your session was open | start a new session. If the message comes back, update or reinstall the plugin |
+| `lemmi-ai-kit-…: this hook did nothing, because its script failed (…)` | a fault of the kit. Your call went on, unchecked | the same. If it comes back, [report it](../.github/ISSUE_TEMPLATE) with the word in the brackets and the name of the script at the end, without the folders before it, which can hold your name |
+| `… hook: … is not usable (…)` | the file that switches this hook on has a fault, or a key that your Core is too old for. Until then the hook does nothing | repair what the brackets name. For a key that it does not know, update Core on each computer that shares the file |
+| `BLOCKED: this call …, and no approved consolidation plan exists for today.`, `BLOCKED: this shell call may rewrite or delete …` | Core's guard at work, and you have approved no plan for that today. The first stopped a call that would remove saved lessons. The second stopped one that looks as if it could, and may be harmless, such as a script that reads them and writes a report | nothing. To have the lessons sorted, ask for the skill `learning-consolidator` and say yes to its plan |
+| `Do not move the shell's working directory …`, or another refusal that says how to write a shell call | a rule that your project switched on in `.ai/shell-prefix-hook.json` | nothing: the text tells the session how to write the call |
+| `Do not read a stored sign-in.`, `Do not skip a git hook.` | rules of the same file, and here the session cannot go on without you | sign in yourself, in a terminal. Or read what the git hook printed, and decide whether its fault is repaired or you skip the hook |
+| `Failed to connect` behind `plugin:lemmi-ai-kit-core:fff`, and in Claude Code's log `Cannot start bundled FFF: …` | Core's file search does not start. Your agent's own search still works | run `uv tool run --python "~=3.11" python -V`. When it prints a version, update or reinstall Core |
+| `NOT CHECKED: …` | a check of the kit could not read what it names. That is no pass | repair what it names and run it again |
+| `NOTHING TO CHECK: …` | the log, the lessons or the folder that it names are still empty, as in each new project. That is no fault, and no pass either | nothing |
+| **Nothing:** no skill loads, no hook says a word, as in a project that a colleague set up | look first whether the pack is there and on: each person installs the packs on their own computer. Most hooks are silent, or off until a project switches them on | run `claude plugin list` in the project's folder (Codex: `codex plugin list`). When it names no pack of the kit, [install them](../README.md#install). Then start a new session. Whether the hooks work, [two steps](../plugins/core/README.md#after-an-update-of-the-host) show |
+| **Every edit and shell call is slow** | each one waits for Core's guards, about one and a half seconds on [one busy Windows computer](../plugins/core/README.md#the-time-the-two-guards-take). Much longer means that `uv` looks for a Python each time | run `uv tool run --python "~=3.11" python -V`. When that is slow too, run `uv python install 3.11` once, with a network |
+| **A check was left out** when the agent closed a task | look first at its closing lines. `Checks:` names each check that `AGENTS.md` marks, with `# tests` or `# lint` above the command in its section `## Commands`, and that nobody recorded | without such lines, or to have it made good, type `/lemmi-ai-kit-core:post-task-review` |
+
+## A session starts with a hook error: "python was not found in the package registry"
+
+Your uv is too old: Core's hooks need uv 0.5.26 or newer. Update uv the way you installed it
+([uv's installation page](https://docs.astral.sh/uv/getting-started/installation/)), check that
+`uv --version` prints 0.5.26 or newer, and start a new session. Until then your calls run and the hooks
+guard nothing: the learnings guard does not stop a call that would remove lessons.
+
+**In the VS Code panel you do not see this error.** The panel has no place for it: that was read in the code
+of the extension 2.1.358, and no session was started there. If you work in the panel, run
+[this check](../plugins/core/README.md#after-an-update-of-the-host) once, or have the session run it. It says
+of each hook whether it works. Where it does not start, look at `uv --version` first.
+
+In the terminal Claude Code shows the error when a session starts, as a hook that failed, with uv's message
 under it:
 
 ```text
@@ -416,17 +457,60 @@ under it:
       python, we can conclude that your requirements are unsatisfiable.
 ```
 
-Offline the message says "was not found in the cache" instead. The calls still run, so until you
-update uv the hooks guard nothing: the learnings guard does not stop a call that would remove
-lessons. On Windows without Git Bash, where only exit code 0 or 2 counts as a hook's verdict, the
-exit 1 blocks every edit and shell call instead, until you update uv. Update uv the way you installed it ([uv's installation page](https://docs.astral.sh/uv/getting-started/installation/)),
-check that `uv --version` prints 0.5.26 or newer, and start a new session.
+Offline the message says "was not found in the cache" instead. The hooks start Python with
+`uv tool run --python "~=3.11" python`, and an older uv reads `python` there as the name of a package to
+install, finds none and exits 1.
+
+Another error of uv's at the start of a session, such as `No interpreter found for Python ~=3.11`, or a
+shell that does not find `uv`, means the same: no hook runs until `uv` works. Where uv finds no Python, run
+`uv python install 3.11` once while you have a network. Seeing no error does not prove that the hooks run:
+the terminal shows one only if uv gives up within ten seconds
+([what is off, and where you do not see it](../plugins/core/README.md#when-uv-does-not-work)).
+
+**Every edit and shell call is refused, or shows the error too?** That has one of two causes:
+
+- **Core is of release 1.6.0 or older.** There the hooks refuse each of these calls while uv finds no Python.
+  A uv that is too old shows its error at each call, and on Windows without Git Bash it stops the call. Set uv
+  right and update the plugin.
+- **You are on Windows without Git Bash, with no Python 3.11 or newer and no network.** There uv can look for
+  one for longer than the ten seconds that a hook may take, and then Claude Code refuses the call, by
+  [its hooks page](https://code.claude.com/docs/en/hooks#failed-hooks-on-windows-without-git-bash) with the words
+  `blocking because Git Bash wasn't found`. Run `uv python install 3.11` once while you have a network. An update
+  of the plugin does not help here.
 
 ## Our scan for machine paths reports `AGENTS.md`. Is something wrong there?
 
 No. The seeded rules hold one line that forbids such paths, and it names their shapes (a drive letter, the
 folder of a user on macOS or on Linux), so a scan for the shapes finds the line that forbids them. Exempt that one line, by its words
 "Hardcode an absolute local path". Do not exempt the whole file: a real path can land in it one day.
+
+## Our private repository becomes public. Are there keys in its old commits?
+
+Look before you switch it. A key that somebody took out of a file still stands in the commit that held it, and
+whoever can read the repository can read that commit. Ask a session to look, or run these two lines yourself. In
+place of `${CLAUDE_PLUGIN_ROOT}` goes the folder of the installed Core plugin, the one that holds `hooks/` and `src/`:
+
+```sh
+git fetch --all --tags
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit leak-check --history --project "<absolute project root>"
+```
+
+The second one reads every commit that a branch or a tag holds, the first ones too, and names each key once for each
+file, with the oldest commit that holds it, never the key itself. It says on the way how far it is: 4,200 commits took
+eight minutes on one busy computer.
+
+- **A line that begins with `not looked at:`** comes first: no answer is clean beside it. A clone that was made with
+  `--depth` or `--single-branch` fetches one branch, and `git fetch --all` does not bring the others; the line names
+  the commands that do. Then look again.
+- **After a hit** the owner of the key replaces it, before anything else. Then the old commit can stay: once a secret
+  can no longer be used, GitHub says, "you generally don't need to rewrite repository history"
+  ([removing sensitive data](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository),
+  read on 2027-01-01).
+- **It does not see** a key in a form that it does not know, such as a plain password; the message of a tag itself; a
+  commit that only the host still has, such as one of a closed pull request; the text of issues, comments and releases;
+  and the logs of old workflow runs, which everybody can read from then on
+  ([GitHub's page](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/setting-repository-visibility),
+  read the same day).
 
 ## A session's `git push` or `git fetch` hangs and says nothing. What is it waiting for?
 
@@ -510,7 +594,9 @@ out in place of `<your home>`:
     ],
     "ask": [
       "Bash(uv tool run *..*)",
+      "Bash(uv tool run *--cor*)",
       "Bash(uv tool run *probe_checker.py*)",
+      "Bash(uv tool run *mutant_run.py*)",
       "Bash(uv tool run *launch_session.py*)"
     ]
   }
@@ -520,12 +606,18 @@ out in place of `<your home>`:
 The two `allow` rules are one rule, with the script path quoted and without, because
 the agent writes it both ways. Each stops at the kit's own folder: never shorten one to
 end at `-E *` or `python *`, which lets the agent run any Python. The `ask` rules keep
-three cases asking: a path with `..`, which can leave the kit's folder, and the two kit
-scripts that run a program they are given. An `ask` rule wins over an `allow` rule, and
-where nobody can answer, as in `claude -p`, it refuses, so keep the whole block, never
-the `allow` rules alone. When the agent offers "don't ask again" with a rule that ends
-before the kit's folder, say no, for the same reason. These rules were tried in Claude
-Code 2.1.341 on macOS; how a Windows path is written in a rule was not tried.
+what runs a program that the kit does not choose: a path with `..`, which can leave the
+kit's folder; the option `--core-root`, in any short form, which starts a script in the
+folder it names; and three kit scripts, one that runs the command it is given, one that
+runs your project's tests with the interpreter it is given, and one that starts another
+session. An `ask` rule wins over an `allow` rule, and where nobody can answer, as in
+`claude -p`, it refuses, so keep the whole block, never the `allow` rules alone. When the
+agent offers "don't ask again" with a rule that ends before the kit's folder, say no, for
+the same reason. The block was tried in Claude Code 2.1.341 on macOS before it had the
+rules for `--core-root` and `mutant_run.py`, and with them in 2.1.358 on Windows, with the
+home folder's path written out, its drive letter and forward slashes included: a plain call
+of a kit script ran there, and a call with `--core-root`, one of `mutant_run.py` and one of
+`probe_checker.py` were refused.
 
 These rules do not cover the Prior Art pack's script lines, which first change into the
 skill's folder and check it before uv starts: approve those by hand, or run a headless
@@ -566,11 +658,14 @@ page and the closing command end it. A typo, a comment or formatting takes three
 - **It waits for your yes** when the cause or the way is open, the change touches sign-in,
   permissions, secrets, money, personal data, deletion or stored data, a plain revert would leave
   something behind, or something that depends on it was not opened.
-- **It starts one more agent,** a fresh reader of the finished change, for those kinds of change, for a
-  change to text that agents follow, a hook, a pipeline, a deploy or a dependency file, for more than
-  100 lines outside tests, and when only tests changed. That costs one agent run; a pull request review
-  by somebody else counts once it is written, and you may waive the reader for one task: the words and
-  the date stand in its report, `Waived: "<your words>" (<date>)`.
+- **It starts one more agent,** a fresh reader of the finished change, for those kinds of change; for a
+  change to text that agents or review bots follow, a hook or another file that starts something by
+  itself, a pipeline, a deploy or a dependency file, or the settings of a check, such as `conftest.py`,
+  `ruff.toml` or `tsconfig.json`; for a weakened test or check, a silenced one too, and for a new call
+  that starts a program, or runs text or data as code, as `pickle.loads` does; for more than 100 lines
+  outside tests, and when only tests changed. That costs one agent run; a pull request review by somebody
+  else counts once it is written, and you may waive the reader for one task: the words and the date stand
+  in its report, `Waived: "<your words>" (<date>)`. No setting takes the reader away for good.
 - **It corrects the tests, test cases and test plans it makes untrue,** and adds the test or written
   case that is missing. A project that keeps written cases outside `.specs/` says where in one sentence
   of its `AGENTS.md`; a case in a tool outside the repository is not changed, its new words stand in the

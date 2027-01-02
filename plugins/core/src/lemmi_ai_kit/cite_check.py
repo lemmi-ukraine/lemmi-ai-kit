@@ -611,10 +611,11 @@ class _GitAnswer:
 def _git(folder: Path, *args: str) -> _GitAnswer:
     """One git call in `folder`: an argument list and no shell, the environment the classifier
     starts git in, so both read `folder` and nothing a hook's variables name, and a timeout. A
-    token from a document reaches git only as a validated commit id or after `--`."""
+    token from a document reaches git only as a validated commit id or after `--`. No file monitor
+    starts: the repository can name any program as one."""
     try:
         done = subprocess.run(
-            [find_program("git"), *args],
+            [find_program("git"), "-c", "core.fsmonitor=", *args],
             cwd=folder,
             capture_output=True,
             stdin=subprocess.DEVNULL,

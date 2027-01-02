@@ -116,7 +116,12 @@ def prepare(
     name: str = "TS-01",
 ) -> subprocess.CompletedProcess[str]:
     words = (sys.executable, "-I", "-B", str(script), "prepare", name, str(folder))
-    return run(*words, env=env)
+    given = dict(os.environ if env is None else env)
+    if given.get("HOME") == os.environ.get("HOME") and "PERSONS_HOME" in os.environ:
+        # No home of the case's own. The script tells the person's programs by the home folder, and a run of the tests
+        # starts with an empty one (tests/conftest.py).
+        given["HOME"] = os.environ["PERSONS_HOME"]
+    return run(*words, env=given)
 
 
 def shell(

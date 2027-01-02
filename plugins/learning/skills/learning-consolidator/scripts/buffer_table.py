@@ -571,9 +571,19 @@ def find_program(name: str) -> str:
 
 
 def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str] | None:
+    """One git call in `root`, None when git cannot be run. No file monitor starts: the repository can
+    name any program as one."""
     try:
         return subprocess.run(
-            [find_program("git"), "--no-optional-locks", "-C", str(root), *args],
+            [
+                find_program("git"),
+                "--no-optional-locks",
+                "-c",
+                "core.fsmonitor=",
+                "-C",
+                str(root),
+                *args,
+            ],
             env={k: v for k, v in os.environ.items() if k not in PINNED},
             capture_output=True,
             text=True,

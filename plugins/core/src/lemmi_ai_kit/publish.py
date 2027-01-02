@@ -1,12 +1,14 @@
 """The pre-publish guard: refuse to publish while the payload carries anything git does not.
 
-`plugin install` copies the WORKING TREE, not the git tree. V-1 measured it: 117 files
+An install from a local folder takes the WORKING TREE, not the git tree. V-1 measured it: 117 files
 shipped from `plugins/core` against 107 tracked, the extra eight being six gitignored
 `.pyc` and two uncommitted template drafts that happened to be sitting there when the
 install ran. Nothing tracked was *missing*, so the leak is one-directional and silent --
 the install looks complete because it is complete, plus extra. The copy does not care
 what the extra files are; several sessions write this one checkout, and it has been
-dirty at every measurement taken.
+dirty at every measurement taken. Claude Code 2.1.358 even reads such a folder itself and not
+the copy it makes (tried 2027-01-01), so a file that comes into it after the install reaches
+the next session too.
 
 A fourth probe asks history instead of the tree: has a pack's payload changed since its
 version string was set? Kit content moved from 906622e to 42dc8fb under one unchanged
@@ -237,10 +239,13 @@ def _git(root: Path, argv: tuple[str, ...], *, stdin: bytes | None = None) -> by
     the variable, and where the one around it tracks the payload too, that one is measured and
     each pack's version line names the variable. The check can then pass on a file that the
     checkout's own repository does not track, when the one around it does.
+
+    No file monitor starts: the repository can name any program as one, and git believes what it says
+    of the changed files.
     """
     try:
         completed = subprocess.run(
-            (find_program("git"), *argv),
+            (find_program("git"), "-c", "core.fsmonitor=", *argv),
             cwd=root,
             input=stdin,
             capture_output=True,
@@ -415,8 +420,9 @@ def _probes(
                 "decide per file, then re-run:",
                 "  keep it:    git add -- <path> && git commit -- <path>",
                 "  not yours, or not ready: leave it, and install or publish only from a fresh",
-                "  clone of the commit, never from this checkout (an install copies this",
-                "  working tree, edit included);",
+                "  clone of the commit, never from this checkout (an install from here takes this",
+                "  working tree, edit included, and Claude Code goes on reading it here, so a clone",
+                "  that you install from has to stay as well);",
                 "  from the repository root: git clone --no-local . <a folder outside this checkout>",
                 "a dirty TRACKED file ships MODIFIED from this checkout -- leaving it is safe",
                 "only if nothing is installed or published from here",

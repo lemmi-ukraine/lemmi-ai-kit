@@ -28,7 +28,7 @@ _MECHANICS = "layer-mechanics.md"
 
 _PLACEHOLDER = re.compile(r"<[^<>\n]+>")
 _ASSIGNMENT_LED = re.compile(r"^\s*[A-Za-z_][A-Za-z0-9_]*=")
-_COMMAND_LINES = 7
+_COMMAND_LINES = 9
 
 
 # --- reading ------------------------------------------------------------------------------
@@ -449,6 +449,49 @@ def _preview_problems(tmp: Path, command: str) -> list[str]:
     return problems
 
 
+def _split_problems(tmp: Path, should: str, holds: str) -> list[str]:
+    """A finished change is split by file into two layers. The two ids are the same when nothing is lost, on the
+    commit the change started from and on a newer trunk; a lost test shows; a conflict gives no id."""
+    repo = _repo(tmp / "split")
+    start = _commit(repo, "the trunk", {"app/a.py": "1\n", "app/b.py": "1\n"})
+    one = {"app/a.py": "2\n", "tests/test_a.py": "a\n"}
+    two = {"app/b.py": "2\n", "tests/test_b.py": "b\n"}
+    _git(repo, "checkout", "-q", "-b", "whole")
+    _commit(repo, "the finished change", {**one, **two})
+    _git(repo, "checkout", "-q", "main")
+    newer = _commit(repo, "the trunk moves", {"app/other.py": "1\n"})
+    clash = _commit(repo, "the trunk moves over the change", {"app/a.py": "3\n"})
+
+    def printed(below: str, *layers: dict[str, str]) -> tuple[int, list[str], str]:
+        _git(repo, "checkout", "-q", "-B", "layer", below)
+        for layer in layers:
+            _commit(repo, "a layer", dict(layer))
+        values = {
+            "commit below the lowest layer": below,
+            "commit before the split": "whole",
+        }
+        code, lines = _run(repo, _fill(should, values))
+        _, tree = _run(repo, _fill(holds, {"top layer": "layer"}))
+        return code, lines.splitlines(), tree.strip()
+
+    problems: list[str] = []
+    for where, below in (("the old base", start), ("a newer trunk", newer)):
+        code, lines, tree = printed(below, one, two)
+        if (code, lines) != (0, [tree]):
+            problems.append(
+                f"a whole split on {where}: {lines} and {tree}, exit {code}"
+            )
+    code, lines, tree = printed(newer, one, {"app/b.py": "2\n"})
+    if code != 0 or lines == [tree]:
+        problems.append(f"a split without a test: {lines} and {tree}, exit {code}")
+    elif _git(repo, "diff", "--name-only", lines[0], "layer") != "tests/test_b.py\n":
+        problems.append("the difference of the two ids does not name the lost test")
+    code, lines, _ = printed(clash, two)
+    if code != 1 or len(lines) < 2:
+        problems.append(f"a trunk in conflict with the change: {lines}, exit {code}")
+    return problems
+
+
 def test_the_printed_commands_run_in_a_throwaway_repository(tmp_path: Path) -> None:
     triggers = _read(_reference(_TRIGGERS))
     mechanics = _read(_reference(_MECHANICS))
@@ -474,7 +517,14 @@ def test_the_printed_commands_run_in_a_throwaway_repository(tmp_path: Path) -> N
             _the_line(lines, "git log --oneline origin/<trunk>"),
             _the_line(lines, "git diff --name-status --no-renames origin/<trunk>"),
         ),
-        *_preview_problems(tmp_path, _the_line(lines, "git merge-tree")),
+        *_preview_problems(
+            tmp_path, _the_line(lines, "git merge-tree --write-tree --name-only")
+        ),
+        *_split_problems(
+            tmp_path,
+            _the_line(lines, "git merge-tree --write-tree <"),
+            _the_line(lines, "git rev-parse"),
+        ),
     ]
     assert not problems, "\n".join(problems)
 

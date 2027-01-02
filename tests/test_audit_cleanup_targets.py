@@ -38,6 +38,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+from stand_in import stand_in
 
 from lemmi_ai_kit.manifest import shipped_skill_dirs
 
@@ -827,15 +828,25 @@ def test_census_does_not_judge_a_target_whose_listing_failed(
     _assert_not_measured(_audit(consumer, "census", "--root", target, env=env), why)
 
 
-@pytest.mark.skipif(os.name == "nt", reason="the stand-in for git is a shell script")
 @pytest.mark.parametrize(
     "listing", ["ls-files -z -- ", "--exclude-standard -- ", "--ignored -- "]
 )
 @pytest.mark.parametrize(
     ("end", "why"),
     [
-        ("echo 'fatal: stopped' >&2; exit 128", "exit 128: fatal: stopped"),
-        ("kill -9 $$", "exit -9: no message"),
+        pytest.param(
+            "print('fatal: stopped', file=sys.stderr); sys.exit(128)",
+            "exit 128: fatal: stopped",
+            id="exit 128",
+        ),
+        pytest.param(
+            "os.kill(os.getpid(), 9)",
+            "exit -9: no message",
+            id="killed",
+            marks=pytest.mark.skipif(
+                os.name == "nt", reason="Windows ends no program by a signal"
+            ),
+        ),
     ],
 )
 def test_census_does_not_judge_by_a_listing_that_stopped(
@@ -844,18 +855,14 @@ def test_census_does_not_judge_by_a_listing_that_stopped(
     """Each of the three listings counts: git may print names and then fail, or be ended by a signal,
     which is a negative exit code and leaves no text."""
     _write(consumer.repo, ".specs/draft.md", "untracked\n")
-    real = shutil.which("git")
-    stand_in = tmp_path / "bin" / "git"
-    _write(
-        tmp_path,
-        "bin/git",
-        f"""#!/bin/sh
-'{real}' "$@" || exit
-case "$*" in *"{listing}"*) {end} ;; esac
-""",
+    lists_and_stops = (
+        "import os, subprocess, sys\n"
+        f"done = subprocess.run([{shutil.which('git')!r}, *sys.argv[1:]], check=False)\n"
+        "if done.returncode:\n    sys.exit(done.returncode)\n"
+        f"if {listing!r} in ' '.join(sys.argv[1:]):\n    {end}\n"
     )
-    stand_in.chmod(0o755)
-    env = {"PATH": f"{stand_in.parent}{os.pathsep}{os.environ['PATH']}"}
+    in_front = stand_in(tmp_path / "bin", "git", lists_and_stops)
+    env = {"PATH": f"{in_front.parent}{os.pathsep}{os.environ['PATH']}"}
 
     result = _audit(consumer, "census", "--root", ".specs", env=env)
 

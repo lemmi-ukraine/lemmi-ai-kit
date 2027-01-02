@@ -18,10 +18,13 @@
 > the severity the finding would have if confirmed and is sorted by that severity, not listed last.
 >
 > **How a rule arrives:** someone proposes it, or a review skill proposes one after a human
-> reviewer made a comment the skill did not make; the owner accepts it before it counts. Every rule
-> carries a bad and a good example taken from a real review, because a rule without one is applied
-> differently from one review to the next. A rule that fires where it should not records the case
-> under Known false positives, or the owner retires it.
+> reviewer made a comment the skill did not make; the owner accepts it before it counts. Where git
+> holds this file, a rule counts from the change after the one that brings it: a reviewer reads the
+> rules as they stood before the change under review. Every rule carries a bad and a good example
+> taken from a real review, because a rule without one is applied differently from one review to the
+> next. It names its check too: the command or the search by which the author of a change can try it
+> before the review, or "a reader" where there is none. A rule that fires where it should not records
+> the case under Known false positives, or the owner retires it.
 >
 > While the Rules section has no rule, the project has no review rules of its own yet.
 
@@ -37,6 +40,7 @@
 - **Reason:** a bare number hides its unit, and two readers guess two different units.
 - **Bad:** `timeout = 30`
 - **Good:** `timeout_seconds = 30`
+- **Check:** `git grep --untracked -nwE 'timeout|delay|interval' -- '*.py'` lists the names without a unit
 - **Provenance:** {the review it came from: a link, or the date and who raised it}
 - **Known false positives:** {where it looks as if it applies but does not, or "none known"}
 -->

@@ -13,7 +13,7 @@ from typing import Any, cast
 import pytest
 from script_form import server_file
 
-from lemmi_ai_kit.fff import binary_name, verified_binary
+from lemmi_ai_kit.fff import binary_name, main, verified_binary
 
 _PLUGIN = Path(__file__).resolve().parents[1] / "plugins" / "core"
 _VENDOR = _PLUGIN / "vendor" / "fff"
@@ -65,6 +65,60 @@ def test_missing_and_corrupt_payloads_fail_before_execution(tmp_path: Path) -> N
     binary.write_bytes(b"corrupted fixture")
     with pytest.raises(ValueError, match="checksum mismatch"):
         verified_binary(tmp_path, "Darwin", "arm64")
+
+
+_GOES_ON = "own search still works"
+_REPAIR = "update or reinstall the plugin lemmi-ai-kit-core"
+_NO_BUILD = "no build of FFF"
+
+
+@pytest.mark.parametrize(
+    "plant", ["another byte", "missing", "not in the list", "whole, but no program"]
+)
+def test_a_pack_whose_program_does_not_start_says_what_still_works_and_what_to_do(
+    tmp_path: Path, plant: str
+) -> None:
+    """The client shows its person one sentence for every cause, and these words in its log alone: so they
+    say that nothing is lost, and the one thing to do."""
+    name = binary_name(platform.system(), platform.machine())
+    launcher = tmp_path / "src" / "lemmi_ai_kit" / "fff.py"
+    vendor = tmp_path / "vendor" / "fff"
+    launcher.parent.mkdir(parents=True)
+    vendor.mkdir(parents=True)
+    shutil.copy2(_PLUGIN / "src" / "lemmi_ai_kit" / "fff.py", launcher)
+    content = b"no program"
+    if plant != "missing":
+        (vendor / name).write_bytes(content)
+    listed = content if plant == "whole, but no program" else b"the published bytes"
+    (vendor / "SHA256SUMS").write_text(
+        f"{hashlib.sha256(listed).hexdigest()}  {'another' if plant == 'not in the list' else name}\n",
+        encoding="utf-8",
+    )
+    done = subprocess.run(
+        [sys.executable, "-B", str(launcher), "--version"],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert (done.returncode, done.stdout) == (1, ""), done
+    assert done.stderr.startswith("Cannot start bundled FFF: "), done.stderr
+    assert _GOES_ON in done.stderr and _REPAIR in done.stderr, done.stderr
+    assert _NO_BUILD not in done.stderr, done.stderr
+
+
+def test_a_system_without_a_build_is_not_sent_to_a_repair(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Stands for a system that this computer is not.
+    monkeypatch.setattr(platform, "system", lambda: "FreeBSD")
+    assert main() == 1
+    said = capsys.readouterr().err
+    assert said.startswith(
+        "Cannot start bundled FFF: unsupported FFF platform: FreeBSD"
+    )
+    assert _GOES_ON in said and _NO_BUILD in said, said
+    assert _REPAIR not in said, said
 
 
 def test_copied_launcher_runs_without_fff_on_path(tmp_path: Path) -> None:

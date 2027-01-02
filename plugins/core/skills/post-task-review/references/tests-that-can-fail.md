@@ -24,3 +24,5 @@ page, then those of its language pack. A planned case has a list of its own: the
    has not been shown yet. A case that is green already guards today's behaviour, and step 3 is its proof, or it cannot fail.
 3. **Plant one wrong version for each behaviour.** Name it ("the discount is taken off twice"), put it into a copy of the code, see
    the test fail with the message you expect, and take it back. The first wrong version to name is what the code does today.
+   After a fix that version is there already: [fix-rounds.md](fix-rounds.md), note 2g, puts the old file back by its commit and says
+   whether the test notices.

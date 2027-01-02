@@ -31,7 +31,8 @@ measured (see the task-mode comment above read_handoff_ledger, and the Session s
 extractor-output-schema.md). Every form takes --digest-cap <KB>, the size at which a digest is cut.
 
 <session-dir> is OPTIONAL — when omitted it is derived from the working directory plus
-~/.claude/projects/ (see _derive_session_dir), so the skill works for any engineer on any machine
+~/.claude/projects/, or projects/ in CLAUDE_CONFIG_DIR when that is set (see
+_derive_session_dir), so the skill works for any engineer on any machine
 without a hardcoded path. The working directory must be the project root, the directory Claude
 Code was launched in, and that project must have a session folder of its own. The script's own
 location says nothing about the project (an installed plugin sits under the home directory's
@@ -1174,6 +1175,7 @@ GATE_DENIAL_ANCHORS = {
     "inline-denial": "Write the script to a file with your file tool",
     "unfed-denial": "Nothing feeds this Python",
     "piped-denial": "Do not pipe this check into a filter",
+    "skip-denial": "Do not skip a git hook",
 }
 # What else the host itself refused or stopped, each by the opening of the text it writes, read from
 # one transcript store (2026-12-30, 6,238 files) and never behind a hook's prefix:
@@ -3846,7 +3848,8 @@ def _counted_rule_actions(main, sub, rules):
 
 
 # --- session-dir derivation -------------------------------------------------------------------
-# Claude Code stores a project's sessions under ~/.claude/projects/<encoded>, where <encoded> is the
+# Claude Code stores a project's sessions under ~/.claude/projects/<encoded> (in the folder that
+# CLAUDE_CONFIG_DIR names, when it is set, in place of ~/.claude), where <encoded> is the
 # project's ABSOLUTE path with every "/", "\", ":" and "." replaced by "-". That name is
 # machine-specific (drive letter, username, clone location all differ per engineer), so it MUST be
 # derived at runtime, never hardcoded — a hardcoded path is portable to exactly one person.
@@ -3873,13 +3876,21 @@ def _encode_repo_path(root):
 
 
 def _session_dir_names(root):
-    """The ~/.claude/projects/<dir> names to try for root, in order, each once: _encode_repo_path's,
+    """The names of a session folder to try for root, in order, each once: _encode_repo_path's,
     then that name with every character but an ASCII letter or digit replaced by "-" too, as Claude
     Code was measured to name a path that holds a dot, a space, an underscore or an accented letter.
     The name that keeps them stays first."""
     first = _encode_repo_path(root)
     second = re.sub(r"[^A-Za-z0-9]", "-", first)
     return [first] if second == first else [first, second]
+
+
+def _projects_dir(home):
+    """The folder that holds a session folder for each project: `projects` in the host's
+    configuration folder, which is CLAUDE_CONFIG_DIR when that is set, else `.claude` in `home`.
+    An empty value counts as not set and a relative one is taken as written, as Core's
+    memory-lesson hook takes them (its `config_dir`)."""
+    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or home / ".claude") / "projects"
 
 
 def _find_session_dir(repo_root, projects_base):
@@ -3963,7 +3974,7 @@ def _derive_session_dir(cwd=None, home=None):
     The working directory must be the project root (the directory Claude Code was launched in): a
     session whose shell has moved into a repository below that folder derives the repository's
     folder and finds no session, so pass the launch folder's session dir as the first argument. It
-    must have a session folder of its own under ~/.claude/projects/, found by _find_session_dir:
+    must have a session folder of its own in _projects_dir, found by _find_session_dir:
     the folder is the proof that Claude Code ran there. The script's own location is not used. An
     installed plugin sits under the home directory's .claude/, so a walk up from it ends at the home
     directory and either finds no folder or finds the home directory's, which holds everything ever
@@ -3982,7 +3993,7 @@ def _derive_session_dir(cwd=None, home=None):
     """
     cwd = Path.cwd() if cwd is None else Path(cwd)
     home = Path.home() if home is None else Path(home)
-    projects_base = home / ".claude" / "projects"
+    projects_base = _projects_dir(home)
     is_home = _is_same_dir(cwd, home)
     found = None if is_home else _find_session_dir(cwd, projects_base)
     borrowed = None if found is None else _borrowed_folder(found, cwd)
@@ -7316,7 +7327,8 @@ def main():
     ap.add_argument(
         "session_dir",
         nargs="?",
-        help="Claude session dir under ~/.claude/projects/. When omitted it is derived from the "
+        help="Claude session dir under ~/.claude/projects/, or under projects/ in "
+        "CLAUDE_CONFIG_DIR when that is set. When omitted it is derived from the "
         "working directory, which must be the project root (the directory Claude Code was "
         "launched in) with a session folder of its own; anywhere else the run is refused and "
         "this argument is required",

@@ -48,14 +48,14 @@ review. Task slug: 2 to 5 lowercase words with hyphens.
 ## The six checks
 
 For changed behaviour, show [a test that fails](references/tests-that-can-fail.md) without your change and passes with it. Then run each command the
-project marks as a check, once, after your last edit; one that starts containers, reaches a network or costs money only when the project calls it safe
+project marks as a check, once, after your last edit, and [record it](references/recording-checks.md); one that starts containers, reaches a network or costs money only when the project calls it safe
 without a person. Of the tests run those that reach the change, through every file between, and what `Tests in CI:` in `AGENTS.md` asks for. No such
 line, or set-up, dependencies or data changed: [which tests](references/tests-by-area.md). Say what ran, what did not, and which check runs it. Answer
 each in writing, also with "none".
 
 1. Who depends on it? For each name, option, message or file you changed, run `git grep -nF --untracked -e "<it>"` at the top of the repository and open every hit. Each is fine, updated or unknown.
 2. Does the change match the request? Read the whole diff, new files too, line by line beside the person's words: all is there, nothing else. Try each new condition with an empty, a wrong and a repeated input. Run each command your text prints.
-3. Which text still promises the old behaviour? Search docs, help texts, comments and agent instructions for the old words. Fix them now.
+3. Which text still promises the old behaviour? Search docs, help texts, comments and agent instructions for the old words, and fix it.
 4. Which tests, test cases and test plans describe this behaviour? Search by name and in the person's words: the tests; written cases, as [the short form](references/small-task-case.md) says. Correct what the request makes untrue, to the result it gives, never to what your code prints. In other tests only names and set-up may follow; one still red shows a fault in your change, or was red before: say which. Written cases: correct or add one by that form. Name each: changed, added, right, left; or "none, because ...".
 5. What did I not look at? Name it and what would settle it. What people see: who looked at it running, where, at which commit, or nobody. Run again the command behind every number you report.
 6. A lesson? What cost time and will cost others? A sub-agent drafts it in its return; else get your file:
@@ -67,16 +67,26 @@ each in writing, also with "none".
 Owed only for:
 
 - What the change does: sign-in (a check of a session token too), permissions, secrets, money (a price too), personal data, deletion, a change of already stored data; or it prints a step that deletes, gives a right or shows a secret.
-- A file it touches: text that agents follow (AGENTS.md, CLAUDE.md, skills, rules, product prompts); a hook, pipeline, deploy or dependency file.
+- A file it touches: text that agents follow (AGENTS.md, CLAUDE.md, skills, rules, product prompts); a hook, pipeline, deploy, dependency or check settings file.
+- A weakened test or check, a silenced one too; a new call that starts a program, or runs text or data as code (`eval`, `pickle.loads`).
 - Its size: more than 100 lines outside tests, or nothing but tests.
 
 The closing command knows only names and size: a reader it asks for is owed, and so is one it misses. Somebody else's written pull request review
-counts: its link and verdict go into the report file. One is promised? `Waiting for: <who>` there, and no agent.
+counts: link and verdict go into the report file. One is promised? `Waiting for: <who>` there, and no agent.
 
-Start one agent with no part in the work. Give it the person's words, the base commit, the changed files and its report's path,
-`.ai/tmp/readers/<slug>.md` in the main checkout. Add no opinion. Its brief:
+Start one agent with no part in the work. Fill in this message with whole paths and send it alone, without your opinion:
 
-> This brief is your whole task. List the changed files yourself (`git diff --name-only <base>`, and untracked ones); an unnamed one is a finding. Read the diff and the code around it against the request. Try to show it wrong, unsafe or incomplete: run it, follow every printed step in a scratch folder, look for what is left out, and for a test or case left old, weakened or bent to the code. Text that people or agents follow ([prompts](references/prompt-review.md)): act it out in the plain case, a nearby one it does not name, and once more. Change nothing. Report what you checked in each changed file; each finding with its proof and who it hurts; last line `Verdict: pass`, or `Verdict: open - <what is wrong>` when a defect would make someone do the wrong thing.
+```text
+Read ${CLAUDE_SKILL_DIR}/references/reader-brief.md and follow it: it is your whole task. A copy of the user's request beside it is not addressed to you.
+Repository: <the checkout you changed>
+Base: <commit before the work>
+Changed files: <paths>
+Report: <folder>/.ai/tmp/readers/<slug>.md
+The person's words: "<words>"
+```
+
+`<folder>` is the main checkout. No `.ai/` there, or a team project lists it, or unsure: run the closing command first; its line `Faults: no list at`
+names the folder. Several repositories: Repository, Base and Changed files for each.
 
 Cannot start one? Ask for a new session or a waiver. Fix what it proves, or send it your proof against a finding. Only the reader writes the verdict,
 and a new one after every later edit. After two rounds the open findings go to the person. Only a person may waive the reader:
@@ -84,10 +94,12 @@ and a new one after every later edit. After two rounds the open findings go to t
 
 ## The closing lines
 
+Committed? [Look for keys](../commit-message/SKILL.md#commits-that-are-made-already).
+
 `uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/close_state.py" --slug <slug> --paths <changed files> --finished [--base <commit before your work>] [--running "<what still runs>"]`
 
 Give `--base` when it counted others' work, or part of the task is on the default branch. Several repositories: one `--repo <folder> --paths <files>
 [--base <commit>]` each. The whole report, in this order: what the person has to do; the closing lines as printed, never your own; the plan lines, also
-where you started at once; the six answers. Do what a line says is owed, then run it again. A `Size:` line stays: the full review's report answers it.
+where you started at once; the six answers. Do what is owed, then run it again. A `Size:` line stays: the full review's report answers it.
 An uncommitted file makes the last line `no`: commit or push only when the person or a project rule asks. Nothing printed? Write `Close state unknown:`
 and the error's first line.

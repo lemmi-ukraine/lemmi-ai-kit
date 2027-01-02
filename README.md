@@ -19,8 +19,8 @@ permissions ([what runs on your machine](#before-you-install-what-runs-on-your-m
 **What you get**
 
 - **A plan you approve before the code:** what to build, in which steps, and how to test it.
-- **A review when the work is finished.** It also updates the docs that the change affects. A script then asks
-  git whether anything is still uncommitted, before you call the work done.
+- **A review when the work is finished.** It also updates the docs that the change affects. A script then says which
+  of your checks ran and asks git whether anything is still uncommitted, before you call the work done.
 - **Lessons that stay.** What a task taught is saved in your repository, and can become a project rule after your
   approval.
 - **Help with single jobs:** review a branch, a pull request, or requirements and test cases that others wrote;
@@ -30,8 +30,17 @@ permissions ([what runs on your machine](#before-you-install-what-runs-on-your-m
 <a id="see-it-work"></a>**The shortest way to try it** in Claude Code (for Codex, see [below](#codex)). If your
 project has rules of its own or colleagues on it, take [the prompt](#2-install-and-set-up) instead: the agent then
 also checks that nothing of yours was lost. You need Git and [uv](https://docs.astral.sh/uv/), a Python tool, 0.5.26
-or newer. The second line installs Core, the main pack, the third Planning, which the example below uses (Claude
-Code 2.1.331 or newer brings Planning with Core already):
+or newer. This line starts Python the way the kit does:
+
+```sh
+uv tool run --python "~=3.11" python -V
+```
+
+When it prints a version, such as `Python 3.12.13`, go on. Anything else means that `uv` is missing, too old or cannot
+fetch a Python: [install or update it](https://docs.astral.sh/uv/getting-started/installation/), restart your terminal
+and your editor, and try again. [A table](docs/faq.md#i-see-a-message-or-nothing-happens-what-do-i-do) says what each
+message means, also those of the next three lines. The second of them installs Core, the main pack, the third Planning,
+which the example below uses (Claude Code 2.1.331 or newer brings Planning with Core already):
 
 ```sh
 claude plugin marketplace add lemmi-ukraine/lemmi-ai-kit
@@ -39,22 +48,8 @@ claude plugin install lemmi-ai-kit-core@lemmi
 claude plugin install lemmi-ai-kit-planning@lemmi
 ```
 
-To undo it, run these three lines; the last one removes the other packs that Core brought along. The FAQ says
-[what stays in your project](docs/faq.md#how-do-i-remove-the-kit-from-a-project).
-
-```sh
-claude plugin uninstall lemmi-ai-kit-planning@lemmi
-claude plugin uninstall lemmi-ai-kit-core@lemmi
-claude plugin prune
-```
-
-An install holds for all your projects. With `--scope project` on both install lines, Core and Planning are written
-into the project's `.claude/settings.json`, which a team may share. Then both uninstall lines need `--scope project`
-too, and the last line is `claude plugin prune --scope local`, run in the project: the packs that Core brought along
-stand at local scope there.
-
-Start a new session in your project and type these two, one after the other. The second is an example; name
-your own change:
+Start a new session in your project and type the first line. Type the second in another new session, which loads what
+the first one wrote. It is an example; name your own change:
 
 ```text
 /lemmi-ai-kit-core:kit-setup
@@ -75,14 +70,30 @@ export to be, you then hold these files, and no code yet:
 
 You approve and the agent builds. Your `AGENTS.md` then has it run the skill `post-task-review`, which checks the
 result; if that does not happen, type the skill's name. Its report opens with what you have to do and
-this line, here from an example:
+lines such as these, here from an example:
 
 ```text
-Safe to close: no - 2 uncommitted task path(s): src/export.py, tests/test_export.py; pushed; 0 lesson(s) for csv-export in .ai/learnings.md and .ai/learnings/
+Checks: passed: uv run pytest -q (1 passed in 0.02s; 2027-01-01 23:53)
+Safe to close: no - 2 uncommitted task path(s): src/export.py, tests/test_export.py; finished, no reader owed by names and size; pushed; 0 lesson(s) for csv-export in .ai/learnings.md and .ai/learnings/
 ```
 
-A "no" names what is left. Here you commit the two files, or tell the agent that they belong to other work, and ask
-again. The last part counts the lessons saved for this task.
+The first says which check ran. A "no" names what is left: here you commit the two files, or tell the agent that they
+belong to other work, and ask again. A *reader* is a second agent, for
+[a change with a risk](docs/faq.md#how-does-a-small-task-close). The last part counts the lessons saved for this task.
+
+**To undo the install,** run these three lines; the last one removes the other packs that Core brought along. The FAQ says
+[what stays in your project](docs/faq.md#how-do-i-remove-the-kit-from-a-project).
+
+```sh
+claude plugin uninstall lemmi-ai-kit-planning@lemmi
+claude plugin uninstall lemmi-ai-kit-core@lemmi
+claude plugin prune
+```
+
+An install holds for all your projects. With `--scope project` on both install lines, Core and Planning are written
+into the project's `.claude/settings.json`, which a team may share. Then both uninstall lines need `--scope project`
+too, and the last line is `claude plugin prune --scope local`, run in the project: the packs that Core brought along
+stand at local scope there.
 
 [Quick start](#quick-start) · [How it works](#how-it-works) · [Find a workflow](#choose-a-workflow) ·
 [Teams](#work-as-a-team) · [Install](#install) · [Documentation](#documentation)
@@ -95,7 +106,7 @@ again. The last part counts the lessons saved for this task.
 |---|---|
 | Claude Code or Codex, signed in, with plugin support | everything |
 | Git | everything |
-| [uv](https://docs.astral.sh/uv/) 0.5.26 or newer | the programs in Core, the main pack; uv fetches Python 3.11 or newer when you have none |
+| [uv](https://docs.astral.sh/uv/) 0.5.26 or newer ([a line to try it](#lemmi-ai-kit) is at the top) | the programs in Core, the main pack; uv fetches Python 3.11 or newer when you have none |
 | GitHub CLI (`gh`), signed in | only work with pull requests, and a team project on GitHub ([which steps](docs/adoption-guide.md#3-install)); two skills need 2.48 or later |
 | Node.js with `npx` | only if you keep a collection of API requests with the tool Bruno |
 
@@ -154,8 +165,8 @@ packs."**
 
 Commit `AGENTS.md`, `CLAUDE.md` and `.ai/`. Git already ignores the folders in `.ai/` that stay on your machine, such
 as usage records. Specs in `.specs/` go in with the code they plan. Each colleague then installs the same packs on
-their own machine and starts a new session. Somebody without the kit still has your commands and rules, which are
-plain text, but not the skills that `AGENTS.md` names.
+their own machine and starts a new session; the set-up is in the clone already. Somebody without the kit still has
+your commands and rules, which are plain text, but not the skills that `AGENTS.md` names.
 
 #### A team with several repositories
 
@@ -330,8 +341,8 @@ update does not switch it on again. Core also brings a
 
 ## Install
 
-The [prompt in the quick start](#2-install-and-set-up) has your agent install the kit. To do it by hand, run the
-lines for the packs you want.
+The [prompt in the quick start](#2-install-and-set-up) has your agent install the kit. To do it by hand, first try
+`uv` with [the line at the top](#lemmi-ai-kit), then run the lines for the packs you want.
 
 ### Claude Code
 
@@ -420,7 +431,10 @@ pack's `codex plugin add` line again; `codex plugin list` lists the packs.
   version". [Change the release](docs/adoption-guide.md#stay-on-a-numbered-release) instead; the first step erases
   the packs' saved options and data.
 - **What do you have to do after an update?** The notes of each release list the steps:
-  [releases page](https://github.com/lemmi-ukraine/lemmi-ai-kit/releases).
+  [releases page](https://github.com/lemmi-ukraine/lemmi-ai-kit/releases). Newer rules for your
+  `AGENTS.md` you [copy by hand](docs/migrating-to-1.6.0.md#new-sentences-for-your-rules).
+- **A message that you do not know, or nothing at all?**
+  [This table](docs/faq.md#i-see-a-message-or-nothing-happens-what-do-i-do) says what it is and what to do.
 - **What does a version say?** From release 1.4.0 on, it begins with the release and ends with a time stamp, such as
   `1.4.0+codex.20261227193823`. Each release shows an update for every pack, even for one that did not change.
 - **Does it update by itself?** In Claude Code only after you
@@ -437,11 +451,14 @@ pack's `codex plugin add` line again; `codex plugin list` lists the packs.
 
 | What | Tried |
 |---|---|
-| The Claude Code lines above | all but those of Learning, Planning, QA, Operations and Team on 2026-12-27, on macOS with Claude Code 2.1.357 and an empty configuration: the installed files matched the repository, and Prior Art alone brought Core with it. On 2026-09-21, with 2.1.278, the lines of the other five packs ran too |
+| The Claude Code lines above | all on 2027-01-01, in a Linux container with Claude Code 2.1.358, no account and a copy of this repository in place of GitHub: the installed files matched it. From GitHub all but those of Learning, Planning, QA, Operations and Team on 2026-12-27, on macOS with 2.1.357, where Prior Art alone brought Core with it, and on 2026-09-21 those of the packs of that day: Core, Research, Orchestration, Skill Authoring and Python |
 | The Codex lines above | on 2026-09-21, with Codex 0.155.1. The lines of Prior Art, Learning, Planning, QA, Operations and Team are newer and have not been run |
 | The project prompt | an earlier version, in four timed sessions ([record](docs/research/2026-09-14-agent-installation.md)) |
 | The team prompt | not tried yet |
 
+The workflow [Weekly](https://github.com/lemmi-ukraine/lemmi-ai-kit/actions/workflows/weekly.yaml) is there to try the
+Claude Code lines each week; its newest run says how they do. The first one, on 2027-01-02, passed on Linux, macOS
+and Windows.
 [Older trials](docs/adoption-guide.md#how-verified-each-of-these-is) are in the adoption guide.
 
 ## Set up a project
@@ -474,13 +491,16 @@ skill and your files.
   Code only. One is always on: it stops an agent from removing saved lessons without a plan that was approved
   that day. One [counts your earlier sessions](plugins/core/README.md#the-session-counter) in a file on your
   computer, in the background, until a project switches it off. The other five do nothing until a project
-  switches them on (a reminder also by [your own settings](docs/faq.md#can-i-change-how-the-kit-behaves)).
+  switches them on (a reminder also by [your own settings](docs/faq.md#can-i-change-how-the-kit-behaves)); one can then
+  refuse shell calls, such as a commit that skips a git hook.
   [What each hook does](plugins/core/README.md#hooks). The pack Orchestration adds
   [one](plugins/orchestration/README.md#the-launch-gate), which does nothing until a project switches it on
-- **The hooks start through `uv`.** With a `uv` older than 0.5.26 they fail and guard nothing; on Windows without
-  Git Bash they then block every edit and shell call
-  ([what you see](docs/faq.md#every-edit-and-shell-call-shows-a-hook-error-python-was-not-found-in-the-package-registry)).
-  If `uv` can find no Python and fetch none, they can block edits and shell calls on any system until it can.
+- **The hooks start through `uv`.** When it is not there, is older than 0.5.26, or can find no Python and fetch
+  none, they guard nothing, and often
+  [nothing tells you](docs/faq.md#a-session-starts-with-a-hook-error-python-was-not-found-in-the-package-registry),
+  least of all the VS Code panel. So run [this check](plugins/core/README.md#after-an-update-of-the-host) once on each
+  computer. It says of each hook whether it works, and when your client last called the guards. On Windows without Git
+  Bash, where there is no Python and no network, every edit and shell call can be refused instead.
 - **Core brings a program that is not ours,** the file search FFF, for your client to start. Some skills download
   a tool when they first need it.
 
@@ -497,6 +517,7 @@ skill and your files.
 | Set up, share and join a team project, and work in it day to day | [Working as a team](docs/working-as-a-team.md) |
 | Share rules among several teams of one company | [A plugin for the whole company](docs/adoption-guide.md#a-plugin-for-the-whole-company) |
 | Get a short answer to one question | [FAQ](docs/faq.md) |
+| Look for keys in all commits | [FAQ: keys in old commits](docs/faq.md#our-private-repository-becomes-public-are-there-keys-in-its-old-commits) |
 | <a id="how-this-differs-from-a-prompt-library"></a>See how this differs from a folder of prompts | [FAQ: a folder of prompts](docs/faq.md#how-is-this-different-from-a-folder-of-prompts-i-copy-into-my-repo) |
 | <a id="the-patterns-it-implements"></a>See the practices behind the kit, with their sources | [The patterns the kit implements](docs/patterns.md) |
 | Move from the old single `lemmi-ai-kit` plugin | [Migrating from 0.1.0](docs/migrating-from-0.1.0.md) |

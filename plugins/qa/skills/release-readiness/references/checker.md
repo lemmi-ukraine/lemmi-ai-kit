@@ -113,13 +113,13 @@ which check owns which part.
 - **R1. Sections.** Each required section in the table under Sections is present. `## Recheck` is
   required only by G3.
 - **R2. The Release header.** Each field of The Release header is present once with a valid value,
-  `Vocabulary` excepted; the section holds no stray and no list item. `Standard`, `Profile` and
-  `Journeys` name `S-` rows of the Use their row requires. `Profile` reads `none` only while no
-  Sources row's Use is `profile`, because a profile given at intake is a `profile` row.
-  `Changed since cut-off` names Criteria rows. `Candidate` is not `none`, in any letter case,
-  because a run whose Build is `none` would then read as bound to it. A `- **Name:**` line with an
-  unknown name is a problem here, in the Outcome, the Decision and an entry; in the Recheck it is
-  an item (Reading the file), which R20 judges.
+  `Criteria declared` (C13) and `Vocabulary` excepted; the section holds no stray and no list item.
+  `Standard`, `Profile` and `Journeys` name `S-` rows of the Use their row requires. `Profile` reads
+  `none` only while no Sources row's Use is `profile`, because a profile given at intake is a
+  `profile` row. `Changed since cut-off` names Criteria rows. `Candidate` is not `none`, in any
+  letter case, because a run whose Build is `none` would then read as bound to it. A `- **Name:**`
+  line with an unknown name is a problem here, in the Outcome, the Decision and an entry; in the
+  Recheck it is an item (Reading the file), which R20 judges.
 - **R3. The Outcome.** The field `Outcome` once and nothing else; when it is not empty, its value
   equals the derived outcome (The outcome).
 - **R4. The Criteria table.** As The Criteria table says: its header, its cells, a Waiver cell only
@@ -313,10 +313,13 @@ Exit 2 takes precedence over exit 1. Its conditions:
   the Sources row whose Use is `waivers`, the waiver store's pull; a label is read from another
   source, and its Record reads `S-<n>, label on <key>`. Judged only while that row's Count is
   valid and the Waivers section holds a table or `- none`, which reads as no row.
+- **C13.** `Criteria declared` is there and is not a whole number, or differs from the number of
+  Criteria rows; it is held to the rows only while the Criteria section holds a table. Count again
+  in the standard, never in the table, and mend the one that is wrong.
 
-C5, C8, C9 and C12 are the declared-against-parsed checks: an entry, a change, an item or a waiver
-deleted or added by hand would change every count and outcome derived from them, so the file cannot
-pass (exit 2), and no count it prints may be quoted.
+C5, C8, C9, C12 and C13 are the declared-against-parsed checks: an entry, a change, an item, a
+waiver or a criterion deleted or added by hand would change every count and outcome derived from
+them, so the file cannot pass (exit 2), and no count it prints may be quoted.
 
 ## What it prints
 
@@ -575,7 +578,9 @@ question for the release owner. The rows a table lists stay in the report.
 
 In this order:
 
-1. The items of `## Not checked` other than `none`.
+1. The items of `## Not checked` other than `none`; then, when the header has no `Criteria declared`
+   beside a Criteria table, `the number of criteria: the header declares none, so a criterion that
+   is missing from the table does not show`.
 2. In register order, one item per Sources row whose Read is not `full`:
    `<S-id> (<reference>): <how>`, where `<how>` is `read in part`, `short, <received> of
    <declared>`, `beyond retention`, `could not read` or `not opened`.
@@ -937,7 +942,10 @@ store would have returned it, because C12 holds the two to one count.
 - `Follow-ups declared: 6` with FU-6 deleted: exit 2, C5.
 - A heading `### FU-7 - later - minor` added before `## Corrections`: exit 2, C6.
 - CH-6's row deleted: exit 2, C8. LIB-104's row deleted from the Items table: exit 2, C9. A WV-3
-  row added with S-7 left at `2 of 2`: exit 2, C12.
+  row added with S-7 left at `2 of 2`: exit 2, C12. Any one of the eight Criteria rows deleted:
+  exit 2, C13.
+- The gate example without `Criteria declared`: exit 0, and one not-checked item more, on the number
+  of criteria.
 - FU-3 deleted and `Follow-ups declared: 5`: exit 1, with exactly one problem, R23 naming EC-3.
 - EC-2's State changed to `met` and its Waiver emptied: exit 1, with exactly three problems: R21 on
   EC-2 naming CH-2, CH-3, CH-4 and CH-5; R23 on FU-1; R3, the Outcome no longer the derived

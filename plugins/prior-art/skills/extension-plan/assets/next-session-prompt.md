@@ -30,10 +30,10 @@ Everything here was true at {{UTC time the prompt was written}}. Before acting o
 1. **The target's main branch.** The plan was written against `{{target pin}}`. With the owner's word for
    remote reads, fetch first; otherwise compare against the local main-branch ref and say how old its last
    fetch is. Then list what changed since: `git diff --stat {{target pin}} {{the target's main-branch ref}}`.
-   Re-check every suggestion whose files changed. When the target is the installed kit (an onboarding run
-   without `--target`), it is pinned by snapshot, not by a commit: compare the installed packs' versions with
-   {{the installed packs' versions from scope.md, or "the target is a checkout"}} instead, and re-check every
-   kit counterpart of a pack whose version changed.
+   Re-check every suggestion whose files changed. {{for a checkout: nothing here. For the installed kit (an
+   onboarding run without `--target`), in place of the commands above: "The target is the installed kit, pinned
+   by snapshot and not by a commit: compare the installed packs' versions with <the versions from scope.md>, and
+   re-check every kit counterpart of a pack whose version changed."}}
 2. **Work in flight.** Re-list the open branches, specs and task files the plan's target index named
    ({{run folder}}/target-index.md), and remote pull requests only if the owner allows the remote read. A
    suggestion an open branch already builds is marked, not planned twice.

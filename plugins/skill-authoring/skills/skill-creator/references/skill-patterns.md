@@ -243,12 +243,13 @@ official plugin is ever installed, add a disambiguation note to our skill-creato
 namespaced `skill-creator:...`, but description-level routing can still confuse).
 
 **Start with routing cases.** Every skill keeps the trigger cases of skill-creator Phase 5. A case is a
-folder with two files (checked 2026-12-30 with Claude Code 2.1.358 against
+folder with two files (checked 2027-01-01 with Claude Code 2.1.358 against
 <https://code.claude.com/docs/en/plugin-evals>), here for a skill `release-notes`. The request,
 `evals/what-is-new/prompt.md`:
 
 ```markdown
 ---
+tags: [guard]
 max_turns: 10
 allowed_tools: [Read, Glob, Grep, Skill]
 ---
@@ -267,23 +268,16 @@ input_match: '"skill"\s*:\s*"(?:[\w-]+:)?release-notes"'
 ```
 
 A near miss has the same grader, named `skill-not-fired.md`, with `min: 0`, `max: 0` and `arm: both`.
+
+**The tag says what a case is for.** A `guard` passes today and has to pass after every change; so does a case with no
+tag. A `measure` may fail, like a request that the skill should serve and does not yet; once a change has made it pass,
+tag it as a guard. Guards that all pass show that nothing broke, and only measures give a figure to quote. Keep the
+brackets and add no key of your own: the command loads no case with either mistake.
+
 The cases stand in `evals/` at the root of the plugin, never below its `skills/`, where the command refuses
 them; an install of the plugin copies the folder along. It tests plugins only. Without a `plugin.json` it says "none resolved" and runs the cases with no skill at
-all, so every near miss passes. For a project's own skills keep the cases in `.claude/evals/`, and before a run copy
-`.claude/skills/` and `.claude/evals/` into an empty folder beside a `.claude-plugin/plugin.json` that
-holds `{"name": "own-skills"}`. The line that runs them, two short sessions for two cases:
-
-```bash
-claude plugin eval "<plugin folder>" --ablation none --runs 1 --no-publish
-```
-
-It asks once whether you trust the folder. A session has no terminal to be asked in: the person runs it once,
-or you add `--trust-plugin` for a plugin of your own. `--no-publish` keeps the report on your machine. With
-`--ablation none` the runner scores the routing check; a run with and without the plugin reports it beside the
-score. A run measured on 2026-12-07
-(`docs/research/2026-12-07-test-case-review-routing-eval-run.md` in the kit's repository) loaded
-test-case-review on a review request and on a resume-phrased one, and failed a planted case on both
-checks, for under a dollar.
+all, so every near miss passes. For a project's own skills keep the cases in `.claude/evals/`; step 1 of
+[Before a change and after it](#before-a-change-and-after-it) makes a plugin of both.
 
 **A behavioural case, an assertion or a fixture waits for a run that can use it.** A workflow skill
 regresses on its resume, gate and diagnostic paths, which a trigger case never reaches, but a
@@ -293,16 +287,88 @@ it does not hold, while a prompt the base model already answers scores the same 
 behavioural case, a judge's rubric or a fixture only after one run has shown it can separate the
 skill from the model alone, and seed files only through what the runner delivers: a script that a case's
 `case.yaml` names in `context.scaffold_script`, run only with `--scaffold`. Before trusting any score, plant a case
-the skill must fail and check that it fails. Then count the runs that were not fully graded: every run of
-`aggregate-result.json` that lists no grader, and every run where one of the case's `llm` graders (the case gives the
-type, a run only the name) holds no `judgeVotes`. A judge call that failed at a usage limit scored its run 0 with a
-null `error`, and two such runs made a gain of 0.67 that was gone when the case ran again (2026-12-02); a run that the
-limit stopped lists no grader. Report each as not graded, with what it did show, and rerun its case before you read a gain.
+the skill must fail and check that it fails (a `measure` that fails on the old text is one), and leave out each
+run that nobody graded (step 6 below).
 
 **Build eval content only for a run that will consume it.** Before writing eval data, run one case
 through the eval runner with a planted failure and build only what that run reads; when a task asks
 for fixtures or assertions, ask first what will run them. Eval content built ahead of any run had
 tests that checked it existed as its only readers.
+
+### Before a change and after it
+
+Each run is a session on the person's account, 12 to 63 cents by list price in the kit's two runs on Sonnet (2026-12-02
+and 2026-12-07, below `docs/research/` in the kit's repository), more on a larger model. One run shows little: a case
+that passes every second time looks repaired in one pair of four. So each case runs three times on the old text and three
+times on the new one.
+
+1. **Before the edit,** save the request that goes wrong today as a `measure`, and two guards: a request that starts the
+   skill today, unless one is saved, and one that shares the words of your new sentence and needs something else. (An
+   edit that should change nothing has no measure, and can only show that no guard was lost.) Then copy the skills as
+   they are, on Windows in Git Bash. `<work>` is a new folder outside the project, and `<side>` is `old` here and `new`
+   in step 4:
+
+   ```bash
+   mkdir -p "<work>/price" "<work>/<side>-results" "<work>/<side>/.claude-plugin"
+   echo '{"name": "own-skills"}' > "<work>/<side>/.claude-plugin/plugin.json"
+   cp -RL .claude/skills .claude/evals "<work>/<side>/"
+   ```
+
+   A plugin of your own needs the first line and `cp -RL "<plugin folder>/." "<work>/<side>/"`. Take an `evals/` folder
+   that a skill holds itself out of the copy: it has the expected answers. Edited already: take the old file out of git.
+2. **Ask, then run one case once for the price,** a `guard` that starts the skill. It has to pass: else the plugin did not
+   load, as one that names `dependencies` may not, or the case is wrong. A `measure` that does not start the skill yet
+   gives too low a price: a run in which it loaded cost three to five times one without it (2026-12-02).
+
+   ```bash
+   claude plugin eval "<work>/old" --case "<name>" --ablation none --runs 1 --model <model> --output-dir "<work>/price" --no-publish
+   ```
+
+   Tell the person the sum, cases × 3 × 2 at that price (four cases at 30 cents: about 7 dollars, 11 at the caps), and
+   wait for a second yes. It covers steps 3 and 4. Whatever has to run again after that needs a yes of its own, with its
+   price. If the sum is too much, take guards out of both copies and name them: fewer runs settle nothing. Without a yes
+   the edit goes in untried, and you say so.
+3. **Run every case on the old text.** A `measure` at 100% needs no edit. A `guard` below it was broken before yours:
+   mend it first and begin again, or tag it as a `measure` in the project and in the copy.
+
+   ```bash
+   claude plugin eval "<work>/<side>" --ablation none --runs 3 --model <model> --max-cost-usd <cap> --output-dir "<work>/<side>-results" --no-publish
+   ```
+
+4. **Edit, copy again, run the same line again.** Two looks before it are free:
+   `diff -r --strip-trailing-cr "<work>/old" "<work>/new"` shows your edit and nothing else, and
+   `claude plugin validate "<work>/new"` ends with exit 0.
+5. **See that only the skill differs.** `diff -r` showed it for the cases and their graders. The tables that both lines
+   print at their end list the same cases with the same `RUNS`. At the top of both `aggregate-result.json` (names as of
+   2.1.358), `partial` is false and `claudeVersion` the same, and so are, under `suite`, `ablation`, `modelOverride` and,
+   where you named a judge, `judgeModel`. A pair in which one of these differs, or in which a case is missing on one side,
+   shows nothing. A result more than a day old (`startedAt`) is no `old`: run that folder again.
+6. **Leave out each run that nobody graded,** say how many, and run its case again on that side: the new runs count in
+   place of all its runs there. An ungraded run scores 0 like a real failure: two of them made a gain of 0.67 that was
+   gone when the case ran again (2026-12-02). In `aggregate-result.json` such a run lists no grader, as after a usage
+   limit, or one of the case's `llm` graders (the case gives the type, a run only the name) holds no `judgeVotes`, with a
+   null `error`.
+7. **Read case by case,** never the score of the suite: it can rise while a guard is lost. In the column `PASS%` a case has
+   turned when it went from 0% to 100% or back. A smaller step to or from 100% counts once a second pair shows it again:
+   the line on both sides once more, with `--case "<name>"` and new results folders. Where that pair does not show it, a
+   guard has held. A `measure` that turned to 100% is **won**. A `guard` that turned from 100% is **lost**: the edit goes
+   back or gets other words, and the next try is another `<side>`, such as `new-2`. Any other step is **not settled**.
+
+"It got better" takes one case won, and no guard lost or unsettled. Say it with its counts, and name each other `measure`
+that fell: "starts on <request> in 3 of 3 runs, before in 0 of 3; three guards held; on Sonnet, with these skills alone".
+The runner loads no other skill of yours.
+
+`<name>` is the case's folder, `<model>` the one your sessions use; a case with an `llm` grader needs
+`--judge-model <model>` in each line as well. `<cap>` is a bare number of dollars, half as much again as the line's runs
+cost at the first price: a tight one stops the line, and you pay twice. Exit 1 comes with each case that fails, a
+`measure` too; a case that did not load and a run that a limit ended are named above the table. Exit 2 means that the cap
+or a refused sign-in stopped the line: ask, and run it again. A line that runs again gets a new results folder, because
+the runner writes over an old result without a word. Twelve runs take about 20 minutes: a session starts them in the
+background. The command asks once for each folder whether you trust it. A session has no terminal to be asked in: for
+skills that the person or their team wrote it adds `--trust-plugin`, else the person starts the line. `--no-publish`
+keeps the report on your machine, and `--ablation none` leaves out a round without the plugin, which says nothing of your
+edit. A new skill has no old text: steps 1 to 3 are enough. Delete `<work>` once the result is
+written down: it is a copy of all that stood there, a `.env` too.
 
 ## Pattern 6: Parameterized Skill (Claude Code)
 

@@ -113,6 +113,15 @@ HOST = "https://h.example.test"
         pytest.param(f"{HOST}/\\?token\\={VALUE}", id="pasted into zsh"),
         pytest.param(f"{HOST}/\\?a\\=b\\&pwd\\={VALUE}", id="pasted into zsh, second"),
         pytest.param(f'{{"url": "{HOST}/\\\\?token\\\\={VALUE}"}}', id="zsh in JSON"),
+        # The value that a shell takes where the variable is not set.
+        pytest.param(f"{HOST}/?token=${{TOKEN:-{VALUE}}}", id="a default"),
+        pytest.param(f"{HOST}/?token=${{TOKEN-{VALUE}}}", id="a default, no colon"),
+        pytest.param(f"{HOST}/?token=${{TOKEN:={VALUE}}}", id="a default that is set"),
+        pytest.param(f"{HOST}/?token=${{A:-${{B:-{VALUE}}}}}", id="a second default"),
+        pytest.param(
+            f"{HOST}/?token=${{A:-${{B:-${{C:-${{D:-{VALUE}}}}}}}}}",
+            id="a default that stands deeper than the look goes",
+        ),
         # What opens a group of `sed` or ends a JavaScript expression hides no value by itself.
         pytest.param(f"{HOST}/?password=\\({VALUE}", id="behind a group of sed"),
         pytest.param(f"{HOST}/?password=$/{VALUE}", id="behind a dollar and a slash"),
@@ -143,6 +152,9 @@ def test_a_value_in_a_query_is_refused(text: str) -> None:
         f"{HOST}/?token=${{TOKEN}} {HOST}/?token=$TOKEN {HOST}/?token=$env:TOKEN",
         f'`{HOST}/?token=${{window.TOKEN || "0"}}&x=1`',
         f"{HOST}/?token={{token}} {HOST}/?token={{{{ token | urlencode }}}}",
+        f"{HOST}/?token=${{TOKEN:-}} {HOST}/?token=${{TOKEN:-<your token>}}",
+        f"{HOST}/?token=${{TOKEN:-$OTHER}} {HOST}/?token=${{A:-${{B}}}}",
+        f"{HOST}/?token=${{TOKEN:?set it first}} {HOST}/?token=${{TOKEN:-none}}",
         f'f"{HOST}/?token={{user["token"]}}&password={{a}}:{{b}}"',
         f'"{HOST}/?token=" + token + "&password=" + password',
         f"'{HOST}/?user=%s&password=%s' % (user, password), '?token=%(token)s'",
@@ -295,8 +307,11 @@ def test_a_long_line_is_read_in_a_time_that_grows_with_its_length() -> None:
         "&",
         "?token=<",
         "?token=@a.",
+        "?token=${A:-",
         ":a",
         "a?",
+        "a://:$A@",
+        "a://u:$A@b,",
     ):
         text = (part * (400_000 // len(part))).encode()
         began = time.monotonic()

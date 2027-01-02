@@ -28,6 +28,7 @@ import pytest
 from test_kit_project import (
     linked_worktree,
     load_copy,
+    plant_kit_folder,
     specs_team_layout,
     team_layout,
 )
@@ -113,8 +114,8 @@ def _without_note(
     """A call without `--finished` prints one line more, `Not checked: …`, above what it printed
     before. It is checked here, whole, and taken off, so that every test
     still compares the rest byte for byte; nothing is printed with exit 2, and so nothing is taken.
-    With `--finished` the one line `Faults: …` is taken off the same way: its cases stand in
-    test_close_state_faults.py."""
+    With `--finished` the one line `Faults: …` is taken off the same way, and so are the lines
+    `Checks: …`: their cases stand in test_close_state_faults.py and test_close_state_checks.py."""
     done.stdout = _without_note_text(done.stdout, flags)
     return done
 
@@ -126,7 +127,7 @@ def _without_note_text(stdout: str, flags: tuple[str, ...] | list[str]) -> str:
         faults = [line for line in lines if line.startswith("Faults: ")]
         assert len(faults) == 1, stdout
         lines.remove(faults[0])
-        return "".join(lines)
+        return "".join(line for line in lines if not line.startswith("Checks"))
     if not stdout:
         return stdout
     assert stdout.startswith(_NOT_CHECKED), stdout
@@ -5856,10 +5857,13 @@ def test_a_name_with_a_new_line_in_a_could_not_measure_text_stays_on_the_size_li
     ), line
 
 
-def test_nfr03_the_script_imports_the_standard_library_and_its_neighbour_only() -> None:
+def test_nfr03_the_script_imports_the_standard_library_and_its_neighbours_only() -> (
+    None
+):
     allowed = set(sys.stdlib_module_names) | {"__future__"}
     expected: list[tuple[Path, set[str]]] = [
-        (_SCRIPT, {"review_weight"}),
+        (_SCRIPT, {"review_weight", "gate_run"}),
+        (_SCRIPT.with_name("gate_run.py"), {"review_weight", "close_state"}),
         (_SCRIPT.with_name("review_weight.py"), set()),
     ]
     for script, neighbours in expected:
@@ -5993,7 +5997,7 @@ def test_tc17_each_report_that_is_no_pass_is_a_no(
 )
 def test_tc17_the_last_verdict_counts(tmp_path: Path, lines: list[str]) -> None:
     root = _hook_change(tmp_path)
-    _report(root, *lines, age=100)
+    _report(root, "hooks.json: read.", *lines, age=100)
     reader, last = _reader(_finished(root))
     assert reader == f"Reader: pass ({_REPORT})"
     assert last.startswith("Safe to close: yes - finished; "), last
@@ -6036,7 +6040,7 @@ def test_tc17_any_changed_file_after_the_report_makes_it_old(
     _lines(root, "hooks/hooks.json", 11)
     _commit_all(root)
     _age_tree(root, 200)
-    _report(root, "Verdict: pass", age=-100)
+    _report(root, "hooks.json: read.", "Verdict: pass", age=-100)
     assert _reader(_finished(root, "--base", base))[0] == f"Reader: pass ({_REPORT})"
     named = _five_edits(root, edit)
     reader, last = _reader(_finished(root, "--base", base))
@@ -6121,6 +6125,10 @@ _NONE_OWED = "Safe to close: yes - finished, no reader owed by names and size; "
         ({"src/labels.py": 100}, None),
         ({"src/labels.py": 2}, None),
         ({"tests/test_a.py": 1, "src/labels.py": 1}, None),
+        (
+            {"tests/conftest.py": 1, "src/labels.py": 1},
+            "settings of a check: tests/conftest.py",
+        ),
         ({"authors.md": 1}, None),
         ({"rolesheet.css": 1}, None),
         ({"hooks/useCart.ts": 1}, None),
@@ -6209,10 +6217,15 @@ def test_tc19_a_named_path_that_never_counts_still_shows_its_kind(
         ),
         ("uv.lock", "uv.lock", "dependency files: uv.lock"),
         ("tests/test_a.py", "tests/test_a.py", "only tests"),
+        (
+            "tests/conftest.py",
+            "tests/conftest.py",
+            "settings of a check: tests/conftest.py",
+        ),
         (".ai/handoffs/note.md", ".ai/handoffs/note.md", None),
         ("tasks/login/note.md", "tasks/login", None),
     ],
-    ids=["rules", "lock", "test", "hand-off", "folder"],
+    ids=["rules", "lock", "test", "conftest", "hand-off", "folder"],
 )
 def test_tc19_a_push_takes_no_owed_reader_away_from_a_name_that_never_counts(
     tmp_path: Path, path: str, named: str, expected: str | None
@@ -6476,7 +6489,7 @@ def test_tc21_a_linked_worktree_keeps_the_report_in_the_main_checkout(
     report = (root / _REPORT).resolve()
     reader, _ = _reader(done)
     assert reader is not None and reader.endswith(f"no report at {report}"), reader
-    _report(root, "Verdict: pass", age=100)
+    _report(root, "hooks.json: read.", "Verdict: pass", age=100)
     assert _reader(_finished(tree))[0] == f"Reader: pass ({report})"
     status = subprocess.run(
         ["git", "status", "--porcelain"],
@@ -6504,6 +6517,42 @@ def test_tc21_a_service_without_ai_keeps_it_in_the_kit_project(tmp_path: Path) -
         "Reader: owed (hooks: hooks/hooks.json) by a fresh agent, "
         f"no report at {_REPORT}"
     )
+
+
+@pytest.mark.usefixtures("isolated_git")
+@pytest.mark.parametrize(
+    ("held", "its_own"),
+    [
+        ((), False),
+        (("tmp",), False),
+        (("tmp", "handoffs"), False),
+        (("tmp", "README.md"), True),
+    ],
+)
+def test_a_listed_services_report_lies_where_the_kit_keeps_its_files(
+    tmp_path: Path, held: tuple[str, ...], its_own: bool
+) -> None:
+    """`review_weight.py start` makes `.ai/tmp/` in a service that a team map lists. The kit passes
+    over a `.ai/` that holds working folders only, and the look for the reader's report does too: it
+    lies in the team project. One file more there makes the service a kit project of its own."""
+    team = team_layout(tmp_path)
+    orders = team / "orders"
+    if held:
+        plant_kit_folder(orders, held)
+    _git(orders, "config", "user.name", "fixture")
+    _git(orders, "config", "user.email", "fixture@example.invalid")
+    _commit_all(orders, "base")
+    _lines(orders, "hooks/hooks.json", 3)
+    _git(orders, "add", "--", "hooks")
+    _git(orders, "commit", "-q", "-m", "work")
+    flags = ("--paths", "hooks", "--base", "HEAD~1", "--no-fetch", "--finished")
+    place = orders if its_own else team
+    shown = _REPORT if its_own else str(team / _REPORT)
+
+    reader, _ = _reader(_run(orders, *flags))
+    assert reader is not None and reader.endswith(f"no report at {shown}"), reader
+    _report(place, "hooks.json: read.", "Verdict: pass", age=100)
+    assert _reader(_run(orders, *flags))[0] == f"Reader: pass ({shown})"
 
 
 def test_tc21_a_slug_with_a_slash_is_refused_with_finished_only(tmp_path: Path) -> None:
@@ -6661,7 +6710,7 @@ def _stale_pass_then_edit(
 ) -> tuple[str | None, str | None]:
     """The `Reader:` line of a report that passed before `edited` changed, and after."""
     _age_tree(root, 200)
-    _report(root, "Verdict: pass", age=-100)
+    _report(root, f"{edited}: read.", "Verdict: pass", age=-100)
     flags = ("--paths", *paths, "--no-fetch", "--finished")
     before = _reader(_run(root, *flags))[0]
     _lines(root, edited, 1, start=100)
@@ -6732,7 +6781,7 @@ def test_tc17_with_no_change_against_the_base_the_task_paths_are_read(
     _commit_all(root)
     _push_to_main(root)
     _age_tree(root, 200)
-    _report(root, "Verdict: pass", age=-100)
+    _report(root, "src/app.py: read.", "Verdict: pass", age=-100)
     flags = ("--paths", "src", "--no-fetch", "--finished")
     assert _reader(_run(root, *flags))[0] == f"Reader: pass ({_REPORT})"
     _lines(root, "src/app.py", 1, start=100)
@@ -6805,7 +6854,7 @@ def test_tc17_a_named_file_changed_back_after_the_report_makes_it_old(
     _lines(root, "hooks/hooks.json", 3)
     _commit_all(root)
     _age_tree(root, 200)
-    _report(root, "Verdict: pass", age=-100)
+    _report(root, "src/a.py: read.", "Verdict: pass", age=-100)
     flags = ("--paths", "src/a.py", "hooks/hooks.json", "--no-fetch", "--finished")
     assert _reader(_run(root, *flags))[0] == f"Reader: pass ({_REPORT})"
     (root / "src/a.py").write_text(original, encoding="utf-8", newline="\n")
@@ -6827,7 +6876,7 @@ def test_tc17_a_file_in_a_named_folder_is_aged_only_when_it_differs(
     _lines(root, "src/a.py", 2)
     _commit_all(root)
     _age_tree(root, 200)
-    _report(root, "Verdict: pass", age=-100)
+    _report(root, "src/a.py: read.", "Verdict: pass", age=-100)
     os.utime(root / "src/b.py")  # as a branch switch gives an unchanged file a new time
     reader, _ = _reader(_run(root, "--paths", "src", "--no-fetch", "--finished"))
     assert reader == f"Reader: pass ({_REPORT})"
@@ -7059,7 +7108,7 @@ def test_tc17_the_report_is_no_change_of_its_own_where_git_sees_it(
     itself never, so a pass can still count."""
     root = _hook_change(tmp_path)
     (root / ".git" / "info" / "exclude").write_text("", encoding="utf-8")
-    _report(root, "Verdict: pass", age=100)
+    _report(root, "hooks.json: read.", "Verdict: pass", age=100)
     reader, last = _reader(_finished(root))
     assert reader == f"Reader: pass ({_REPORT})"
     assert last.startswith("Safe to close: no - "), (
@@ -7127,10 +7176,15 @@ def test_tc17_a_verdict_below_the_pass_that_does_not_count_makes_it_none(
 @pytest.mark.parametrize(
     "lines",
     [
-        ["The hook read.", "Verdict: pass"],
-        ["The hook read.", "Verdict: pass", "", "The form asks for Verdict: open too."],
-        ["The hook read.", "Verdict: pass", "", "**The verdict is above.**"],
-        ["The hook read.", "Verdict: pass", "", "| Verdict: open | the form |"],
+        ["hooks.json read.", "Verdict: pass"],
+        [
+            "hooks.json read.",
+            "Verdict: pass",
+            "",
+            "The form asks for Verdict: open too.",
+        ],
+        ["hooks.json read.", "Verdict: pass", "", "**The verdict is above.**"],
+        ["hooks.json read.", "Verdict: pass", "", "| Verdict: open | the form |"],
     ],
     ids=["plain", "words-after", "names-the-verdict", "table-cell"],
 )

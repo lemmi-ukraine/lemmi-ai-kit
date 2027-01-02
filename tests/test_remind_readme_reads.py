@@ -38,6 +38,7 @@ from types import ModuleType
 from typing import Any, cast
 
 import pytest
+from stand_in import handing_on, older_git, stand_in
 from test_hook_registration import (
     _readme_section,  # pyright: ignore[reportPrivateUsage]
 )
@@ -537,7 +538,7 @@ def test_tc406b_a_folder_that_is_no_git_work_tree_adds_nothing(
 
 
 def _name_a_file_monitor(project: Path, program: Path) -> None:
-    _git(project, "config", "core.fsmonitor", str(program))
+    _git(project, "config", "core.fsmonitor", program.as_posix())
 
 
 def _leave_out_a_folder(project: Path, program: Path) -> None:
@@ -551,10 +552,12 @@ def _leave_out_a_folder(project: Path, program: Path) -> None:
         ("extensions.partialClone", "origin"),
         ("remote.origin.url", "ssh://example.invalid/x"),
         ("remote.origin.promisor", "true"),
-        ("core.sshCommand", str(program)),
+        ("core.sshCommand", program.as_posix()),
     ):
         _git(project, "config", key, value)
-    (project / ".git" / "objects" / tree[:2] / tree[2:]).unlink()
+    held = project / ".git" / "objects" / tree[:2] / tree[2:]
+    held.chmod(0o644)  # git makes it read-only, and Windows then deletes none
+    held.unlink()
 
 
 def _name_a_helper_with_an_empty_name(project: Path, program: Path) -> None:
@@ -562,7 +565,7 @@ def _name_a_helper_with_an_empty_name(project: Path, program: Path) -> None:
     An empty list of allowed transports allows that empty name."""
     _leave_out_a_folder(project, program)
     _git(project, "config", "remote.origin.url", "::x")
-    _git(project, "config", "alias.remote-", f"!'{program}'")
+    _git(project, "config", "alias.remote-", f"!'{program.as_posix()}'")
 
 
 def _name_a_helper_that_git_corrects_to(project: Path, program: Path) -> None:
@@ -571,23 +574,10 @@ def _name_a_helper_that_git_corrects_to(project: Path, program: Path) -> None:
     _leave_out_a_folder(project, program)
     _git(project, "config", "remote.origin.vcs", "_")
     _git(project, "config", "help.autocorrect", "-1")
-    _git(project, "config", "alias.remote-a", f"!'{program}'")
+    _git(project, "config", "alias.remote-a", f"!'{program.as_posix()}'")
 
 
-def _path_with_an_older_git(folder: Path) -> str:
-    """A PATH whose git does not know GIT_NO_LAZY_FETCH, as a git older than 2.45 may not."""
-    folder.mkdir()
-    git = folder / "git"
-    git.write_text(
-        f"#!/bin/sh\nunset GIT_NO_LAZY_FETCH\nexec '{_git_program()}' \"$@\"\n",
-        encoding="utf-8",
-    )
-    git.chmod(0o755)
-    return f"{folder}{os.pathsep}{os.environ['PATH']}"
-
-
-@pytest.mark.skipif(os.name == "nt", reason="the planted program is a shell script")
-@pytest.mark.parametrize("older_git", [False, True], ids=["this git", "an older git"])
+@pytest.mark.parametrize("older", [False, True], ids=["this git", "an older git"])
 @pytest.mark.parametrize(
     "plant",
     [
@@ -598,7 +588,7 @@ def _path_with_an_older_git(folder: Path) -> str:
     ],
 )
 def test_the_listing_starts_no_program_that_the_project_names(
-    tmp_path: Path, plant: Callable[[Path, Path], None], older_git: bool
+    tmp_path: Path, plant: Callable[[Path, Path], None], older: bool
 ) -> None:
     """The git settings of a project that came in an archive are the sender's, and git starts the
     programs they name to list the tracked files. The control: a plain listing starts each. The
@@ -607,15 +597,17 @@ def test_the_listing_starts_no_program_that_the_project_names(
     started = tmp_path / "started"
     program = tmp_path / "planted"
     program.write_text(
-        f"#!/bin/sh\necho x >> '{started}'\nprintf '/\\0'\n", encoding="utf-8"
+        f"#!/bin/sh\necho x >> '{started.as_posix()}'\nprintf '/\\0'\n",
+        encoding="utf-8",
     )
     program.chmod(0o755)
     plant(project, program)
     started.unlink(missing_ok=True)
 
     environ = {**_env(project), "GIT_NO_LAZY_FETCH": "0", "GIT_ALLOW_PROTOCOL": "ssh"}
-    if older_git:
-        environ["PATH"] = _path_with_an_older_git(tmp_path / "older-git")
+    if older:
+        in_front = older_git(tmp_path / "older-git").parent
+        environ["PATH"] = f"{in_front}{os.pathsep}{os.environ['PATH']}"
 
     done = _run_as_script(_payload(project), environ, project)
 
@@ -625,22 +617,18 @@ def test_the_listing_starts_no_program_that_the_project_names(
     assert started.exists(), "the control: git starts the planted program"
 
 
-@pytest.mark.skipif(os.name == "nt", reason="the stand-in for git is a shell script")
 def test_the_listing_carries_each_of_its_protections(tmp_path: Path) -> None:
     """The two variables cover each other on a current git, so no planted program shows that one
     of them is gone. A stand-in for git writes down what the call carries, then runs git."""
     project = _project(tmp_path, _FOLDER_README)
     seen = tmp_path / "seen"
     folder = tmp_path / "recording-git"
-    folder.mkdir()
-    git = folder / "git"
-    git.write_text(
-        "#!/bin/sh\n"
-        f'printf \'%s\\n\' "$GIT_NO_LAZY_FETCH" "$GIT_ALLOW_PROTOCOL" "$@" > \'{seen}\'\n'
-        f"exec '{_git_program()}' \"$@\"\n",
-        encoding="utf-8",
+    writes_down = (
+        "carried = [os.environ.get(name, '') for name in ('GIT_NO_LAZY_FETCH', 'GIT_ALLOW_PROTOCOL')]\n"
+        f"with open({str(seen)!r}, 'w', encoding='utf-8') as out:\n"
+        "    print(*carried, *sys.argv[1:], sep='\\n', file=out)\n"
     )
-    git.chmod(0o755)
+    stand_in(folder, "git", handing_on(_git_program(), writes_down))
     environ = {**_env(project), "GIT_NO_LAZY_FETCH": "0", "GIT_ALLOW_PROTOCOL": "ssh"}
     environ["PATH"] = f"{folder}{os.pathsep}{os.environ['PATH']}"
 

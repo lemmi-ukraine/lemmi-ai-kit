@@ -88,20 +88,20 @@ If the user disagrees, accept their override without argument.
 
 Then, before the task's first file (a spec document counts), record the review's start: `review_weight.py start --slug <task slug>` of `post-task-review` (its `references/effort-weights.md`, section 3, has the whole command). With no record every stop runs the full review, the spec's own gates included.
 
-## Step 1.5 — External Dependency Research (when applicable)
+## Step 1.5 — What the Spec Takes from Outside
 
 Before writing any spec document, if the task involves integrating **new external services or AI providers**, perform upfront research:
 
-1. For each new external provider: fetch official API docs, verify SDK method signatures
-   against source, document capabilities and constraints.
-2. Verify SDK parameter names against the actual SDK source — parameter names change between
-   versions (e.g., `speech_model` vs `speech_models`).
-3. Document findings as notes for the spec, not assumptions.
-4. If multiple providers serve the same capability, force an explicit **Multi-Provider Strategy**
-   decision: single active provider (config-switchable), fallback chain, A/B test, or parallel
-   comparison. Default to the simplest model (single active) unless the user escalates complexity.
+1. For each new external provider: fetch official API docs, verify SDK method signatures and parameter names
+   against source (they change between versions: `speech_model`, `speech_models`), document capabilities and constraints.
+2. If multiple providers serve the same capability, force an explicit **Multi-Provider Strategy** decision: single active provider (config-switchable),
+   fallback chain, A/B test, or parallel comparison. Default to the simplest model (single active) unless the user escalates complexity.
 
-Skip this step if the task uses only providers already integrated in the codebase.
+**Any tool, new or not: "it cannot do that" is shown, not remembered.** Where the design rests on such a sentence, or on its opposite, name the line
+of the installed version that shows it, or try it, in a scratch folder on made-up data. A trial speaks for the call you made and not for the tool: before
+you write "cannot", look once in the tool's own help for another call, and name the one you tried. One that fails for want of an import, a sign-in or a
+right says nothing, unless the same call works without the part in doubt; one that ran is right for today, and where the vendor's page differs, give both.
+What nobody can show yet is a row of the risk table, and so is a trial that costs money, cannot be taken back or reaches others, until the person says yes.
 
 ## Step 1.6 — Ambiguity Scan (Medium and Large tasks; for a Small one the last row only)
 
@@ -377,7 +377,7 @@ A spec is not finished when its last task is ticked. Two steps close it, in orde
    separate, later pass than step 4) are what catch the defects the
    implementation pass cannot see, because they check the work against the *approved scenarios* and
    against every doc that cites the changed files. Phased specs run the gate levels in
-   § Quality Gate Levels; the final phase always gets the Full pass. The close also runs `spec-lists` once more (`plan-critic`, Step 2.10) and checks the overview's Changes after approval: every `CH-` row has its kind, its agreement and what was updated, and the closing report lists the rows ([the close](references/overview-and-changes.md#the-close)).
+   § Quality Gate Levels; the final phase always gets the Full pass. The close also runs `spec-lists` once more (`plan-critic`, Step 2.10), for a multi-service spec `spec-check` too (its Step 2.8; each finding is repaired or named in the closing report), and checks the overview's Changes after approval: every `CH-` row has its kind, its agreement and what was updated, and the closing report lists the rows ([the close](references/overview-and-changes.md#the-close)).
 
 2. **Retire — `initiative-cleanup`** (approval-gated, destructive). Settles the board rows against
    `git grep`, writes the forward plan **before** anything is deleted, partitions every deletion
@@ -437,7 +437,7 @@ Before presenting a spec for approval, verify:
 - [ ] Task dependencies form a valid DAG (no circular deps)
 
 **Acceptance Criteria & Scenarios**
-- [ ] All acceptance scenarios use a valid format — Gherkin (user-facing/goal-driven) OR Use Cases (system/technical flows) — or WHEN/THEN for purely internal/subtractive changes
+- [ ] All acceptance scenarios use a valid format — Gherkin (user-facing/goal-driven) OR Use Cases (system/technical flows)
 - [ ] Gherkin: every Feature block has at least one happy-path scenario and one error/edge-case scenario
 - [ ] Gherkin: `Background` used for shared preconditions where 2+ scenarios repeat the same Given steps
 - [ ] Gherkin: `Scenario Outline` used for parameterized variants instead of duplicated scenarios

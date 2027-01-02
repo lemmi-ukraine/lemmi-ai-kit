@@ -18,7 +18,11 @@ USAGE (from anywhere inside the repository)
         [--symbol NAME ...] [--roots PATH ...] [--matrix FILE] [--max-symbols N] [--tests PATH ...]
         [--assertion TOKEN ...] [--max-rows N]
 
-    --base REF       compare the working tree with REF instead of HEAD, to review committed work
+    --base REF       compare the working tree with REF. Without it the base is the commit where HEAD left the
+                     default branch of `origin`, so that committed and uncommitted work are read together, or
+                     HEAD where that commit is not known: the first line says which. Give it when the branch
+                     stands on another one, such as `dev`, or holds earlier tasks, and when the default
+                     branch holds the work already
     --tip REF        review the change from the base to this commit or tree and nothing of the working
                      tree: a range of commits (`--base A --tip B`), or a tree id that `git write-tree`
                      printed for a private index or an export (base: HEAD). For a commit the change
@@ -80,7 +84,8 @@ USAGE (from anywhere inside the repository)
                      checkout is not listed
     --symbol NAME    add a name to the dependents search (a flag, a key, a message: anything the
                      definition patterns cannot derive); repeatable, matched as a fixed string in every
-                     file, and the way to list the readers of a name the diff adds
+                     file, and the way to list the readers of a name the diff adds, or of one that you are
+                     about to change, while nothing differs yet
     --roots PATH     limit the dependents search to these paths (default: the whole repository);
                      it narrows where names are searched, not which are derived (a plan limits those).
                      Git takes a `..` out by the text. Where a link before it leads elsewhere on
@@ -101,16 +106,22 @@ USAGE (from anywhere inside the repository)
     --assertion TOKEN  also count a line that holds this fixed string as an assertion; repeatable.
                      The built-in tokens are case-sensitive: a capitalised form such as C#'s
                      Assert.Equal( needs `--assertion Assert.`
-    --max-rows N     list at most N removed or changed assertion rows, and at most N added marks
-                     that switch a test off (default 40); the rest are
-                     counted as NOT CHECKED
+    --max-rows N     list at most N removed or changed assertion rows, at most N added marks that
+                     switch a test off and at most N added comments that silence a check (default
+                     40); the rest are counted as NOT CHECKED
 
 OUTPUT: a header, seven numbered sections (changed files, diff stat, dependents, line endings, lint
-and format scope, documentation matrix, test changes), then one summary line. Each section ends
+and format scope, documentation matrix, test changes), then one summary line. With nothing to
+compare and no --symbol it stops behind section 1. Each section ends
 with the limit of its own instrument. Section 3 reads a signature from the line that opens its
 parentheses, so a parameter changed on a continuation line still labels its definition
 "signature changed". Section 4 also counts the letter pairs that a wrong encoding leaves in a
-changed file (`U+00C3 U+00A9` for an accented e), a report that sets no exit code.
+changed file (`U+00C3 U+00A9` for an accented e), a report that sets no exit code. Section 7 also names
+each test that a changed test file lost and each comment by which the change newly silences a linter, a
+type checker or a scanner; where there is none it prints no line. In a name, a line
+of a file or a message, a character that a terminal acts on is printed as its escape (`\\x1b`,
+`\\n`), so that each name stays on its line. Of the options, --plan alone reads a name back in that
+form.
 
 The repository read is that of the folder the script is started in. Git's variables that name another
 one, or another index (GIT_DIR and GIT_INDEX_FILE, as a git hook sets them), are not used, and the
@@ -126,7 +137,8 @@ task changed.
 EXIT CODES
     0  every section ran; what it found is printed for the review to judge
     2  something could not be measured (a NOT CHECKED line says what): not a git work tree, an
-       unresolvable base, an unreadable plan or matrix, a plan that covers none of the changed paths,
+       unresolvable base, nothing to compare (but with --symbol), an unreadable plan or matrix, a plan
+       that covers none of the changed paths,
        or only those it forbids or mentions (unless it holds a path relative to the root and none of its
        paths names a tracked file: they are git-ignored or not there yet; a line that names no path is
        no such path, and neither is one the plan forbids), a plan whose
@@ -140,7 +152,7 @@ EXIT CODES
        lists no file on disk, that lies outside the repository or whose `..` a link leads elsewhere, a
        --tests entry that matches no such file and no changed path, a changed file or a folder this
        account may not open, or a repository inside this one that no section read (above). A blank
-       --roots or --tests entry is refused, exit 2 too, and so is any option given twice but --symbol
+       --roots, --tests or --symbol is refused, exit 2 too, and so is any option given twice but --symbol
        and --assertion: argparse would keep the last one and drop the first unsaid.
        Cannot-measure is never a pass, so gate on `!= 0`.
 """
@@ -151,6 +163,7 @@ import argparse
 import ast
 import errno
 import fnmatch
+import glob
 import ntpath
 import os
 import posixpath
@@ -163,8 +176,9 @@ import unicodedata
 import warnings
 from collections import Counter, defaultdict, deque
 from collections.abc import Iterable, Iterator
+from itertools import islice
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, NoReturn
 
 _SECTIONS = 7
 
@@ -503,7 +517,46 @@ _OFF_MARK = re.compile(
     r"\.(?:skip|skipIf|runIf|todo|fixme|fails|failing|only)\b"
     r"|(?<![\w.])(?:x(?:it|test|describe)|(?<!def )f(?:it|describe))\(|\bthis\.skip\(\)|\bt\.Skip(?:f|Now)?\("
     r"|@(?:Disabled|Ignore)\b|\[Ignore\b|\bSkip\s*=(?!=)|#\[ignore\b"
+    r"|\{[^{}]*\b(?:(?:skip|only|todo|fails)\s*:\s*true\b|skip\s*:\s*[\"'`])|\bt\.(?:skip|todo)\(|\bAssert\.Skip\w*\("
 )
+# Ruby has them as bare words, which are names in other languages.
+_RUBY_OFF_MARK = re.compile(
+    r"(?:skip|pending)(?:\(|\s+(?![\s=.,:)]|[-+*/%]?=)|$)|x(?:it|describe|context|specify)[\s(]+[\"']"
+)
+# What opens a test: a function by its name, a call by its first argument, or, behind or below an attribute
+# that says so, any function.
+_TEST_NAME = re.compile(
+    rf"\s*{_MODIFIERS}(?:def|func|function|fun)\s+(?:\([^)]*\)\s*)?(?P<name>[tT]est\w*)"
+    r"|\s*(?:it|test|specify|scenario)(?:\.\w+)*\s*(?:\(\s*)?(?P<mark>[\"'`])(?P<text>(?:\\.|(?!(?P=mark)|\\).)+)(?P=mark)"
+)
+_ESCAPED_QUOTE = re.compile(r"\\(?=[\"'`])")
+# The start of an attribute; what its bracket holds can go on below the line.
+_ATTRIBUTE = re.compile(r"\s*(?:@[\w.]+|#?(?=\[))")
+_TEST_ATTRIBUTE = re.compile(
+    r"@(?:Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate)\b"
+    r"|[\[,]\s*(?:Fact|Theory|Test|TestCase|TestCaseSource|TestMethod|DataTestMethod)\b(?!\.)|#\[(?:\w+::)?test\b"
+)
+# A text that no quote closes ends with the line, so that a long one is read once.
+_BRACKET_OR_TEXT = re.compile(
+    r"\"(?:[^\"\\]|\\.)*(?:\"|\\?$)|'(?:[^'\\]|\\.)*(?:'|\\?$)|[()\[\]{}]"
+)
+_BEFORE_BRACKET = re.compile(r"(?<![\w`])(\w+|`[^`]+`)\s*(?:<[^()<>]*>)?\(")
+# A comment by which a linter, a type checker or a scanner passes over a line or a file.
+_MUTE = re.compile(
+    r"(?:#|//|/\*)\s*(?:(?:(?:ruff|flake8)[:]\s*)?noqa\b|type[:]\s*ignore\b|pyright[:]\s*ignore\b|mypy[:]\s*ignore-errors\b"
+    r"|nosec\b|pylint[:]\s*disable\b|eslint-disable\b|@ts-(?:ignore|expect-error|nocheck)\b|nolint\b|NOSONAR\b"
+    r"|rubocop[:]\s*disable\b)|#pragma warning disable\b",
+    re.I,
+)
+_WHOLE_FILE = re.compile(
+    r"(?:ruff|flake8)[:]\s*noqa|mypy[:]\s*ignore-errors|@ts-nocheck|eslint-disable(?![-\w])",
+    re.I,
+)
+# What stands behind such a mark, its blanks made single, when that gives no reason: names of rules at most.
+_ONLY_RULES = re.compile(
+    r"(?:-next-line|-line)?[ :=]*(?:\[[^\]]*\]|[\w@/-]+(?: ?, ?[\w@/-]+)*|[A-Z]+\d+(?:[ ,]+[A-Z]+\d+)*)?(?: ?\*/)?"
+)
+_TESTS_NAMED = 12
 _ROW_KINDS = ("REMOVED", "CHANGED", "MOVED?", "DELETED")
 _ROW_LINES = 5
 _ROW_WIDTH = 120
@@ -524,6 +577,8 @@ _LINE_START = re.compile(r"^(?:(?:[-*+]|\d+[.)]|\[[ xX]\])\s+)+")
 _WORD_GAP = re.compile(r"[,;]?(?:\s|$)")
 _QUOTED = re.compile(r"`([^`]+)`")
 _WORD_END = re.compile(r"(?:[.:,;]|:\d+(?:-\d+)?)+$")  # `a.py:12-40.`
+# What `harmless` makes of a character that a file's name can hold: no NUL, no lone surrogate.
+_ESCAPE = re.compile(r"\\(?:[nrt]|x(?!00)[0-9a-f]{2}|u20[26][0-9a-f])")
 _LIST_GOES_ON = re.compile(r"\)?\s*(?:\([^()]*\)\s*)?(?:(?:[,;]|and\s)\s*)+")
 # Not a name's own first letters: a quotation, and brackets that hold more than its first folder.
 _IN_MARKS = re.compile(r"[\"'<]|[(\[](?![(\[]*[^()\[\]/]+[)\]]+/)")
@@ -647,6 +702,22 @@ def find_program(name: str) -> str:
     raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), name)
 
 
+# The same function stands in mutant_run.py, probe_checker.py and review_core.py, kept equal by the kit's
+# own tests: a skill script is copied alone.
+def harmless(text: str) -> str:
+    """`text` for one printed line. What a terminal, or the host that shows the output, acts on is
+    written out as its escape (`\\x1b`, `\\n`): a control character, a line or paragraph separator, a
+    mark that turns the direction of the text, and a byte of a name that is not UTF-8 (a lone
+    surrogate). Nothing else changes, so this does not ask `str.isprintable`, which is false for the
+    joiners and the wide spaces that other languages are written with. A line break or a tab that the
+    caller prints itself is added after this."""
+    return re.sub(
+        r"[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069\ud800-\udfff]",
+        lambda found: ascii(found[0])[1:-1],
+        text,
+    )
+
+
 def _git(
     root: Path | None,
     *args: str,
@@ -654,7 +725,8 @@ def _git(
     warned: list[bytes] | None = None,
 ) -> bytes:
     """What git prints. What it says on stderr is added to `warned`, if one is given, and is in the
-    C locale's words then: a translation can put a name in quotes of its own."""
+    C locale's words then: a translation can put a name in quotes of its own. No file monitor starts: the
+    repository can name any program as one, and git believes what it says of the changed files."""
     env = {k: v for k, v in os.environ.items() if not _REDIRECTING.fullmatch(k)}
     if warned is not None:
         env["LC_ALL"] = "C"
@@ -662,6 +734,8 @@ def _git(
         command = [
             find_program("git"),
             "--no-optional-locks",
+            "-c",
+            "core.fsmonitor=",
             "-c",
             "core.quotePath=false",
             *args,
@@ -672,7 +746,9 @@ def _git(
     except OSError as exc:
         raise _GitError(f"git cannot run ({exc.strerror})") from exc
     if proc.returncode not in ok:
-        detail = proc.stderr.decode("utf-8", "replace").strip()
+        # On one line, with blanks for its line breaks, so that a command in it can still be copied.
+        said = proc.stderr.decode("utf-8", "replace").split("\n")
+        detail = " ".join(line.strip() for line in said if line.strip())
         raise _GitError(detail or f"git {args[0]} exited {proc.returncode}")
     if warned is not None:
         warned.append(proc.stderr)
@@ -704,7 +780,7 @@ class _Report:
         print(f"== {number}. {title} ==")
 
     def fail(self, message: str) -> None:
-        print(f"NOT CHECKED: {message}")
+        print(f"NOT CHECKED: {harmless(message)}")
         self.not_checked += 1
         self.failed.add(self.section)
 
@@ -905,6 +981,10 @@ class _PlanReader:
         pattern = any(char in name for char in "*?[") and _in_any(name, self.listed)
         return pattern or self.holds(name) or os.path.lexists(self.root / name)
 
+    def name_of(self, path: _PlanPath) -> str:
+        """A path without the marks behind it, such as the `:12.` of `a.py:12.`"""
+        return path.entry if self.holds(path.entry) else _WORD_END.sub("", path.entry)
+
     def is_sure(self, path: _PlanPath) -> bool:
         """Whether a text is a path and no such name as `os.path`, be the file there or still to come."""
         name = path.entry
@@ -946,7 +1026,18 @@ class _PlanReader:
         else:
             path = self.word_at(text, start)
             written = text[start : path.end]
-        name = path.entry if self.holds(path.entry) else _WORD_END.sub("", path.entry)
+        name = self.name_of(path)
+        # A name can be copied from this script's output, with the escapes of `harmless` in it. But a path
+        # typed with backslashes, `src\new.py`, looks the same, so this reading has to name something that
+        # is there, and the other one nothing.
+        raw = _ESCAPE.sub(lambda it: it[0].encode().decode("unicode_escape"), written)
+        if written == harmless(raw) != raw and not self.is_there(name):
+            copied = self.entry(raw, path.end)
+            other = self.name_of(copied)
+            # The disk is asked for a pattern too: git's list leaves out the git-ignored files.
+            on_disk = glob.iglob(other, root_dir=self.root, include_hidden=True)
+            if self.is_there(other) or any(on_disk):
+                path, name = copied, other
         # A folder's name with a mark after it is a label, as in `docs: the guide`.
         loose = loose and name == path.entry
         found = not path.relative or (
@@ -1521,7 +1612,7 @@ def _changed_inside(
             except (SyntaxError, ValueError, RecursionError, MemoryError):
                 pass
         print(
-            f"NOTE: {path} ({'base' if old else 'changed'} version) {why}, so it is read by indentation{left_out}"
+            f"NOTE: {harmless(path)} ({'base' if old else 'changed'} version) {why}, so it is read by indentation{left_out}"
         )
     names: dict[str, bool] = {}
     suffix = Path(path).suffix.lower()
@@ -2042,9 +2133,15 @@ def _added_text(
 
 
 def _added_lines(
-    hunks: list[_Hunk], root: Path, untracked: list[str], rule: list[str] | None
+    hunks: list[_Hunk],
+    root: Path,
+    untracked: list[str],
+    rule: list[str] | None,
+    *,
+    tests_only: bool = True,
 ) -> Iterator[tuple[str, int, str]]:
-    """Path, line and text of what `_added_text` holds, in the order of the diff."""
+    """Path, line and text of what `_added_text` holds, in the order of the diff; of every new code file,
+    and not of tests alone, where `tests_only` is off."""
     for hunk in hunks:
         if Path(hunk.path).suffix.lower() in _CODE_EXTENSIONS:
             for offset, text in enumerate(hunk.added):
@@ -2054,7 +2151,7 @@ def _added_lines(
         file = root / path
         if (
             Path(path).suffix.lower() in _CODE_EXTENSIONS
-            and _is_test_path(path, rule)
+            and (not tests_only or _is_test_path(path, rule))
             and _holds_lines(file)
         ):
             data = file.read_bytes()
@@ -2067,11 +2164,167 @@ def _added_lines(
                     yield path, number, text
 
 
-def _is_off_mark(text: str) -> bool:
+def _is_off_mark(text: str, path: str) -> bool:
     line = text.strip()
     if line.startswith(_COMMENT_STARTS) and not line.startswith("#["):
         return False
-    return bool(_OFF_MARK.search(line))
+    ruby = path.lower().endswith(".rb") and _RUBY_OFF_MARK.match(line)
+    return bool(ruby or _OFF_MARK.search(line))
+
+
+def _past_brackets(text: str, at: int, still: int) -> tuple[int, int]:
+    """The column behind the bracket that closes the last of the `still` open ones, and 0; else the line's
+    end and how many stay open. A bracket in a text between quotes does not count."""
+    for found in _BRACKET_OR_TEXT.finditer(text, at):
+        if found[0] in ("(", "[", "{"):
+            still += 1
+        elif found[0] in (")", "]", "}"):
+            still -= 1
+            if still <= 0:
+                return found.end(), 0
+    return len(text), still
+
+
+def _tests_in(lines: list[str]) -> set[str]:
+    """The name of each test that the lines of a file open, but for one in a block comment that starts on a
+    line of its own."""
+    names: set[str] = set()
+    said = False  # by an attribute, on this line or above it, that the next function is a test
+    still = 0  # open brackets of an attribute below the one that said so
+    hidden = False  # by a block comment
+    ends = max((n for n, text in enumerate(lines) if "*/" in text), default=0)
+    for number, text in enumerate(lines):
+        if hidden:
+            hidden = "*/" not in text
+            continue
+        if still and _TEST_ATTRIBUTE.match(
+            text.lstrip()
+        ):  # the next test: one never closed
+            said, still = False, 0
+        at, still = _past_brackets(text, 0, still) if still else (0, 0)
+        while not still and (mark := _ATTRIBUTE.match(text, at)):
+            start, at = at, mark.end()
+            if text[at : at + 1] in ("(", "["):
+                at, still = _past_brackets(text, at, 0)
+            said = said or _TEST_ATTRIBUTE.search(text, start, at) is not None
+        text = text[at:]
+        opened = text.lstrip()
+        hidden = opened.startswith("/*") and "*/" not in opened and number < ends
+        still = still if said else 0
+        if still or not opened or opened.startswith(_COMMENT_STARTS):
+            continue
+        if found := _TEST_NAME.match(text):
+            names.add(found["name"] or _ESCAPED_QUOTE.sub("", found["text"]))
+        elif said and (opened := _BEFORE_BRACKET.search(text)):
+            names.add(opened[1])
+        said = False
+    return names
+
+
+def _print_tests_gone(
+    root: Path, hunks: list[_Hunk], untracked: list[str], read: list[str]
+) -> None:
+    """One line for each test file of `read` with the tests that it held at the base and holds no more, but
+    for those that another one gained: they moved there, and are only counted."""
+    lost: dict[str, set[str]] = {}
+    new: dict[str, int] = {}
+    gained: set[str] = set()
+    for path in read:
+        file = root / path
+        data = file.read_bytes() if _holds_lines(file) else b""
+        now = data.decode("utf-8", "replace").split("\n")
+        before = [] if path in untracked else list(now)
+        # Its lines at the base are those it has now with each hunk taken back, the last one first.
+        for hunk in reversed([hunk for hunk in hunks if hunk.path == path]):
+            at = hunk.new_line - (1 if hunk.added else 0)
+            before[at : at + len(hunk.added)] = hunk.removed
+        here, there = _tests_in(now), _tests_in(before)
+        lost[path], new[path] = there - here, len(here - there)
+        gained |= here - there
+    for path, names in lost.items():
+        if gone := [f'"{harmless(_clip(name))}"' for name in sorted(names - gained)]:
+            rest = len(gone) - _TESTS_NAMED
+            more = f" and {rest} more" if rest > 0 else ""
+            print(
+                f"tests gone or renamed\t{harmless(path)}\t{', '.join(gone[:_TESTS_NAMED])}{more}"
+                f"\t{new[path]} new in this file"
+            )
+    if moved := sum(len(names & gained) for names in lost.values()):
+        print(f"tests that another changed test file holds now: {moved}")
+
+
+def _muting(text: str) -> str:
+    """The comment by which a line silences a check, from its sign to its end, or "" for none."""
+    mark = _MUTE.search(text)
+    said, end, _ = text[mark.start() :].partition("*/") if mark else ("", "", "")
+    return f"{said}{end}".strip()
+
+
+def _print_silenced(
+    report: _Report,
+    hunks: list[_Hunk],
+    added: Iterable[tuple[str, int, str]],
+    max_rows: int,
+) -> None:
+    """Each comment by which the change newly silences a linter, a type checker or a scanner, one row for the
+    same words in one file. One whose words the same hunk took out is not new: its line changed around it.
+    One whose whole line went from another place moved, and is only counted. Blanks make no difference."""
+    new: dict[str, dict[int, tuple[str, str]]] = defaultdict(dict)
+    for path, number, text in added:
+        if said := _muting(text):
+            new[path][number] = said, "".join(text.split())
+    left: Counter[str] = Counter()
+    for hunk in hunks:
+        lost = [text for text in hunk.removed if _muting(text)]
+        here = new[hunk.path]
+        stay: dict[str, deque[int]] = defaultdict(deque)
+        for number in range(
+            hunk.new_line, hunk.new_line + len(hunk.added) * bool(lost)
+        ):
+            if number in here:
+                stay["".join(here[number][0].split())].append(number)
+        for text in lost:
+            line = "".join(text.split())
+            if same := stay["".join(_muting(text).split())]:
+                # Of several, the line most like it from its start on; twenty are looked at.
+                alike = {
+                    n: len(os.path.commonprefix((here[n][1], line)))
+                    for n in islice(same, 20)
+                }
+                stayed = max(alike, key=lambda n: alike[n])
+                same.remove(stayed)
+                del here[stayed]
+            else:
+                left[line] += 1
+    moved, rows = 0, list[str]()
+    placed: dict[tuple[str, str], list[int]] = defaultdict(list)
+    for path, here in new.items():
+        for number, (said, line) in here.items():
+            if left[line]:
+                left[line] -= 1
+                moved += 1
+            else:
+                placed[path, said].append(number)
+    for (path, said), lines in placed.items():
+        times = len(lines)
+        behind = [" ".join(part.split()) for part in _MUTE.split(said)]
+        words = ["no reason"] if all(map(_ONLY_RULES.fullmatch, behind)) else []
+        words += ["whole file"] if _WHOLE_FILE.search(said) else []
+        words += [f"{times} times in this file"] if times > 1 else []
+        told = f"\t{', '.join(words)}" if words else ""
+        rows.append(
+            f"silenced\t{harmless(path)}:{lines[0]}\t{harmless(_clip(said))}{told}"
+        )
+    shown = rows[: max(max_rows, 0)]
+    for row in shown:
+        print(row)
+    if moved:
+        print(f"comments that silence a check and only moved: {moved}")
+    if len(rows) > len(shown):
+        report.fail(
+            f"test changes: {len(rows) - len(shown)} more comment(s) that silence a check not listed "
+            f"(--max-rows {max_rows})"
+        )
 
 
 def _print_off_marks(
@@ -2090,15 +2343,15 @@ def _print_off_marks(
     for hunk in hunks:
         if hunk.path in read or hunk.path in deleted:
             for number, text in enumerate(hunk.removed, hunk.old_line):
-                if _is_off_mark(text):
+                if _is_off_mark(text, hunk.path):
                     gone[text.strip()].append((hunk.path, number))
     lost = {text: len(places) for text, places in gone.items()}
     alone: list[str] = []
     paired: list[str] = []
     for path, number, text in sorted(added):
-        if path not in read or not _is_off_mark(text):
+        if path not in read or not _is_off_mark(text, path):
             continue
-        row = f"{path}:{number}\t{_clip(text.strip())}"
+        row = f"{harmless(path)}:{number}\t{harmless(_clip(text.strip()))}"
         place = _take(gone, text)
         if place is None:
             alone.append(f"switched off\t{row}")
@@ -2106,7 +2359,7 @@ def _print_off_marks(
             others = lost[text.strip()] - 1
             more = f" and {others} other place(s)" if others else ""
             paired.append(
-                f"switched off?\t{row}\tidentical text removed at {place}{more} in the base"
+                f"switched off?\t{row}\tidentical text removed at {harmless(place)}{more} in the base"
             )
     marks = alone + paired
     listed = marks[: max(max_rows, 0)]
@@ -2230,15 +2483,16 @@ def _test_changes(
     entries: list[str] | None,
     outside: list[str] | None,
 ) -> None:
-    """Section 7: the census of changed test paths, the plan over test paths only, and one row for
-    each hunk that removes or changes an assertion in an edited test or a shared test helper.
+    """Section 7: the census of changed test paths, the plan over test paths only, one row for
+    each hunk that removes or changes an assertion in an edited test or a shared test helper, the tests
+    that are gone, the checks that were silenced and the tests that were switched off.
     `entries` is the plan read in main() (None when there is none or it was unreadable), and
     `outside` the changed paths it does not cover (None unless the plan is in effect)."""
     rule = _test_rule(root, args.tests)
     tokens: list[str] = args.assertion
     print(
         "test paths: "
-        + (f"--tests entries only: {', '.join(rule)}" if rule else _TEST_RULE)
+        + (f"--tests entries only: {harmless(', '.join(rule))}" if rule else _TEST_RULE)
     )
     letters = {path: letter for letter, path in tracked}
     every = sorted(set(letters) | set(untracked))
@@ -2306,7 +2560,7 @@ def _test_changes(
             f"changed test paths not in plan: {elsewhere} (not listed; run without --plan to list them)"
         )
         print(
-            f"planned test paths not changed ({len(idle)}): {', '.join(sorted(idle)) or 'none'}"
+            f"planned test paths not changed ({len(idle)}): {harmless(', '.join(sorted(idle))) or 'none'}"
         )
 
     try:
@@ -2347,9 +2601,11 @@ def _test_changes(
                 'a broken version that passes the old test and fails the new one (or "none")'
             )
         for row in listed:
-            print(f"{row.kind}\t{row.where}\t{row.what}\tUNKNOWN\tUNKNOWN")
+            print(
+                f"{row.kind}\t{harmless(row.where)}\t{harmless(row.what)}\tUNKNOWN\tUNKNOWN"
+            )
             for line in row.lines:
-                print(f"  {line}")
+                print(f"  {harmless(line)}")
         if rows:
             kinds = ", ".join(
                 f"{kind} {sum(1 for row in rows if row.kind == kind)}"
@@ -2380,12 +2636,15 @@ def _test_changes(
             )
         counted = sorted((path, count) for path, count in other.items() if count)
         for path, count in counted:
-            print(f"other removed lines: {path}\t{count}")
+            print(f"other removed lines: {harmless(path)}\t{count}")
         if not counted:
             print(
                 f"other removed lines: none in {modified_read} modified test file(s) read"
             )
         alive = {path for path in readable if letters.get(path) != "D"}
+        _print_tests_gone(root, hunks, untracked, readable)
+        every_line = _added_lines(hunks, root, untracked, rule, tests_only=False)
+        _print_silenced(report, hunks, every_line, args.max_rows)
         _print_off_marks(
             report,
             hunks,
@@ -2402,21 +2661,37 @@ def _test_changes(
         "comment, so a "
         "data-driven pin, an assertion built by a helper and the later lines of a multi-line "
         "assertion are seen by their token lines only (a needle table shows in the other removed "
-        "lines count: open it by hand); stronger or weaker is not judged; a mark "
-        "that switches a test off (skip, xfail, only, Ignore and the like) is seen in its usual "
-        "forms; a test switched off by a setting, a condition or a file name is not, nor is a "
-        "raised limit or a silenced lint rule, nor a mark whose own line stayed while the test "
-        "under it was deleted; switched off? means an identical mark was removed at the place "
-        "named, not that it stood on the same test: read the test at both places; "
-        "MOVED? means identical text was added elsewhere, not that it still guards "
-        "the same thing; what covers it now and the broken version are for the review to fill in "
-        "and stay UNKNOWN until read."
+        "lines count: open it by hand); stronger or weaker is not judged. MOVED? means identical text was "
+        "added elsewhere, not that it still guards the same thing; what covers it now and the broken version "
+        "are for the review to fill in and stay UNKNOWN until read.\n"
+        "LIMIT: a mark that switches a test off (skip, xfail, only, Ignore and the like) is seen in its usual "
+        "forms; a test switched off by a setting, a condition, a build tag, a return above its checks, a "
+        "later definition of its name or a file name is not, nor is a raised limit or a rule switched off in "
+        "a settings file, nor a mark whose own line stayed while the test under it was deleted. switched "
+        "off? means an identical mark was removed at the place named, not that it stood on the same test: "
+        "read the test at both places.\n"
+        "LIMIT: a gone test is known by the name on its own line, or behind or below an attribute, so a "
+        "renamed one counts as gone; one of two that share a name does not, and neither does one whose cases "
+        "stand before its name (it.each(...)), a sub-test (t.Run) or one named by a constant.\n"
+        "LIMIT: a comment that silences a check is listed for every changed code file, also inside a text, in "
+        "the forms of noqa, type: ignore, pyright: ignore, mypy: ignore-errors, nosec, pylint: disable, "
+        "eslint-disable, @ts-ignore, @ts-expect-error, @ts-nocheck, nolint, NOSONAR, rubocop: disable and "
+        "#pragma warning disable; another tool's (nosemgrep, biome-ignore, pragma: no cover, istanbul "
+        "ignore) and an attribute that silences one are not."
     )
 
 
 def _token(value: str) -> str:
     if not value:
         raise argparse.ArgumentTypeError("an assertion token cannot be empty")
+    return value
+
+
+def _name(value: str) -> str:
+    if not value.strip():
+        raise argparse.ArgumentTypeError(
+            "a name cannot be blank, as a variable that is not set gives it"
+        )
     return value
 
 
@@ -2448,14 +2723,19 @@ class _Once(argparse.Action):
         setattr(namespace, self.dest, values)
 
 
+class _Parser(argparse.ArgumentParser):
+    """Refuses an argument as argparse does, with what it quotes made harmless."""
+
+    def error(self, message: str) -> NoReturn:
+        super().error(harmless(message))
+
+
 def _parse(argv: list[str] | None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Print the post-task review's mechanical checks."
-    )
-    parser.add_argument("--base", default="HEAD", action=_Once)
+    parser = _Parser(description="Print the post-task review's mechanical checks.")
+    parser.add_argument("--base", action=_Once)
     parser.add_argument("--tip", action=_Once)
     parser.add_argument("--plan", action=_Once)
-    parser.add_argument("--symbol", action="append", default=[])
+    parser.add_argument("--symbol", action="append", default=[], type=_name)
     parser.add_argument("--roots", nargs="+", default=["."], type=_entry, action=_Once)
     parser.add_argument("--matrix", action=_Once)
     parser.add_argument("--max-symbols", type=int, default=150, action=_Once)
@@ -2484,6 +2764,21 @@ def _one_id(root: Path, name: str, kind: str) -> str | None:
         f"{name}^{{{kind}}}",
     )
     return _git(root, *asked, ok=(0, 1, 128)).decode().strip() or None
+
+
+def _where_head_left(root: Path) -> tuple[str, str] | None:
+    """The commit where HEAD left the default branch of `origin`, as `review_weight.size_base` finds it,
+    and that branch with the number of commits since; None where git does not know the branch, or HEAD
+    shares no commit with it, as in a shallow clone."""
+    asked = ("for-each-ref", "--format=%(symref)", "refs/remotes/origin/HEAD")
+    branch = _git(root, *asked, ok=(0, 128)).decode("utf-8", "replace").strip()
+    if not branch.startswith("refs/remotes/origin/"):
+        return None
+    parted = _git(root, "merge-base", "HEAD", branch, ok=(0, 1, 128)).decode().strip()
+    if not parted:
+        return None
+    since = _git(root, "rev-list", "--count", f"{parted}..HEAD").decode().strip()
+    return parted, f"{branch.removeprefix('refs/remotes/')} ({since} commit(s) since)"
 
 
 def _names(paths: list[str]) -> str:
@@ -2584,6 +2879,8 @@ def main(argv: list[str] | None = None) -> int:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[attr-defined]
     if args.tip is None:
         return _review(args, None)
+    if args.base is None:
+        args.base = "HEAD"
     report = _Report()
     with tempfile.TemporaryDirectory(
         prefix="review-", ignore_cleanup_errors=True
@@ -2609,6 +2906,16 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
     except _GitError as exc:
         report.fail(f"not inside a git work tree ({exc}){unused}")
         return report.finish(0, 0)
+    left, start = None, ""
+    if args.base is None:
+        left = _where_head_left(root)
+        args.base = left[0] if left else "HEAD"
+        start = (
+            f", where HEAD left {left[1]}"
+            if left
+            else "; where HEAD left the default branch of origin is not known, so committed work is "
+            "not in this list: pass --base <commit before the work>"
+        )
     try:
         sha = (
             _git(root, "rev-parse", "--verify", "--quiet", f"{args.base}^{{commit}}")
@@ -2629,10 +2936,11 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
             f"base ref '{args.base}' does not resolve to a commit, or git failed ({exc}); pass --base <ref>{unused}"
         )
         return report.finish(0, 0)
-    header = f"review_core: base={args.base} ({sha[:7]})"
-    print(f"{header}{' ' + tip.told[0] if tip else ''}{unused}")
+    shown = sha[:7] if left else args.base
+    header = f"review_core: base={shown}{'' if left else f' ({sha[:7]})'}{start}"
+    print(harmless(f"{header}{' ' + tip.told[0] if tip else ''}{unused}"))
     for line in tip.told[1:] if tip else ():
-        print(line)
+        print(harmless(line))
 
     tracked = [(status[i], status[i + 1]) for i in range(0, len(status) - 1, 2)]
     # Every new file, one outside a plan too: section 4 holds none of them against another.
@@ -2732,9 +3040,13 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
 
     report.open(1, "Changed files")
     for letter, path in sorted(tracked, key=lambda item: item[1]):
-        print(f"{letter}\t{path}")
+        print(f"{letter}\t{harmless(path)}")
     for path in sorted(untracked):
-        print(f"!\t{path}\tignored (not diffed)" if path in ignored else f"?\t{path}")
+        print(
+            f"!\t{harmless(path)}\tignored (not diffed)"
+            if path in ignored
+            else f"?\t{harmless(path)}"
+        )
     if outside is None:
         print(
             f"changed: {len(changed)} ({len(tracked)} tracked, {len(untracked)} untracked) "
@@ -2748,7 +3060,9 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
             "(run without --plan to list them)"
         )
     for entry in beyond:
-        print(f"NOTE: plan entry outside the work tree, not looked up in it: {entry}")
+        print(
+            f"NOTE: plan entry outside the work tree, not looked up in it: {harmless(entry)}"
+        )
     asked: list[str] = [*local, *beyond, *args.roots, *(args.tests or [])]
     homes = {f"{path.rstrip('/')}/" for path in whole}
     homes |= {home for path in asked if (home := _other_repository(root, path))}
@@ -2779,18 +3093,23 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
             "in each one the task changed, or say in the review that it changed none"
         )
         if changed or homes:
-            print(f"NOTE: not read: {told}")
+            print(f"NOTE: not read: {harmless(told)}")
         else:
             report.fail(f"changed files: nothing differs here; not read: {told}")
     if not changed and not whole:
-        scope = (
-            "nothing differs" if outside is None else "nothing the plan covers differs"
-        )
+        scope = "nothing the plan covers differs" if outside else "nothing differs"
         seen = " in what this account may open" if unknown else ""
-        print(
-            f"NOTE: {scope} from {args.base}{seen}; if the work is already committed, pass --base <ref>; "
-            f"if it is in a commit this working tree does not hold {_ELSEWHERE}"
+        told = (
+            f"{scope} from {shown}{seen}; if the work is already committed, pass --base <commit before "
+            f"the work>; if it is in a commit this working tree does not hold {_ELSEWHERE}"
         )
+        if not outside and not args.symbol:
+            report.fail(
+                f"nothing to compare: {told}; before a change is made, --symbol <name> lists who reads "
+                "that name"
+            )
+            return report.finish(0, 0)
+        print(f"NOTE: {harmless(told)}")
 
     report.open(2, "Diff stat (raw counts; untracked files counted by lines)")
     counts: dict[str, tuple[str, str]] = {}
@@ -2814,13 +3133,13 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
         added, removed = counts.get(path, ("0", "0"))
         if added == "-":
             binary += 1
-            print(f"binary\t{path}")
+            print(f"binary\t{harmless(path)}")
         else:
             added_total, deleted_total = (
                 added_total + int(added),
                 deleted_total + int(removed),
             )
-            print(f"+{added} -{removed}\t{path}")
+            print(f"+{added} -{removed}\t{harmless(path)}")
     print(
         f"total: +{added_total} -{deleted_total} in {len(changed)} file(s)"
         + (f" ({binary} binary)" if binary else "")
@@ -2850,7 +3169,7 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
             for entry in read
             if entry not in missed and not _in_any(respelled.get(entry, entry), changed)
         ]
-        print(f"plan: {len(entries)} path(s) in {plan_name}")
+        print(f"plan: {len(entries)} path(s) in {harmless(plan_name)}")
         if other:
             told = [
                 f'{number} "{line[:_OTHER_WIDTH]}"'
@@ -2862,7 +3181,7 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
                 else ""
             )
             print(
-                f"plan: {len(other)} line(s) name no path and cover nothing: {', '.join(told)}{more} "
+                f"plan: {len(other)} line(s) name no path and cover nothing: {harmless(', '.join(told))}{more} "
                 "(start the line with the path, or put the path in backticks; ./NAME is always one; "
                 "a line that begins with # is neither read nor counted)"
             )
@@ -2870,7 +3189,7 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
             f"changed, not in plan: {len(outside)} (not listed; run without --plan to list them)"
         )
         print(
-            f"in plan, not changed ({len(idle)}): {', '.join(sorted(idle)) or 'none'}"
+            f"in plan, not changed ({len(idle)}): {harmless(', '.join(sorted(idle))) or 'none'}"
         )
         if looped:
             report.fail(
@@ -2886,7 +3205,7 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
                 f"{', '.join(sorted(away))}"
             )
             if done:
-                print(f"NOTE: {told}")
+                print(f"NOTE: {harmless(told)}")
             else:
                 report.fail(told)
         # A git-ignored file is listed whether or not it changed.
@@ -2894,7 +3213,9 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
         against = {path: at for path in paths if (at := _said_of(forbidden, path))}
         if against:
             told = [f"{path} (line {at.number})" for path, at in against.items()]
-            print(f"changed, though the plan says not to modify: {', '.join(told)}")
+            print(
+                f"changed, though the plan says not to modify: {harmless(', '.join(told))}"
+            )
         doubt = [
             f'{path} (line {at.number} "{at.line[:_OTHER_WIDTH]}")'
             for path in paths
@@ -2903,7 +3224,7 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
         if doubt:
             print(
                 "NOTE: plan: a line, or a label above it, may say that a changed file is not to be "
-                f"modified; check it: {', '.join(doubt)}"
+                f"modified; check it: {harmless(', '.join(doubt))}"
             )
         told = [_right_spelling(entry, name) for entry, name in sorted(missed.items())]
         if told:
@@ -2919,7 +3240,7 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
         if told:
             print(
                 f"NOTE: plan: {len(told)} path(s) in another spelling than git's; no change there was "
-                f"missed, but write {'; '.join(told)}"
+                f"missed, but write {harmless('; '.join(told))}"
             )
         if unlisted is not None:
             report.fail(
@@ -3036,7 +3357,7 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
         )
     print(
         f"scan: git grep -n --untracked -I -F; derived names over {scope_code} code files, "
-        f"given names over {scope_all} files (roots: {' '.join(args.roots)})"
+        f"given names over {scope_all} files (roots: {harmless(' '.join(args.roots))})"
     )
     print(
         f"symbols: {len(labels)} derived from definition lines, {len(given)} given; "
@@ -3053,7 +3374,9 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
         as_words = _search_words(root, asked, code_specs)
     except _GitError as exc:
         fail = report.fail if labels.keys() & set(asked) else print
-        fail(f"dependents: the search for {len(asked)} derived name(s) failed ({exc})")
+        fail(
+            f"dependents: the search for {len(asked)} derived name(s) failed ({harmless(str(exc))})"
+        )
     # A property is often a word that half the code holds, so past the cap the first files of a name that
     # no keyword opens are any files. It gives its count alone, and ends no run with exit 2.
     common = derived.loose - set(args.symbol)
@@ -3076,7 +3399,7 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
             quiet.append(name)
             continue
         print(
-            f"{name} ({label}): {sum(map(len, hits.values()))} hits in {len(hits)} files; "
+            f"{harmless(name)} ({label}): {sum(map(len, hits.values()))} hits in {len(hits)} files; "
             f"{len(outside_diff)} outside the changed set"
         )
         if label != "added" or everywhere or name in beside:
@@ -3089,7 +3412,7 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
                 )
                 continue
             for path in outside_diff[: max(args.max_files, 0)]:
-                print(f"  UNKNOWN\t{path}\t{len(hits[path])} hit(s)")
+                print(f"  UNKNOWN\t{harmless(path)}\t{len(hits[path])} hit(s)")
             if more > 0:
                 (print if name in beside else report.fail)(
                     f"dependents: {name}: {more} more outside file(s) not listed (--max-files {args.max_files})"
@@ -3132,7 +3455,7 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
         "a field, an enum's member or a method with no modifier, a constant typed with no colon, changed by `+=`, or whose name holds a combining mark or stands in brackets or beside a starred name or an attribute, "
         "or a body below a left-edge line in it. "
         "An added constant is left out and a removed one reads as changed. A function nested in another counts for the outer one. Pass what is missing, or what other files may hold, with --symbol.",
-        f"not searched: {unsearched} git-ignored file(s) under the roots; largest folders: {', '.join(f'{name} {count}' for name, count in sizes.most_common(3)) or 'none'} (git grep --untracked --no-exclude-standard reads them)",
+        f"not searched: {unsearched} git-ignored file(s) under the roots; largest folders: {', '.join(f'{harmless(name)} {count}' for name, count in sizes.most_common(3)) or 'none'} (git grep --untracked --no-exclude-standard reads them)",
         sep="\n",
     )
     print(
@@ -3143,7 +3466,8 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
         "later line are not seen, and a name is read up to its first combining mark), and are searched only in code files. In TypeScript, JavaScript, C#, Java and "
         "Kotlin a member that no keyword opens is read by its modifier, in the first two a function also by its form: a field, an enum's member or a method with no modifier is not "
         "seen, nor is a script's method whose parameters begin on the next line or whose line goes on behind its `{`; pass each with --symbol. A name given with --symbol is searched in every "
-        "file as a fixed string, so add a flag, a key or a message that way. An added name prints counts only: "
+        "file as a fixed string, so add a flag, a key or a message that way. An added name prints counts only, "
+        "its own definition among them, so 1 hit means that nothing found here uses it: "
         "nothing written earlier can have read a name that did not exist, so its outside hits are collisions "
         "(list them with --symbol NAME). Record each UNKNOWN as checked and unaffected, checked and updated, "
         "or leave it UNKNOWN."
@@ -3174,10 +3498,10 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
             elif pairs:
                 garbled[path] = pairs
         if style == "binary":
-            print(f"{path}\tbinary (skipped)")
+            print(f"{harmless(path)}\tbinary (skipped)")
         elif style == "mixed":
             flagged += 1
-            print(f"{path}\tmixed (lf={lf} crlf={crlf})\tMIXED")
+            print(f"{harmless(path)}\tmixed (lf={lf} crlf={crlf})\tMIXED")
         else:
             stored = ""
             wrong: str | None = ""
@@ -3198,15 +3522,15 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
                     ),
                 )
                 print(
-                    f"{path}\t{style}\tCHANGED stored {stored}, now {style} [i/{eol.group(1) if eol else '?'} w/{eol.group(2) if eol else '?'}]"
+                    f"{harmless(path)}\t{style}\tCHANGED stored {stored}, now {style} [i/{eol.group(1) if eol else '?'} w/{eol.group(2) if eol else '?'}]"
                 )
             elif wrong:
                 flagged += 1
-                print(f"{path}\t{style}\t{wrong}")
+                print(f"{harmless(path)}\t{style}\t{harmless(wrong)}")
             else:
                 if wrong is None:
                     unjudged.append(path)
-                print(f"{path}\t{style}")
+                print(f"{harmless(path)}\t{style}")
     more = files = 0
     for path, pairs in garbled.items():
         # A path that the base does not hold has no blob there, and so no pair.
@@ -3217,7 +3541,7 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
             files += 1
             at = ", ".join(map(str, pairs[:5])) + (", ..." if pairs[5:] else "")
             print(
-                f"wrong encoding: {path}: {len(pairs)} letter pair(s), {before} at the base; lines {at}"
+                f"wrong encoding: {harmless(path)}: {len(pairs)} letter pair(s), {before} at the base; lines {at}"
             )
     print(
         f"wrong encoding: {more} more letter pair(s) than at the base, in {files} of "
@@ -3226,7 +3550,7 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
     )
     kinds = ", ".join(f"{kind} {tally[kind]}" for kind in _STYLE_ORDER if tally[kind])
     print(f"endings: {kinds or 'no files'}; flagged {flagged} of {len(present)}")
-    named = ", ".join(unjudged[:5]) + (", ..." if unjudged[5:] else "")
+    named = harmless(", ".join(unjudged[:5])) + (", ..." if unjudged[5:] else "")
     print(
         "LIMIT: a letter pair is UTF-8 read as Windows-1252. Right text counts as one where a "
         "multiplication sign, or a capital such as O with a stroke or A with two dots, stands right before a "
@@ -3279,7 +3603,7 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
                 else "NO TOOL named in the commands covers it"
             )
             print(
-                f"{extension}\t{len(by_extension[extension])} file(s)\t{', '.join(tools) or none}"
+                f"{harmless(extension)}\t{len(by_extension[extension])} file(s)\t{', '.join(tools) or none}"
             )
         print(
             f"lint scope: {covered} of {len(present)} changed file(s) have a named tool; {len(present) - covered} have none"
@@ -3308,7 +3632,7 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
         label = (
             "SAMPLE (the skill's reference, one backend's layout; pass --matrix with the project's own)"
             if not args.matrix
-            else matrix.name
+            else harmless(matrix.name)
         )
         print(
             f"matrix: {label} ({len(rows) - event_rows} path row(s), {event_rows} event row(s) judged by hand)"
@@ -3322,9 +3646,11 @@ def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
             ]
             matched += 1 if hit else 0
             for cell, docs in hit:
-                print(f"{path}\t-> {docs}\t(row: {cell})")
+                print(f"{harmless(path)}\t-> {harmless(docs)}\t(row: {harmless(cell)})")
             if not hit:
-                print(f'{path}\tNO MATRIX ROW (UNKNOWN, not "no doc affected")')
+                print(
+                    f'{harmless(path)}\tNO MATRIX ROW (UNKNOWN, not "no doc affected")'
+                )
         print(
             f"matrix: {matched} of {len(changed)} changed file(s) matched a row; {len(changed) - matched} have no row"
         )

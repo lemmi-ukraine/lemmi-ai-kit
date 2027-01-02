@@ -162,7 +162,7 @@ with a Phase 5 caveat that no second check ran.
 
 ### Phase 5 — Synthesize
 Merge all owners' findings into ONE cited report: group by theme, assign per-finding confidence, cite
-sources by `id` → `canonical_url`, and list caveats (angles Phase 1 left out, handoffs Phase 3b did not analyze, findings Phase 4 could not verify within the run's cap, unresolved `needs-more`/`blocked` sources, weak
+sources by `id` → `canonical_url`, and list caveats (angles Phase 1 left out, handoffs Phase 3b did not analyze, findings Phase 4 could not verify within the run's cap, unresolved `needs-more`/`blocked` sources, sources read as an abstract alone, weak
 `quality_tier`s), and the sources **not read** because their owner brought nothing back. When owners disagree, apply the conflict rule **verified evidence outranks prior
 assertion**.
 

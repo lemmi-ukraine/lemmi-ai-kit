@@ -1872,10 +1872,9 @@ def _tracked_files(root: Path) -> frozenset[str]:
     """The paths git tracks under `root`, relative to it: one `git ls-files` in the team
     project only. Could not measure when git cannot say."""
     try:
-        # Each setting may lead git to a program that the repository names: the first before it reads
-        # the index, the second in place of a transport it does not have (`_git_environment`).
-        settings = ("-c", "core.fsmonitor=false", "-c", "help.autocorrect=0")
-        listed = _git(root, *settings, "ls-files", "-z")
+        # The setting may lead git to a program that the repository names, in place of a transport it
+        # does not have (`_git_environment`).
+        listed = _git(root, "-c", "help.autocorrect=0", "ls-files", "-z")
     except _Stop as stop:
         raise CouldNotMeasure(
             root, None, f"the files git tracks could not be listed: {stop}"
@@ -4901,6 +4900,8 @@ def taken_out_team_block(folder: Path, path: Path) -> tuple[bytes, bytes] | None
     opened = _opened(folder, path)
     if opened is None:
         return None
+    # The bytes come first: a write compares them, so a save after them stops it.
+    before = _read(opened, path)
     document = workspace.read_kit_document(path, opened, scaffold.TEAM_BLOCK)
     found = workspace.blocks_in(document, scaffold.TEAM_BLOCK)
     if not found:
@@ -4912,7 +4913,6 @@ def taken_out_team_block(folder: Path, path: Path) -> tuple[bytes, bytes] | None
             f"a second {scaffold.TEAM_BLOCK} block; the first begins at line "
             f"{found[0].begin_line}",
         )
-    before = _read(opened, path)
     changed = CouldNotMeasure(path, None, "the file changed while it was read")
     try:
         text = before.removeprefix(BYTE_ORDER_MARK).decode("utf-8")
@@ -5054,6 +5054,7 @@ def parent_claude(
         ),
         block_current=before == alone,
         rules_import=rules,
+        before=before,
     )
 
 
@@ -5137,7 +5138,7 @@ def _git_environment() -> dict[str, str]:
 def _git(folder: Path, *args: str) -> subprocess.CompletedProcess[str]:
     try:
         return subprocess.run(
-            [find_program("git"), "-C", str(folder), *args],
+            [find_program("git"), "-c", "core.fsmonitor=", "-C", str(folder), *args],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -5293,6 +5294,10 @@ class _Prepared:
     clones: Mapping[str, clone_facts.Clone] = field(
         default_factory=dict[str, clone_facts.Clone]
     )
+    # What `map_file` and `agents` held before the run read anything there that it goes by, None for no
+    # file. A write goes only over a file that still holds it.
+    map_before: bytes | None = None
+    agents_before: bytes | None = None
     # Whether the map file the way back removes holds a provenance block whose markers are
     # whole, found by its markers alone and never read; False in every other run.
     held_block: bool = False
@@ -5314,12 +5319,11 @@ def _recorded(folder: Path, map_file: Path) -> dict[str, provenance.Entry]:
 
 @dataclass(frozen=True)
 class _Located:
-    """What a run knows once its tracked location is usable: the workspace folder, the tracked
-    location, the team project, and where the search found the team's table."""
+    """What a run knows once its tracked location is usable: the workspace folder and the tracked
+    location, the team project."""
 
     workspace: Path
     tracked: Path
-    found: workspace.TeamMapSearch
 
 
 def _located(
@@ -5329,10 +5333,9 @@ def _located(
     rules_draft: Path | None,
 ) -> _Located:
     folder, given = _arguments(workspace_folder, tracked_location, rules_draft)
-    found = workspace.search_team_map(folder)
-    tracked = _tracked(folder, given, found.block)
+    tracked = _tracked(folder, given, workspace.search_team_map(folder).block)
     _usable(folder, tracked, map_file=not in_agents_md)
-    return _Located(folder, tracked, found)
+    return _Located(folder, tracked)
 
 
 def _shared_by_address(rows: Sequence[TeamMapRow]) -> set[str]:
@@ -5364,7 +5367,13 @@ def _no_services(
 
 
 def _prepare(located: _Located, in_agents_md: bool) -> _Prepared:
-    folder, tracked, found = located.workspace, located.tracked, located.found
+    folder, tracked = located.workspace, located.tracked
+    agents = tracked / RULES_FILE
+    map_file = workspace.map_path(tracked)
+    # Before the search whose rows the run goes by, which therefore runs once more: a cell that somebody
+    # fills while the services are read is not in those rows, and the write has to see that.
+    map_before, agents_before = _current(folder, map_file), _current(folder, agents)
+    found = workspace.search_team_map(folder)
     existing = found.block
     held_block = False
     if in_agents_md and found.map_file is not None:
@@ -5390,8 +5399,6 @@ def _prepare(located: _Located, in_agents_md: bool) -> _Prepared:
             )
         except CouldNotMeasure:
             held_block = False
-    agents = tracked / RULES_FILE
-    map_file = workspace.map_path(tracked)
     for path in (map_file, agents):
         if link_text.takes_no_write(path):  # a link on this disk is written through
             raise CouldNotMeasure(path, None, f"it {link_text.AS_TEXT}")
@@ -5453,6 +5460,8 @@ def _prepare(located: _Located, in_agents_md: bool) -> _Prepared:
         found,
         recorded,
         clones,
+        map_before,
+        agents_before,
         held_block,
     )
 
@@ -7066,28 +7075,46 @@ def _written(
     layout; a way back stopped at the folder has done both files, and its lines say so before
     the reason. The lines of what was done (`CLAUDE.md`'s first), the move when there was one,
     then the line naming an older kit's line 3 of `AGENTS.md` when that line is still there,
-    `AGENTS.md`'s last; and what stopped it, if anything did."""
+    `AGENTS.md`'s last; and what stopped it, if anything did. A file that somebody changed since the run
+    read it stops it too: it is neither written nor removed. Each is looked at before the first write, so
+    that such a change stops the run with nothing written, and once more right before its own."""
     root = prepared.workspace
     claude = root / CLAUDE_FILE
     done: list[str] = []
+    rewritten = [(prepared.agents, prepared.agents_before)]
+    if composed.map_file is not None or prepared.found.map_file is not None:
+        rewritten.append((prepared.map_file, prepared.map_before))
+    if composed.claude is not None:
+        rewritten.append((claude, composed.claude_before))
     try:
+        # All of them before the first write. A table that moves is written into its new file from the
+        # rows of the old one, so a stop at the old one leaves two tables that differ, and the next run
+        # can take the one without the person's edit.
+        for path, was in rewritten:
+            workspace.refuse_changed(root, path, was)
         if composed.claude is not None and not composed.team_block_removed:
-            size = workspace.write_file(root, claude, composed.claude)
+            size = workspace.write_file(
+                root, claude, composed.claude, composed.claude_before
+            )
             done.append(f"{shown(claude, root)}: {size} bytes after writing")
         if composed.map_file is not None:
             folder = prepared.map_file.parent
             if workspace.make_folder(root, folder):
                 done.append(f"created {shown(folder, root)}")
-            size = workspace.write_file(root, prepared.map_file, composed.map_file)
+            size = workspace.write_file(
+                root, prepared.map_file, composed.map_file, prepared.map_before
+            )
             done.append(f"{shown(prepared.map_file, root)}: {size} bytes after writing")
-        size = workspace.write_file(root, prepared.agents, composed.agents)
+        size = workspace.write_file(
+            root, prepared.agents, composed.agents, prepared.agents_before
+        )
     except CouldNotMeasure as problem:
         return done, problem
     agents = f"{shown(prepared.agents, root)}: {size} bytes after writing"
     emptied: list[str] = []
     if composed.map_file is None and prepared.found.map_file is not None:
         try:
-            workspace.remove_file(root, prepared.map_file)
+            workspace.remove_file(root, prepared.map_file, prepared.map_before)
         except CouldNotMeasure as problem:
             return [*done, agents], problem
     moved = _moving(prepared, composed, finished=True)
@@ -7096,7 +7123,9 @@ def _written(
         # After the table's own files, so a `CLAUDE.md` that cannot be written leaves the way
         # back done and only the block for the next run in the old layout to take out.
         try:
-            size = workspace.write_file(root, claude, composed.claude)
+            size = workspace.write_file(
+                root, claude, composed.claude, composed.claude_before
+            )
         except CouldNotMeasure as problem:
             return [*done, *moved, agents], problem
         done.insert(
@@ -7240,9 +7269,7 @@ def _ignored_claude(tracked: Path) -> str | None:
     """The line saying that the team project `tracked` ignores its own `CLAUDE.md`, which holds
     the team block, so no other member gets it, or that git could not say; None when the file is
     shared, a tracked one that a rule names included. No hook of the repository runs."""
-    ignored = _git(
-        tracked, "-c", "core.fsmonitor=false", "check-ignore", "-q", CLAUDE_FILE
-    )
+    ignored = _git(tracked, "check-ignore", "-q", CLAUDE_FILE)
     if ignored.returncode == 1:
         return None
     if ignored.returncode != 0:

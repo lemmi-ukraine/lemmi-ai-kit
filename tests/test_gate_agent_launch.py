@@ -21,14 +21,18 @@ from test_hook_registration import (
     _execute,  # pyright: ignore[reportPrivateUsage]
     _imported_modules,  # pyright: ignore[reportPrivateUsage]
     _Job,  # pyright: ignore[reportPrivateUsage]
+    _modules_of_a_start,  # pyright: ignore[reportPrivateUsage]
     _need,  # pyright: ignore[reportPrivateUsage]
     _not_standard,  # pyright: ignore[reportPrivateUsage]
+    _over_its_ceiling,  # pyright: ignore[reportPrivateUsage]
     _own_error_block,  # pyright: ignore[reportPrivateUsage]
 )
 
 _ROOT = Path(__file__).resolve().parents[1]
 _PACK = _ROOT / "plugins" / "orchestration"
 _SCRIPT = _PACK / "hooks" / "gate_agent_launch.py"
+# The most modules one start of it may load, counted and dated as `_LOADS` of test_hook_registration.py is.
+_CEILING = 43
 _REGISTERED = _PACK / "hooks" / "claude-code-hooks.json"
 _SWITCH = ".ai/agent-launch-hook.json"
 _ON = {"enabled": True, "skills": ["orchestrate"]}
@@ -432,6 +436,18 @@ def test_the_script_imports_the_standard_library_alone_and_holds_cores_own_error
     assert _own_error_block(source) == _own_error_block(
         core.read_text(encoding="utf-8")
     ).replace("lemmi-ai-kit-core", "lemmi-ai-kit-orchestration")
+
+
+def test_one_start_of_the_gate_loads_no_more_modules_than_its_ceiling(
+    project: _Project,
+) -> None:
+    """Core's check of its own hooks, with a helper that the gate lets start."""
+    project.switch(_ON)
+    project.said(_ASKED, _LOADED)
+    command = _command(_REGISTERED, "PreToolUse")
+    loaded = _modules_of_a_start(command, _SCRIPT, project.payload(), project.folder)
+    over = _over_its_ceiling(_SCRIPT.name, loaded, _CEILING)
+    assert not over, over
 
 
 @pytest.mark.parametrize("shell", _SHELLS)

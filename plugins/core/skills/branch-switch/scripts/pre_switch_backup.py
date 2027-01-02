@@ -212,11 +212,15 @@ def _git(*args: str) -> bytes:
     """The stdout of `git <args>`, byte for byte. Any failure raises, naming the command.
 
     A `GIT_DIR` or `GIT_INDEX_FILE` in the environment is kept on purpose: the checkout that follows
-    in the same shell obeys it too, and the backup must be of the repository that checkout moves."""
+    in the same shell obeys it too, and the backup must be of the repository that checkout moves. No file
+    monitor starts: the repository can name any program as one."""
     env = {name: value for name, value in os.environ.items() if name not in _LEFT_OUT}
     try:
         done = subprocess.run(
-            [find_program("git"), *args], capture_output=True, check=False, env=env
+            [find_program("git"), "-c", "core.fsmonitor=", *args],
+            capture_output=True,
+            check=False,
+            env=env,
         )
     except OSError as error:
         raise RuntimeError(f"could not run git: {error}") from error

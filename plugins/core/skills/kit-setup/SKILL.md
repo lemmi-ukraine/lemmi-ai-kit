@@ -21,7 +21,7 @@ metadata:
 
 # Kit Setup — fill placeholders from the project, keep them editable
 
-Seeds the project-owned files the kit's skills rely on. The plugin is the only way the kit is installed: skills load from the plugin cache and are never copied into the project; this skill places only the files the project owns and edits.
+Seeds the project-owned files the kit's skills rely on. The plugin is the only way the kit is installed: skills load from the installed plugin and are never copied into the project; this skill places only the files the project owns and edits.
 
 Four modes:
 
@@ -370,8 +370,16 @@ uv run --no-project --directory "${KIT_PLUGIN_ROOT}/src" python -B -m lemmi_ai_k
 
 List each file as created / updated (which blocks) / skipped, each fact that
 could not be detected (left as TODO), then what the measurement below found, and
-close with: these files are owned by the project — edit them directly anytime;
-markers only matter for `refresh`.
+say: these files are owned by the project — edit them directly anytime; markers
+only matter for `refresh`. The report ends with these, below every offer:
+
+- **What to commit:** the files of this set-up in `git status --short -uall -- .`, also those that an earlier run left uncommitted. Name beside them what else lies in the same
+  folders or is staged already, such as the person's own note in `.ai/`: it does not go along. Say that colleagues and CI get the files only by a commit, and that each
+  colleague installs the packs too, with Step 2's lines. A file of this run that is missing there is ignored, and nobody else gets it: name the rule
+  (`git check-ignore -v <file>`) and ask whether that is meant. No repository: say that nobody else gets the files until there is one.
+- **The restart:** `CLAUDE.md`, `AGENTS.md` and packs that are new load in a new session, not in this one.
+- **One request to type there,** after a first set-up. Claude Code: `Use the kit's file search, fff, to find AGENTS.md, and tell me in five lines what it asks of you.`
+  Codex: `Use lemmi-ai-kit-core:kit-setup to show the kit's settings.`
 
 ### Measure `AGENTS.md` against Codex's byte budget
 
@@ -417,6 +425,19 @@ name no remedy.
 file in `$CODEX_HOME` or `~/.codex` it cannot read is only a note), else its `error:` line, else its exit code and
 the last line it printed (a traceback, or a shell that found no `uv`). Never say that the
 file or its rules fit: a file the check could not read is not an empty one.
+
+### Offer one look through the old commits
+
+After the first seed of a repository that has commits, and only then, ask once whether to look through all of them for
+keys: one that was taken out of a file still stands in the commit that held it. The look changes nothing, takes minutes
+for thousands of commits and says on the way how far it is, so start it in the background:
+
+```bash
+uv run --no-project --directory "${KIT_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit leak-check --history --project "<absolute project root>"
+```
+
+It names each key once for each file, with the oldest commit. Report that list, and never open such a line or repeat it.
+The owner of a real key replaces it now, and after that an old commit may stay. Exit 2 names what it could not read.
 
 ## Workspace mode
 

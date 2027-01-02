@@ -287,6 +287,17 @@ point — using it replayed 16 commits where 4 were expected. `git merge-base <l
 **Cheap proof that nothing duplicated:** `git rev-list --count <base>..<branch>` against its
 pre-cascade count. An unchanged count is the check; a grown one is the alarm.
 
+**Then hold your own lines against what the base changed meanwhile, beyond the conflicts.** git compares
+lines, not meaning: your call to a function that the base renamed, your link to a heading that it
+reworded, your figure that it measured anew merge without a word. This lists the files it touched:
+
+```bash
+git diff --name-status --no-renames <old-base-tip> <newbase>
+```
+
+Open each one that your added lines call, link to or quote, and read the two together. A build or a test
+finds a wrong call; nothing finds a wrong sentence.
+
 ### A branch whose own tip is a merge commit must be MERGED, not rebased
 
 `git rebase` does not preserve merge structure — it replays both sides of an existing merge commit
@@ -446,13 +457,42 @@ five things with the operator before the first one:
 
 Then merge in a loop that can stop: one layer, the build you agreed to wait for, the next layer.
 
+- **A layer that is merged by itself has a green run of its own, on the commit that is merged.** The green
+  run of the layer above does not show it: that one also holds the code that may mend this one. A run that
+  was green only when it was tried again on the same commit, or in which no test ran, is none: find out
+  why first.
 - **Ask a reviewer who works beside the merge** for each finding once verified, in a line that
   names PR and layer. Check it in the code yourself (it took two commands), then stop before the
   first layer it touches.
-- **Read the newest run of each check name**, the one with the highest `id` in the commit's
-  `check_runs` (a queued run has no `started_at` yet), as GitHub's required checks do, and
-  say which run you read. The list keeps the runs that a newer one cancelled or replaced: read
-  whole, it showed 20 green layers as red.
+- **Read the newest run of each check name, each workflow and each event by itself**, the one with the highest `id` in the
+  commit's `check_runs` (a queued run has no `started_at` yet), and say which run you read. The list keeps
+  the runs that a newer one cancelled or replaced: read whole, it showed 20 green layers as red. Which
+  workflow and which event a run came from, this shows (gh 2.97.0; a newer run that still waits in the
+  queue is hidden behind the older one):
+
+  ```bash
+  gh pr checks <n> --json name,workflow,event,bucket,link
+  ```
+
+  A green run makes up for a red one only inside its own workflow: GitHub's "required status checks only
+  evaluate the latest check suite for each workflow", and one job name in two workflows "can cause
+  ambiguous status check results and block pull requests from being merged" (its pages on
+  [required checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks)
+  and [protected branches](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches),
+  read 2027-01-01).
+- **One name in one workflow, started by two events** (`pull_request` and `pull_request_review`, for
+  example): by those pages the newer run counts, but they do not speak of this case, and another project
+  saw the merge stay blocked by the older red one. It was not tried here. So take the layer as red, find
+  out why, as the first point says, and only then run the red run itself again (`gh run rerun <run id>`, the
+  number behind `runs/` in `link`). Before a merge ask GitHub (not tried on a native stack):
+
+  ```bash
+  gh pr view <n> --json mergeStateStatus
+  ```
+
+  `CLEAN` is "Mergeable and passing commit status", `UNSTABLE` is "Mergeable with non-passing commit status"
+  (some run is red, and no rule stops the merge), `BLOCKED` is "The merge is blocked", and at `UNKNOWN`
+  ask again ([all values](https://docs.github.com/en/graphql/reference/pulls), read 2027-01-01).
 - **Record every layer's head before the first merge.** After each merge GitHub force-pushes a
   replayed copy of the next layer (new commit ids). Accept the new head when its tree is the layer's
   own change set on the `<trunk>` commit it now stands on:
@@ -472,6 +512,23 @@ Then merge in a loop that can stop: one layer, the build you agreed to wait for,
   `<trunk>` into itself can fail the line, because the trunk's changes count as its own: there the
   merge commit takes the layer's own tree, which is right only while `<trunk>` has gained nothing
   but the lower layers since (git merged such a head clean, and GitHub still read it as dirty).
+- **Name the reviewed commit in the merge.** With it a push after the review stops the merge, which is
+  what it is for. For an ordinary pull request (`--squash` or `--rebase` where the project merges so),
+  run by the person, or by you on a yes that names this merge:
+
+  ```bash
+  gh pr merge <n> --merge --match-head-commit <reviewed commit>
+  ```
+
+  After a rebase, or GitHub's replay of the layer, no head is the reviewed commit any more, and this line
+  refuses each. Then show first that the new head is the reviewed change, by the line under *Record every
+  layer's head before the first merge*, name that head here, and say in the record which reviewed commit it
+  stands for. The reviewed commit stands in the review, not in the branch. This prints one line for each
+  review; the newest `APPROVED` line of the person whose approval counts names it, not the last line:
+
+  ```bash
+  gh api --paginate "repos/<owner>/<repo>/pulls/<n>/reviews" --jq '.[] | [.state, .user.login, .commit_id] | @tsv'
+  ```
 - **Through the API** a PR of a native stack merges, with every open PR below it, by
   `PUT /repos/{owner}/{repo}/pulls/{n}/merge-async` (`merge_action: direct_merge` worked). The 202
   reply is no proof of a merge: poll `GET .../merge-async/{uuid}`, or load the PR again. `sha` pins the

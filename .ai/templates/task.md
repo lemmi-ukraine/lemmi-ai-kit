@@ -15,8 +15,12 @@
 
 ## For a bug: how to see it
 
-{The steps, what happens at the end of them, and what should happen. If nobody knows how to bring it about, write
-"steps unknown", with what was seen, when and where.}
+{The steps, what happens at the end of them, and what should happen. Make them few: leave one step, input or line out at a time, look
+again after each, and keep only what the fault needs. If nobody knows how to bring it about, write "steps unknown", with what was seen,
+when and where.}
+
+{Only for a fault in a program that others make: the newest version you tried, and whether it still happens there. Telling them needs
+the person's yes.}
 
 ## For a debt: why it waits
 

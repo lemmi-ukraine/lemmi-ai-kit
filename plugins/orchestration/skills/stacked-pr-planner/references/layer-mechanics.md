@@ -1,4 +1,4 @@
-# Layer mechanics — the fork base, where tests ride, committing a layer
+# Layer mechanics — the fork base, where tests ride, committing a layer, comparing a split
 
 ## The fork base is a decision when HEAD sits on an unmerged chain
 
@@ -73,3 +73,26 @@ it.
   peer's worktree itself as `<theirs>`), keep your edit off the lines beside theirs, and on a conflict
   write the order into both plans and make the later builder's first check require the earlier text in
   its base. Read their hunks again before the build.
+
+## After a split by theme or by file: still the whole change
+
+Layers that were cut at commits keep each commit as it was (SKILL.md, Step 5), and can still end a commit
+too early. Layers that were put together by theme or by file can lose a piece, and a lost test or page turns
+nothing red. So print the tree that the top layer should hold, then the tree that it holds:
+
+```bash
+git merge-tree --write-tree <commit below the lowest layer> <commit before the split>
+git rev-parse "<top layer>^{tree}"
+```
+
+- **The same id twice:** the layers together are the whole change, also where they stand on a newer trunk
+  than the change did.
+- **Two ids:** `git diff <first id> "<top layer>"` shows what was lost or added. What was changed on purpose
+  is read and named in the record of the split; everything else goes back into its layer.
+- **A part stands beside the stack, as a sibling off trunk:** it is in no layer, so all of it shows as lost, and
+  a file that is really lost does not stand out. First join the top layer and each sibling, all of them on one
+  commit of the trunk, to one commit (the first two commands of *Prove the composition, not only the merge* in
+  `.ai/git-stacked-pr-workflow.md`), and put that commit where `<top layer>` stands.
+- **Exit 1, and more lines than the id:** the change conflicts with that trunk, so this id counts for
+  nothing. Put the layers on the commit that the change started from, compare there, and cascade
+  afterwards.

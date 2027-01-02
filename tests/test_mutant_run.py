@@ -18,7 +18,8 @@ Report contract
 ---------------
 
 These are the report lines the tests pin, as substring or line-prefix matches. Stdout carries
-every line but `error:`.
+every line but `error:`. What a terminal acts on in a name or a message is printed as its escape,
+and the `--json` file holds the line without these escapes.
 
 ```
 restored: <relative path>                       one line per file put back from the pristine snapshot, at start or before
@@ -26,12 +27,17 @@ restored: <relative path>                       one line per file put back from 
 removed: <relative path>                        one line per file a run left in the copy that no manifest lists, removed
                                                 before the next pytest run (what the test interpreter's own set-up
                                                 made, its `.venv` too, is kept, a reused work folder too)
+old version <id>: <file> as in commit <id>      one line for each `commit` in the definitions file (test_mutant_run_versions.py)
 provenance: <module> imported from <path>       printed when probe_module is set; on a path outside the copy the
                                                 line ends ", outside the copy" and no run follows
 logs: <folder>                                  printed before the first run; ends " (removed at the end)" for a temporary
                                                 work folder without --keep
+judged: commit <id>                             the project's last commit; with changed or new files the line goes on
+                                                " and <n> file(s) that differ from it: <path>[, <path>...]", ten of them named
+judged: no commit known (<why>)                 a project without a commit, or no git
 run <label>: exit <code>, <n> tests, <s> s: <the pytest command line>      one per pytest run; label is baseline, the plant id, a mutant id or closing
 baseline: green (<n> tests)
+to come: <n> runs, about <time> in all          behind a green baseline, from the time that it took
 baseline: red: <node id>[, <node id>...]
 baseline: collected no test (pytest exit code <code>)
 plant <id>: killed by <node id>[, <node id>...]
@@ -39,6 +45,13 @@ plant <id>: not killed by <node id>[, <node id>...]     the named tests the plan
 mutant <id>: killed by <node id>[, <node id>...]
 mutant <id>: survived
 mutant <id>: killed, not for its reason (failed: <node id>[, ...])
+first message under <id>: <text>                behind the verdict on a fault from a commit under which a test failed: its first line, and behind " / " what
+                                                was compared, or the two lines behind it, where the first does not say it; then, where it was so,
+                                                "not counted under <id>, failed at no assertion: <node id>[, ...]" and "older tests fail under <id>
+                                                too, so the old file does not fit today's code, or the fix changed these tests or made them green:
+                                                <node id>[, ...]"
+harmless <id>: green                            a version that is right too; or "red, so a test depends on how the code is written, or
+                                                this version is not harmless: <node id>[, ...]", or "unusable: <reason>"
 mutant <id>: unusable: <reason>                 reasons as the spec words them: collection error | errors, not failures |
                                                 old text found <found> times, expected <declared> | timed out after <limit> s |
                                                 run stopped early (<n> of <m> tests) |
@@ -46,7 +59,7 @@ mutant <id>: unusable: <reason>                 reasons as the spec words them: 
                                                 the copy changed: <path>[, ...] | the mutated file is no longer valid Python
 closing: not green again, so no kill above stands: <why>      only when the unchanged tests, run once more at the end, are not green
 new tests no mutant failed: <node id>[, ...]    only when new_tests is set and some new test failed under no non-plant mutant
-summary: <k> killed, <s> survived, <u> unusable, exit <code>
+summary: <k> killed, <s> survived, <u> unusable, exit <code>      with harmless versions ", <g> of <n> harmless green" before the exit
 error: <message>                                one line on stderr for a refused definitions file, a refused --work, a
                                                 refused argument (an unknown option, a value that cannot be read) or an
                                                 unexpected exception, or `error: interrupted` after SIGTERM, SIGHUP or
@@ -70,11 +83,13 @@ import signal
 import subprocess
 import sys
 import time
+import unicodedata
 from collections.abc import Callable, Generator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pytest
+from spellings import other_names
 
 SCRIPT = (
     Path(__file__).resolve().parents[1]
@@ -784,14 +799,15 @@ def test_a_new_test_that_no_mutant_fails_is_named_without_changing_the_exit(
 
 
 def test_a_run_that_exceeds_the_time_limit_is_unusable(tmp_path: Path) -> None:
-    sleeps = f'__import__("time").sleep(30)\n    {ADD_BODY}'
+    """The runs that do come to their end need three seconds each on a busy computer, so the limit has room."""
+    sleeps = f'__import__("time").sleep(300)\n    {ADD_BODY}'
     fx = build(tmp_path, [plant(), mutant("M1", ADD_BODY, sleeps)])
     started = time.monotonic()
-    report = run_runner(fx, "--timeout", "3", timeout=60)
+    report = run_runner(fx, "--timeout", "12", timeout=280)
     elapsed = time.monotonic() - started
     assert report.returncode == 2, report.stdout + report.stderr
-    assert verdict_of(report, "M1").startswith("unusable: timed out after 3 s")
-    assert elapsed < 20, f"the runner took {elapsed:.1f} s"
+    assert verdict_of(report, "M1").startswith("unusable: timed out after 12 s")
+    assert elapsed < 200, f"the runner took {elapsed:.1f} s"
 
 
 @dataclass(frozen=True)
@@ -880,6 +896,16 @@ def test_an_invalid_definitions_file_is_refused_naming_file_mutant_and_field(
     assert_names(error_line(report), re.escape(DEFS_NAME), *refusal.names)
     assert_nothing_ran(report, fx)
     assert snapshot(tmp_path, skip=fx.work) == before
+
+
+def test_a_definitions_file_with_a_byte_order_mark_is_read(tmp_path: Path) -> None:
+    """Windows PowerShell 5.1 writes one in front of a file that it saves as UTF-8, and the refusal named line 1,
+    which looks right to everybody."""
+    fx = build(tmp_path, [plant(), mutant("M1", ADD_BODY, "return a + b + 1")])
+    fx.defs.write_bytes(b"\xef\xbb\xbf" + fx.defs.read_bytes())
+    report = run_runner(fx)
+    assert report.returncode == 0, report.stdout + report.stderr
+    assert killers(verdict_of(report, "M1")) == set(BOTH_TESTS)
 
 
 def test_a_run_never_writes_the_project(tmp_path: Path) -> None:
@@ -1774,12 +1800,10 @@ def test_a_path_written_in_another_letter_case_is_refused_like_the_path_itself(
     assert_nothing_ran(report, fx)
 
 
-@POSIX_ONLY
 def test_a_path_lies_inside_a_folder_by_the_disks_identity_not_by_its_spelling(
     tmp_path: Path,
 ) -> None:
-    # A link gives the project a second name on every disk, as another letter case does on a disk
-    # that ignores case; the runner's options resolve links first, so the function is asked directly.
+    # The runner's options resolve links first, so the function is asked directly.
     spec = importlib.util.spec_from_file_location("mutant_run_under_test", SCRIPT)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -1788,9 +1812,9 @@ def test_a_path_lies_inside_a_folder_by_the_disks_identity_not_by_its_spelling(
         spec.loader.exec_module(module)
         project = tmp_path / "project"
         project.mkdir()
-        other_name = tmp_path / "other-name"
-        other_name.symlink_to(project, target_is_directory=True)
-        assert module.inside(other_name / "new" / "out.json", project)
+        for kind, other_name in other_names(project, tmp_path / "names").items():
+            assert module.inside(other_name / "new" / "out.json", project), kind
+            assert module.inside(project / "new" / "out.json", other_name), kind
         assert module.inside(project / "new" / "out.json", project)
         assert not module.inside(tmp_path / "project-2" / "out.json", project)
         assert not module.inside(tmp_path, project)
@@ -2269,7 +2293,66 @@ def test_the_output_names_the_logs_folder_and_says_when_it_goes(tmp_path: Path) 
     assert line_with(run_runner(fx), "logs:") == f"logs: {logs}"
     assert (logs / "M1.txt").is_file()
     removed = line_with(run_runner(fx, work=False), "logs:")
-    assert removed.endswith("/logs (removed at the end)"), removed
+    assert re.search(r"[/\\]logs \(removed at the end\)$", removed), removed
+
+
+def test_the_report_names_the_commit_and_the_changed_files_that_it_judged(
+    tmp_path: Path,
+) -> None:
+    """Without them nobody can tell later which code a saved "9 killed" is about. Each run here ends at
+    its baseline, which collects no test."""
+    fx = build(tmp_path, [plant(), mutant("M1", "a", "b")], tests=["test_mod.py::gone"])
+
+    def judged(env: Mapping[str, str] | None = None) -> str:
+        return line_with(run_runner(fx, work=False, env=env), "judged: ")
+
+    def git(*args: str) -> str:
+        who = ("-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid")
+        command = ["git", *who, "-c", "commit.gpgsign=false", *args]
+        return subprocess.run(
+            command, cwd=fx.project, check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    no_commit = "the project is no git repository with a commit"
+    assert judged() == f"judged: no commit known ({no_commit})"
+    git("init", "-q")
+    git("add", "-A")
+    git("commit", "-q", "-m", "work")
+    commit = f"judged: commit {git('rev-parse', '--short=12', 'HEAD')}"
+    assert judged() == commit
+    (fx.project / "mod.py").write_text(MOD_SOURCE + "\n", encoding="utf-8")
+    (fx.project / "a new file.txt").write_text("x\n", encoding="utf-8")
+    both = "2 file(s) that differ from it: mod.py, a new file.txt"
+    assert judged() == f"{commit} and {both}"
+    for number in range(10, 20):
+        (fx.project / f"n{number}.txt").write_text("x\n", encoding="utf-8")
+    line = judged()
+    assert line.startswith(
+        f"{commit} and 12 file(s) that differ from it: mod.py, a new"
+    )
+    assert line.endswith(", n17.txt, and 2 more")
+    (tmp_path / "empty").mkdir()
+    nowhere = judged({"PATH": str(tmp_path / "empty")})
+    assert nowhere == "judged: no commit known (git gave no answer)"
+
+
+def test_the_runs_to_come_are_announced_with_the_time_they_take(tmp_path: Path) -> None:
+    """A job of 86 mutants took 34 minutes, and nothing said so before its end."""
+    fx = build(tmp_path, [plant(), mutant("M1", ADD_BODY, "return a + b + 1")])
+    report = run_runner(fx)
+    lines = report.out_lines
+    at = lines.index("baseline: green (2 tests)") + 1
+    said = re.fullmatch(r"to come: (\d+) runs, about (\d+) s in all", lines[at])
+    assert said is not None, report.stdout
+    assert int(said[1]) == sum(line.startswith("run ") for line in lines[at:]) == 3
+    assert abs(int(said[2]) - 3 * float(run_lines(report)[0]["secs"])) <= 1
+    spec = importlib.util.spec_from_file_location("mutant_run_for_its_times", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(sys.modules, spec.name, module)
+        spec.loader.exec_module(module)
+    assert [module.about(n) for n in (0.4, 89, 2040)] == ["0 s", "89 s", "34 min"]
 
 
 def test_a_py_file_that_was_never_valid_python_is_judged_by_its_tests(
@@ -2609,3 +2692,98 @@ def test_a_check_that_fails_before_a_mutants_run_still_puts_the_mutated_file_bac
     assert "M1" not in run_labels(report)
     copied = fx.work / "copy" / "mod.py"
     assert copied.read_text(encoding="utf-8") == MOD_SOURCE
+
+
+# Letters of another alphabet, which stay as they are, and behind them what a terminal acts on. Every system takes
+# `\x9b`, which opens a sequence as an escape does, in a file's name, and Windows takes none of the others there: those
+# stand in a test id, in an argument and in code.
+LETTERS = "\u0436\u0443\u043a\u0438"
+ODD = f"{LETTERS}\x9b2J"
+ODD_SHOWN = rf"{LETTERS}\x9b2J"
+ODD_LINE = f"{LETTERS}\x1b[2J\nerror: none"
+ODD_LINE_SHOWN = rf"{LETTERS}\x1b[2J\nerror: none"
+# Whatever the console's character set, the output can hold each of them.
+UTF_8 = {"PYTHONUTF8": "1"}
+
+
+def raw_controls(text: str) -> list[str]:
+    """The control characters of an output, less its line ends."""
+    return [
+        char for char in text if char != "\n" and unicodedata.category(char) == "Cc"
+    ]
+
+
+def test_what_a_terminal_acts_on_is_written_out_and_the_json_file_keeps_it(
+    tmp_path: Path,
+) -> None:
+    # In the name of the test file, in the folder that `--keep` leaves, and in what the interpreter says of the code of
+    # M2: it quotes the escape that stands behind a backslash there.
+    test_file, shown = f"test_{ODD}.py", f"test_{ODD_SHOWN}.py"
+    fx = build(
+        tmp_path,
+        [
+            plant(),
+            mutant("M1", ADD_BODY, "return a + b + 1"),
+            mutant("M2", ADD_BODY, f'{ADD_BODY} + len("\\\x1b") - 2'),
+        ],
+        tests=[test_file],
+        files={"mod.py": MOD_SOURCE, test_file: TEST_SOURCE},
+    )
+    folder = tmp_path / f"temp{ODD}"
+    folder.mkdir()
+    saved = tmp_path / "saved.json"
+    report = run_runner(
+        fx,
+        *("--keep", "--json", str(saved)),
+        work=False,
+        env={**UTF_8, "TMPDIR": str(folder)},
+    )
+    assert report.returncode == 2, report.stdout + report.stderr
+    assert raw_controls(report.stdout + report.stderr) == []
+    both = f"{shown}::test_add, {shown}::test_add_zero"
+    assert verdict_of(report, "M1") == f"killed by {both}"
+    assert r"\x1b" in verdict_of(report, "M2"), report.stdout
+    assert f"temp{ODD_SHOWN}" in line_with(report, "work folder kept: ")
+
+    written = saved.read_bytes()
+    assert raw_controls(written.decode("ascii")) == [], "JSON writes them out itself"
+    lines = json.loads(written)["lines"]
+    assert f"mutant M1: killed by {both.replace(ODD_SHOWN, ODD)}" in lines
+    assert [line.partition(":")[0] for line in lines if "\x1b" in line] == ["mutant M2"]
+
+
+@pytest.mark.parametrize(
+    ("flags", "new_tests"),
+    [
+        (("--project", ODD_LINE), ()),
+        ((f"--{ODD_LINE}",), ()),
+        ((), (TEST_ADD + ODD_LINE,)),
+    ],
+    ids=["a path", "an option", "a test id"],
+)
+def test_a_refusal_stays_one_line_whatever_it_names(
+    tmp_path: Path, flags: tuple[str, ...], new_tests: tuple[str, ...]
+) -> None:
+    fx = build(
+        tmp_path,
+        [plant(), mutant("M1", ADD_BODY, "return a + b + 1")],
+        new_tests=new_tests,
+    )
+    saved = tmp_path / "saved.json"
+    report = run_runner(fx, *flags, "--json", str(saved), env=UTF_8)
+    assert report.returncode == 2, report.stdout + report.stderr
+    assert ODD_LINE_SHOWN in error_line(report)
+    assert raw_controls(report.stdout + report.stderr) == []
+    assert ODD_LINE in json.loads(saved.read_text(encoding="utf-8"))["error"]
+
+
+def test_a_json_file_that_cannot_be_written_is_named_with_its_control_characters_written_out(
+    tmp_path: Path,
+) -> None:
+    fx = build(tmp_path, [plant(), mutant("M1", ADD_BODY, "return a + b + 1")])
+    saved = tmp_path / f"not-there{ODD}" / "saved.json"
+    report = run_runner(fx, "--timeout", "0", "--json", str(saved), env=UTF_8)
+    assert report.returncode == 2, report.stdout + report.stderr
+    assert raw_controls(report.stderr) == []
+    last = report.stderr.splitlines()[-1]
+    assert f"not-there{ODD_SHOWN}" in last and "cannot be written" in last

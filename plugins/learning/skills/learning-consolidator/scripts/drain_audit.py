@@ -651,7 +651,7 @@ def strangers_index(root: Path) -> bool:
     question = ["rev-parse", "--absolute-git-dir", "--resolve-git-dir", folder]
     try:
         proc = subprocess.run(  # noqa: S603 — fixed argv, no shell
-            [find_program("git"), "-C", str(root), *question],
+            [find_program("git"), "-c", "core.fsmonitor=", "-C", str(root), *question],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -717,6 +717,8 @@ def committed_store_files(root: Path, ref: str) -> list[str] | None:
         proc = subprocess.run(  # noqa: S603 — fixed argv, no shell
             [
                 find_program("git"),
+                "-c",
+                "core.fsmonitor=",
                 "-C",
                 str(root),
                 "ls-tree",
@@ -836,11 +838,12 @@ def find_program(name: str) -> str:
 
 def _git_diff(root: Path, *args: str) -> str | None:
     """The output of `git diff <args>` run in `root`, or None when it could not be taken. It is git's
-    own: a diff tool or a text conversion that the user has set would print other lines."""
+    own: a diff tool or a text conversion that the user has set would print other lines. No file monitor
+    starts, here and in each other call: the repository can name any program as one."""
     own = ("--no-ext-diff", "--no-textconv")
     try:
         proc = subprocess.run(  # noqa: S603 — fixed argv, no shell
-            [find_program("git"), "-C", str(root), "diff", *own, *args],
+            [find_program("git"), "-c", "core.fsmonitor=", "-C", str(root), "diff", *own, *args],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -898,7 +901,7 @@ def _git_ls_files(root: Path, *args: str) -> list[str] | None:
     """The paths `git ls-files -z <args>` lists in `root`, or None when git could not answer."""
     try:
         proc = subprocess.run(  # noqa: S603 — fixed argv, no shell
-            [find_program("git"), "-C", str(root), "ls-files", "-z", *args],
+            [find_program("git"), "-c", "core.fsmonitor=", "-C", str(root), "ls-files", "-z", *args],
             capture_output=True,
             text=True,
             encoding="utf-8",

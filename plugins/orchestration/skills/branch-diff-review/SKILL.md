@@ -191,8 +191,12 @@ Run the built-in **`/code-review`** with the branch target and an explicit effor
 `/code-review origin/dev...HEAD high`. Its dial is real: low/medium yield fewer high-confidence
 findings, high/max broaden coverage and admit uncertain ones. Pick from blast radius, not habit.
 
-**Read the team's review-rules register first** (`.ai/review-rules.md`, when it exists), whole: a
-finding a rule backs names the rule's id in its detail section, and a written rule outranks the
+**Read the team's review-rules register first** (`.ai/review-rules.md`, when there is one), whole and as
+it stood before the change:
+[which version](../pr-review-concise/references/reading-the-change.md#which-version-of-the-rules-counts)
+says how; for the `<base>` there take the ref that step 1 fetched (`origin/<base>` or
+`refs/link/<run>/<base>`), never the bare branch name. The report's Coverage section names the version
+read. A finding a rule backs names the rule's id in its detail section, and a written rule outranks the
 repository's pattern, which outranks taste, as `pr-review-concise` step 7 orders them. Test-automation
 code in the diff gets its own pass:
 [reviewing-test-code](../pr-review-concise/references/reviewing-test-code.md).

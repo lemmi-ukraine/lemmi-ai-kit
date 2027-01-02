@@ -768,7 +768,7 @@ def test_a_git_too_old_to_answer_the_shallow_question_cannot_pass(
         timeout: float,
         check: bool,
     ) -> subprocess.CompletedProcess[bytes]:
-        if argv[1:] == ("rev-parse", "--is-shallow-repository"):
+        if argv[-2:] == ("rev-parse", "--is-shallow-repository"):
             # The echo, minus its newline: the guard strips the answer either way.
             return subprocess.CompletedProcess(argv, 0, b"--is-shallow-repository", b"")
         return real_run(

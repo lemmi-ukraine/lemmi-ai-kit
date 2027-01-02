@@ -72,8 +72,8 @@ run items 1 to 9. **A clean session is a valid result, not a skipped step.**
 **The measurement** (items 1 to 5 as the first paragraph says; items 6 to 8 unless the gate holds):
 
 1. **Resolve THIS session's id** — on Claude Code print `CLAUDE_CODE_SESSION_ID`; where it is empty, take the id from
-   the name of this session's transcript file (`<SESSION-ID>.jsonl`) in the project's folder under
-   `~/.claude/projects/`, from a task-output path, or from a workflow journal's `sessionId`, and confirm it by the first
+   the name of this session's transcript file (`<SESSION-ID>.jsonl`) in the project's folder under `~/.claude/projects/`
+   (`projects/` of `CLAUDE_CONFIG_DIR` when that is set), from a task-output path, or from a workflow journal's `sessionId`, and confirm it by the first
    user message the extractor prints. **Never take it from the scratchpad path:** in one harness the folder that holds
    the scratchpad was not the session id, and the extractor, given that folder's name, failed closed
    (`ERROR: no session matching id`, exit 2). Pass that id explicitly; do **not** pass `current`. `current` resolves by
@@ -152,8 +152,8 @@ run items 1 to 9. **A clean session is a valid result, not a skipped step.**
    be measured (no transcript in this project's session folder, unreadable, or a processing error): the digest is kept
    and covers the others; write **nothing** about the unmeasured ids, and name each in your report · `2` usage error, a
    hand-off with no `Sessions:` line (run again without the bracketed part), or the session had no analyzable content;
-   "no session matching id" after the shell moved into a repository below the launch folder: pass the folder of
-   `~/.claude/projects/` that holds `<SESSION-ID>.jsonl` as the first argument.
+   "no session matching id" after the shell moved into a repository below the launch folder: pass the folder that holds
+   `<SESSION-ID>.jsonl`, under the `projects/` that item 1 names, as the first argument.
 
 5. **Any failure falls through to Steps 1–8.** A measurement failure must never block the
    learnings append — but do **not** write interaction entries from recollection to compensate.

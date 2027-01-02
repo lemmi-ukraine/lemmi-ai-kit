@@ -19,12 +19,15 @@ lemmi-ai-kit = "lemmi_ai_kit.cli:main"
 dev = [
   "basedpyright>=1.29",
   "pytest>=8.3",
+  "pytest-timeout>=2.4",
   "pytest-xdist>=3.8",
   "ruff==0.17.8",
 ]
 
 [build-system]
-requires = ["hatchling"]
+# One exact version: each sync fetches this package to build the kit, and uv.lock does not hold it,
+# so a release of it could fail a sync with no change here.
+requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 
 # A wheel of this project would hold none of the kit's skills (they live in plugins/<pack>/skills/,
@@ -98,6 +101,14 @@ addopts = "-rfEs --no-fold-skipped"
 # pytest removes the folder of each test that passed, with a given --basetemp too; the root conftest.py removes
 # the whole folder after a green run. `-o tmp_path_retention_policy=all` keeps everything, `none` nothing.
 tmp_path_retention_policy = "failed"
+# The seconds that one test may take, its fixtures with it, so that one that hangs ends and is named: on Linux and macOS
+# it fails and the run goes on, on Windows its process ends, but not while one call holds the interpreter, as a pattern
+# that tries without end does. Twice the longest limit inside a test, which has to speak first, and six times the longest
+# test on a full computer: a limit near the usual time cuts good runs.
+timeout = 1200
+# Long before that, and the test goes on: pytest prints the stack of each thread of a test that takes longer than this, so
+# the log of a run says where it stands.
+faulthandler_timeout = 300
 # Setting norecursedirs replaces pytest's default list, so the defaults stay beside the
 # fixtures: a fixture's own test_*.py is sample code, never one of the kit's tests.
 norecursedirs = [

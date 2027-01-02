@@ -21,9 +21,10 @@ comparison is printed in place of the page. Four rules hold:
 3. **A text from a file stays text.** Titles, waits, owners, names of services and of files, and every
    message are shown as code. Only a slug, which holds nothing but letters, digits and hyphens, is
    the text and the target of a link.
-4. **Only the kit's own page is replaced.** Its first line is `MARK`. A page without that line, and a
-   link, are left as they are: exit 2. So is a page that would differ in its commit and its day
-   alone, which is no error. A page is written whole or not at all.
+4. **Only the kit's own page is replaced.** Its first line is `MARK`. A page without that line, a
+   link, and a page that changed after the run looked at it, which it does last, are left as they are:
+   exit 2. So is a page that would differ in its commit and its day alone, which is no error. A page is
+   written whole or not at all.
 """
 
 from __future__ import annotations
@@ -307,6 +308,7 @@ def _without_the_build(lines: Iterable[str]) -> list[str]:
 def _write(project: Path, page: str) -> str:
     """Writes the page into the project, or leaves the one that is there; says which."""
     path = project / PAGE
+    was: bytes | None = None
     try:
         if workspace.is_link(path):
             what = (
@@ -315,8 +317,8 @@ def _write(project: Path, page: str) -> str:
             raise CouldNotMeasure(project, None, what)
         if workspace.present(path):
             # A named pipe is not read: nobody may ever write to it.
-            text = path.read_bytes() if path.is_file() else b""
-            old = spec_tables.split_lines(text.decode("utf-8", "replace"))
+            was = path.read_bytes() if path.is_file() else b""
+            old = spec_tables.split_lines(was.decode("utf-8", "replace"))
             if old[:1] != [MARK]:
                 what = (
                     f"{PAGE} was not written by this command, so it stays as it is; give it "
@@ -326,7 +328,10 @@ def _write(project: Path, page: str) -> str:
             new = spec_tables.split_lines(page)
             if _without_the_build(old) == _without_the_build(new):
                 return f"{PAGE} not changed: nothing but the commit or the day would differ"
-        whole_file.write_whole(path, page.encode("utf-8"))
+        whole_file.write_whole(path, page.encode("utf-8"), was)
+    except whole_file.ChangedMeanwhile:
+        what = f"{PAGE}: {whole_file.CHANGED}"
+        raise CouldNotMeasure(project, None, what) from None
     except OSError as error:
         what = f"{PAGE} could not be written ({error.strerror or type(error).__name__})"
         raise CouldNotMeasure(project, None, f"{what}; it is as it was") from None

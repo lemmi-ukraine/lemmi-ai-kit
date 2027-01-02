@@ -94,7 +94,8 @@ _OPTS_IN = "share = true\n"
 _IGNORES_USAGE = b"/.ai/usage/\n"
 _ZZSENT = "zzsent-sample-task"
 _SHARE = "usage share: "
-_HOME = Path.home()  # this machine's home folder, read before any case moves HOME
+# The home folder of the person who runs this, which tests/conftest.py keeps: the run has one of its own.
+_HOME = Path(os.environ.get("PERSONS_HOME") or Path.home())
 _WROTE = re.compile(
     r"usage share: (?P<label>\S+): wrote (?P<count>[0-9]+) record\(s\) to "
     r"\.ai/team-usage/(?P<relative>[^,\s]+), to be committed there(?P<extras>.*)"
@@ -119,8 +120,8 @@ def leaks(
     lines: Iterable[str], *, folders: Iterable[Path] = (), texts: Iterable[str] = ()
 ) -> list[str]:
     """What printed lines, or file names, hold that none may, one finding per line and kind: the
-    absolute path of a folder of `folders` (as given or resolved), this machine's home folder (now
-    and before any case moved `HOME`), the user's name as a word of three letters or more, or a
+    absolute path of a folder of `folders` (as given or resolved), a home folder (the one a case
+    planted or the run's, and the person's), the user's name as a word of three letters or more, or a
     record's text: each of `texts` and every `zzsent` sentinel. Empty when every line is clean."""
     paths: set[str] = set()
     for folder in (*folders, Path.home(), _HOME):

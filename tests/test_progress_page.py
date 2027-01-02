@@ -25,6 +25,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
+from spellings import other_names
 from test_git_objects import NO_MAINTENANCE
 from test_team_project import NO_NETWORK, Run, git, map_text, repository, snapshot, url
 from test_team_project import write as write_text
@@ -1901,12 +1902,13 @@ def test_the_page_is_built_in_every_layout_and_in_a_worktree(
     assert not (built.project / PAGE).exists()
 
 
-def test_a_path_that_leads_to_the_team_project_through_a_link_is_the_same(
+def test_a_path_that_leads_to_the_team_project_under_another_name_is_the_same(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     project = team(root, GOOD)
-    (root / "link").symlink_to(project, target_is_directory=True)
-    assert board(capsys, root / "link") == board(capsys, project)
+    plain = board(capsys, project)
+    for kind, other_name in other_names(project, root / "names").items():
+        assert board(capsys, other_name) == plain, kind
 
 
 FORMS = [

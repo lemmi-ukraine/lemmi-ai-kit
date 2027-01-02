@@ -255,10 +255,10 @@ in report-format.md); a row is `unchanged` only when it reads as recorded:
 1. **The standard's version marker,** read where Step 1 read it: for a standard kept in the
    candidate's repository, fetched again first and read at the destination's tip again, or at the
    range's base when Step 1 read it there ([intake.md](intake.md), The standard, read live). A
-   moved standard is `changed`, and since the live one applies, the criteria are evaluated again; a
-   file whose content the tip left alone is `unchanged`, however far the tip moved. Read at the
-   base, it reads `unchanged`, since an edit after the candidate's head applies from the next
-   release.
+   moved standard is `changed`, and since the live one applies, its criteria are counted again in
+   the standard, into `Criteria declared`, and evaluated again; a file whose content the tip left
+   alone is `unchanged`, however far the tip moved. Read at the base, it reads `unchanged`, since an
+   edit after the candidate's head applies from the next release.
 2. **The candidate's identity:** for a tag, the digest it resolves to now against the one recorded,
    never the name alone. A re-cut is `changed`: every run bound to the old build is now another
    build's, and the rows resting on it are judged again.

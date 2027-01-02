@@ -1884,7 +1884,8 @@ def test_preflight_reads_the_team_project_whatever_repository_git_is_pointed_at(
 def test_preflight_refuses_a_url_with_a_credential_and_allows_an_ssh_user(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """team-project-collaboration#TC-97, and a password in a URL of another scheme."""
+    """team-project-collaboration#TC-97, a password in a URL of another scheme, and a placeholder in its
+    place, which passes unless a default value stands behind the name."""
     project = set_up(tmp_path, capsys)
     lines = {
         "remote-a.md": "clone https://u:p@example.test/x.git\n",
@@ -1892,13 +1893,15 @@ def test_preflight_refuses_a_url_with_a_credential_and_allows_an_ssh_user(
         "remote-c.md": "clone ssh://git@example.test/x.git\n",
         "remote-d.md": "clone ssh://git:p@example.test/x.git\n",
         "remote-e.md": "connect to postgres://app:p@db.example.test/orders\n",
+        "remote-f.md": "connect to postgres://app:${DB_PASSWORD}@db.example.test/orders\n",
+        "remote-g.md": "connect to postgres://app:${DB_PASSWORD:-p}@db.example.test/orders\n",
     }
     for name, line in lines.items():
         write(project / name, line)
     run = cli(capsys, "preflight", project)
     assert set(lines) <= set(listed(run)), run.out
     assert refused(run) == [
-        holds_a_url(f"remote-{letter}.md") for letter in ("a", "d", "e")
+        holds_a_url(f"remote-{letter}.md") for letter in ("a", "d", "e", "g")
     ], run.out
     assert run.code == 1, run.out
 
@@ -2465,8 +2468,9 @@ SECRET_LINE = "clone https://u:p@example.test/x.git\n"
 def holds_a_url(path: str, line: int = 1, place: str = "") -> str:
     return (
         f"refused: {path}:{line}: holds an http or https URL with user information, or a URL "
-        f"with a password{place}; write the URL without them, or <your token> in their place, "
-        "which passes"
+        f"with a password{place}; write the URL without them. A placeholder passes when it is the "
+        "whole password: <password>, ${DB_PASSWORD} or $DB_PASSWORD (without braces in capitals only), "
+        "with no default value behind the name"
     )
 
 
@@ -6173,7 +6177,7 @@ def test_each_run_says_what_it_looks_for(
     said = [x for x in run.lines[at:] if x.startswith("- ")]
     assert said == run.lines[at : at + len(said)], "one list"
     assert said[: len(LIMITS)] == [f"- {x}" for x in LIMITS], run.out
-    assert len(said) == len(LIMITS) + 4 and all(x.endswith(".") for x in said), run.out
+    assert len(said) == len(LIMITS) + 5 and all(x.endswith(".") for x in said), run.out
     unread = check(capsys, member, "--text", tmp_path / "absent.txt")
     assert not any(x.startswith("looked for: ") for x in unread.lines), unread.out
 

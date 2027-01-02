@@ -15,6 +15,7 @@ import inspect
 import json
 import os
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -26,6 +27,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
 import extract_sessions as ex  # noqa: E402
+
+# The extractor follows this variable past a test's fake home, to the sessions of whoever runs the
+# tests. A test of the variable sets its own.
+os.environ.pop("CLAUDE_CONFIG_DIR", None)
 
 # The support CLI's package, which two tests import. Run as the usage text above prints, no
 # environment holds it, so those tests put the plugin's own `src/` folder on the import path.
@@ -939,6 +944,64 @@ def test_a_home_that_is_not_there_is_a_refusal_and_not_a_crash(short_tmp):
     assert "first argument" in message
 
 
+# A person can move the host's configuration folder with CLAUDE_CONFIG_DIR. The sessions then lie
+# there, and a run that looked below the home directory alone found none, or only those from before
+# the move.
+def _moved_store(folder, config):
+    """A copy of the session folder `folder` in the configuration folder `config`: its path."""
+    return Path(shutil.copytree(folder, config / "projects" / folder.name))
+
+
+def test_the_session_dir_follows_a_moved_configuration_folder(short_tmp, monkeypatch):
+    home = short_tmp / "home"
+    project = short_tmp / "work" / "proj"
+    project.mkdir(parents=True)
+    before = _fake_store(home, project)[project]
+    after = _moved_store(before, short_tmp / "cfg")
+    assert ex._derive_session_dir(cwd=project, home=home).samefile(before)
+
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(short_tmp / "cfg"))
+
+    assert ex._derive_session_dir(cwd=project, home=home).samefile(after)
+    shutil.rmtree(after)
+    with pytest.raises(SystemExit) as refused:
+        ex._derive_session_dir(cwd=project, home=home)
+    message = str(refused.value)
+    assert str(after) in message, "the refusal names the folder it looked for"
+    assert str(before) not in message, "and the one from before the move is not used"
+
+
+def test_an_empty_configuration_folder_counts_as_none_and_a_relative_one_as_written(
+    short_tmp, monkeypatch
+):
+    home = short_tmp / "home"
+    project = short_tmp / "work" / "proj"
+    project.mkdir(parents=True)
+    before = _fake_store(home, project)[project]
+    beside = _moved_store(before, project / "cfg")
+    monkeypatch.chdir(project)
+
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", "")
+    assert ex._derive_session_dir(cwd=project, home=home).samefile(before)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", "cfg")
+    assert ex._derive_session_dir(cwd=project, home=home).samefile(beside)
+
+
+@pytest.mark.parametrize("value", [None, "", "cfg", "~/cfg", "/srv/cfg"])
+def test_the_configuration_folder_is_the_one_cores_memory_hook_reads(
+    value, short_tmp, monkeypatch
+):
+    """Two copies of one rule, in two scripts that each run alone."""
+    hook = runpy.run_path(str(_CORE_SRC.parent / "hooks" / "remind_memory_lessons.py"))
+    for name in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(short_tmp))
+    if value is not None:
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", value)
+
+    read_by_the_hook = Path(hook["config_dir"](os.environ))
+    assert ex._projects_dir(Path.home()) == read_by_the_hook / "projects"
+
+
 def test_an_explicit_session_dir_never_calls_the_derivation(tmp_path, monkeypatch):
     def forbidden(*args, **kwargs):
         raise AssertionError("an explicit session dir must not start the derivation")
@@ -1013,6 +1076,22 @@ def test_an_installed_copy_derives_the_folder_of_a_project_below_the_home_direct
     agg = json.loads((project / "out" / "aggregate.json").read_text(encoding="utf-8"))
     assert Path(agg["generatedFor"]["sessionDir"]).samefile(folders[project])
     assert agg["stats"]["totalSessions"] == 1
+
+
+def test_an_installed_copy_reads_the_sessions_of_a_moved_configuration_folder(
+    short_tmp, monkeypatch
+):
+    """The whole run, with a plain call: one session under the home and two where the host now
+    keeps them."""
+    home, project = _fake_home_and_project(short_tmp)
+    moved = _moved_store(_fake_store(home, project)[project], short_tmp / "cfg")
+    _write_rows(moved / "s0000002-0000-0000-0000-000000000000.jsonl", [_SESSION_ROW])
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(short_tmp / "cfg"))
+    done = _run_installed_copy(home, project, "out")
+    assert done.returncode == 0, done.stderr
+    agg = json.loads((project / "out" / "aggregate.json").read_text(encoding="utf-8"))
+    assert Path(agg["generatedFor"]["sessionDir"]).samefile(moved)
+    assert agg["stats"]["totalSessions"] == 2
 
 
 def test_an_installed_copy_reports_a_twins_sessions_and_says_so_once(short_tmp):
@@ -5588,6 +5667,7 @@ _GATE_SHAPES = [
     "inline-denial",
     "unfed-denial",
     "piped-denial",
+    "skip-denial",
 ]
 
 

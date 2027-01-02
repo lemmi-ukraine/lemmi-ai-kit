@@ -55,12 +55,16 @@ For "send customers their invoice again":
 ```gherkin
 Feature: {One capability area}
 
-  Scenario: {Descriptive title — not "Test 1"}
+  Scenario: {The promise in one sentence, with its condition if it has one}
     Given {system state or context}
     When {single action or event}
     Then {observable outcome}
     And {additional outcome}
 ```
+
+Somebody who reads only the titles has then read every promise: "A loan somebody waits for is not renewed", not
+"Renewal of a reserved title". If one sentence cannot hold the promise with its condition, there are two promises:
+split the scenario.
 
 ### Background — shared preconditions
 
@@ -73,14 +77,15 @@ Feature: Feedback Generation
     Given the user has a completed session
     And the session has audio transcripts available
 
-  Scenario: Successful feedback generation
+  Scenario: A request for feedback on a completed session is accepted with a job_id
     When the user requests feedback for the session
     Then the system returns 202 Accepted with a job_id
 
-  Scenario: Access to another user's session
+  Scenario: A user gets no feedback for somebody else's session
     Given the user does not own the session
     When the user requests feedback for the session
     Then the system returns 403 Forbidden
+    And no job is created
 ```
 
 The `Background` runs before every `Scenario` in the Feature. Additional `Given` steps in individual scenarios add to the background context — they do not replace it.
@@ -90,7 +95,7 @@ The `Background` runs before every `Scenario` in the Feature. Additional `Given`
 Use `Scenario Outline` with an `Examples` table instead of duplicating scenarios with different data values.
 
 ```gherkin
-  Scenario Outline: AI service failure handling
+  Scenario Outline: A failed AI call is retried three times before the job fails
     Given the OpenAI API returns a <error_code> status
     When the feedback generation job processes the request
     Then the system retries up to 3 times with exponential backoff
@@ -162,7 +167,7 @@ Use the following rule to pick the right format for each feature area. Both form
 ### Use Case Format Reference
 
 ```markdown
-### UC-{ID}: {Name}
+### UC-{ID}: {The promise in one sentence, e.g., "Expired holds are released before the library opens"}
 
 | Field | Value |
 |-------|-------|
@@ -202,7 +207,7 @@ Use the following rule to pick the right format for each feature area. Both form
 ### Worked Example
 
 ```markdown
-### UC-01: Execute Feedback Generation Job
+### UC-01: A queued feedback job ends with its feedback stored, or as failed with the reason
 
 | Field | Value |
 |-------|-------|
@@ -264,7 +269,7 @@ Main Success Scenario:
 # Right — this is a User Story
 Story: As a user, I want to request feedback for my session so that I can improve.
 Feature: Feedback Request
-  Scenario: Successful feedback request
+  Scenario: A user's request for feedback on their own session is accepted with a job_id
     When the user requests feedback for their session
     Then the system returns 202 Accepted with a job_id
 ```
@@ -296,9 +301,9 @@ Main Success Scenario:
   15. Session closed
 
 # Right — split into focused use cases
-UC-01: Establish WebSocket Session (steps 1–4)
-UC-02: Process Conversation Turn (steps 5–10)
-UC-03: Close Session and Finalize Transcript (steps 11–14)
+UC-01: A client with a valid token gets an open session (steps 1–4)
+UC-02: Each turn of the user is answered (steps 5–10)
+UC-03: A closed session leaves its whole transcript (steps 11–14)
 ```
 
 ### Mixing Both Formats in One Document
@@ -311,13 +316,13 @@ A single `requirements.md` can and should use the right format for each feature 
 ### Story: As a user, I want to request feedback...   ← Gherkin (human actor, simple flow)
 [Gherkin Feature block]
 
-### UC-01: Execute Feedback Generation Job            ← Use Case (system actor, complex flow)
+### UC-01: A queued feedback job ends with its feedback stored, or as failed with the reason  ← Use Case (system actor, complex flow)
 [Use Case table and steps]
 
 ### Story: As an admin, I want to view session history...  ← Gherkin (human actor)
 [Gherkin Feature block]
 
-### UC-02: Reconnect Dropped WebSocket Session        ← Use Case (system actor, branching)
+### UC-02: A dropped session goes on where it stopped  ← Use Case (system actor, branching)
 [Use Case table and steps]
 ```
 
@@ -325,7 +330,7 @@ A single `requirements.md` can and should use the right format for each feature 
 
 ## Adversarial Scenario Generation Protocol
 
-After writing happy-path scenarios, run this protocol for **every Feature block**. It forces adversarial coverage and prevents requirements that only describe success.
+After writing happy-path scenarios, run this protocol for **every Feature block**. A scenario of a refusal ends with what is exactly as it was before, in the stored data above all: a change half done behind a correct message passes every test that reads the message alone. A program that only reads changes nothing anyway, so "the file is as it was" can never fail there: say what the caller does not get ("no number is printed").
 
 Answer each question. A non-trivial answer becomes a Scenario. "N/A — this feature has no {boundary}" is an acceptable skip.
 
@@ -379,13 +384,13 @@ Reusable copy-and-adapt Gherkin patterns for common AI pipeline behaviors.
 ### Model response — success and failure variants
 
 ```gherkin
-  Scenario: Successful model response
+  Scenario: A valid model response completes the job
     Given the OpenAI API is available
     When the {feature} job submits the prompt
     Then the model returns a valid structured response
     And the job's status is "complete" and its result holds that response
 
-  Scenario Outline: Model error with retry
+  Scenario Outline: A model error is retried three times before the job fails
     Given the OpenAI API returns HTTP <status>
     When the {feature} job processes the request
     Then the system retries up to 3 times with exponential backoff
@@ -397,7 +402,7 @@ Reusable copy-and-adapt Gherkin patterns for common AI pipeline behaviors.
       | 500    | server_error |
       | 503    | unavailable  |
 
-  Scenario: Model response timeout
+  Scenario: A model that gives no answer within 30 seconds fails the job
     Given the OpenAI API does not respond within 30 seconds
     When the {feature} job is waiting for a response
     Then the system cancels the request and marks the job as failed
@@ -407,19 +412,19 @@ Reusable copy-and-adapt Gherkin patterns for common AI pipeline behaviors.
 ### Streaming — SSE or WebSocket audio
 
 ```gherkin
-  Scenario: Nominal SSE stream
+  Scenario: The stream reports progress, then the result, then closes
     When the client opens the SSE stream for job {job_id}
     Then the stream emits "processing" events while the job runs
     And the stream emits a "complete" event with the payload when the job finishes
     And the stream closes after the "complete" event
 
-  Scenario: SSE stream for failed job
+  Scenario: The stream of a failed job gives the reason and closes
     Given the job has failed with reason "rate_limit"
     When the client opens the SSE stream for that job
     Then the stream emits a "failed" event with the failure reason
     And the stream closes after the "failed" event, with no further events
 
-  Scenario: WebSocket audio stream — interruption handling
+  Scenario: A user who speaks stops the audio that is playing
     Given an AI audio response is streaming to the client
     When the user sends a barge-in event
     Then the system cancels the current audio stream
@@ -430,13 +435,13 @@ Reusable copy-and-adapt Gherkin patterns for common AI pipeline behaviors.
 ### Prompt safety
 
 ```gherkin
-  Scenario: Prompt injection attempt in user input
+  Scenario: An injection string in user input is sanitized before the model sees the prompt
     Given the user input contains a prompt injection string
     When the system constructs the prompt for the AI model
     Then the injection string is sanitized before inclusion
     And the model receives only the sanitized prompt
 
-  Scenario: Unexpected model output format
+  Scenario: A response in the wrong format fails the job, and no malformed data is saved
     Given the AI model returns a response that does not match the expected schema
     When the service attempts to parse the model response
     Then the parsing error is caught and logged with the raw response
@@ -447,7 +452,7 @@ Reusable copy-and-adapt Gherkin patterns for common AI pipeline behaviors.
 ### Graceful degradation
 
 ```gherkin
-  Scenario: AI service circuit open — fallback
+  Scenario: While the AI service is cut off, the user gets a message and no call is made
     Given the AI service circuit breaker is open due to repeated failures
     When a user requests {AI-powered feature}
     Then the system returns 503 with the message "{agreed user-facing text}"
@@ -526,7 +531,7 @@ Scenario: Session flow
   And the user sees the speaking indicator
 
 # Good — split into focused scenarios: session creation, WS connection, AI greeting
-Scenario: Session created on start
+Scenario: Starting a configured session creates it as active
   Given the user has configured a new session
   When the user starts the session
   Then a new session is created with status "active"
@@ -571,19 +576,21 @@ Feature: Assessment Submission
 
 # Good — add adversarial coverage
 Feature: Assessment Submission
-  Scenario: Successful submission
+  Scenario: A submitted assessment is accepted with a job_id
     When the user submits the assessment
     Then the system returns 202 and a job_id
 
-  Scenario: Duplicate submission while job is in progress  ← race condition
+  Scenario: An assessment under evaluation is not accepted twice  ← race condition
     Given an evaluation job is already running for this assessment
     When the user submits the same assessment again
     Then the system returns 409 Conflict
+    And the running job goes on, and no second one exists
 
-  Scenario: Submission with invalid configuration  ← validation
+  Scenario: An assessment with missing settings is refused  ← validation
     Given the assessment configuration is missing required fields
     When the user submits the assessment
     Then the system returns 400 Bad Request with field-level errors
+    And no job is created
 ```
 
 ---
@@ -617,29 +624,4 @@ Mark "N/A" if the category does not apply — do not delete the section.
 
 - Call out anything the reader might assume is included but isn't
 - Be explicit about adjacent features that won't be touched
-- If something is deferred, say so and reference the future task if known
-
----
-
-## Migration from WHEN/THEN
-
-If you have existing flat acceptance criteria in `WHEN/THEN` format, convert them to Gherkin by extracting the implicit precondition into a `Given` step.
-
-```
-# Old flat format
-WHEN a user requests feedback for a completed session
-THEN the system returns a 202 Accepted with a job_id
-
-# New Gherkin format
-Scenario: Successful feedback request
-  Given the user has a completed session
-  When the user requests feedback for the session
-  Then the system returns 202 Accepted with a job_id
-```
-
-**Conversion rules:**
-1. The `WHEN` clause → split into `Given` (precondition) + `When` (action)
-2. The `THEN` clause → `Then` (outcome)
-3. Multiple `THEN` items → `Then` + one or more `And` steps
-4. Group related criteria under a single `Feature` with a `Background` for shared preconditions
-5. Error/edge case criteria → separate `Scenario` blocks, not `And` steps on the happy path
+- Say of each item whether it comes later, and with which task, or is not planned

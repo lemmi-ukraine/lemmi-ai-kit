@@ -118,11 +118,11 @@ exports or pastes, or read-only through a connector the session already has. Rea
 Read `.ai/release-steps.md` first, where the project has it. Read the profile and the live standard, and record each as a source row with the version read.
 Check every criterion's parameters before evaluating any: one that neither the standard nor the
 profile defines makes its criterion `unknown` (`parameter-undefined`), with one question. Then
-send one message (the candidate's identity; the standard's version against the pinned one, its
-revisit date, the release's risk level and any criterion changed since the cut-off; each
-repository's base, head and cut-off revisions; the runs by tier; which document is the summary;
-the waiver store; where verification traces live; exclusions; the decider's role; the slug) and
-**wait for the answer.**
+send one message (the candidate's identity; the standard's version against the pinned one, how
+many criteria and triggers it defines, its revisit date, the release's risk level and any
+criterion changed since the cut-off; each repository's base, head and cut-off revisions; the runs
+by tier; which document is the summary; the waiver store; where verification traces live;
+exclusions; the decider's role; the slug) and **wait for the answer.**
 [references/intake.md](references/intake.md)
 
 ### Step 2 — Enumerate membership by topology
@@ -167,8 +167,9 @@ due after release, and later entries for test-asset and automation debt.
 
 ### Step 7 — Write the report, run structure mode
 
-Complete the report from the template, fill-in comment included, with the declared count of `FU-`
-entries. Then run, from the project root with the report's path relative to it:
+Complete the report from the template, fill-in comment included, with the number of criteria that
+Step 1 counted and the declared count of `FU-` entries. Then run, from the project root with the
+report's path relative to it:
 
 ```text
 uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_release_readiness.py" --mode structure "<report>"

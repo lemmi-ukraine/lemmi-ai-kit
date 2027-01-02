@@ -619,8 +619,11 @@ C1's decisions is a row of its own.
 ## Running `spec-check`
 
 plan-critic runs it on the design and again on the tasks (its Step 2.8). Run it yourself after any
-change to a table or a diagram. Every path is absolute, because the command runs from the plugin's
-folder. The last two lines are the kit's other checks, which in a workspace need `--project`.
+change to a table or a diagram, and once more when the spec closes: a repository that was added or
+renamed while you built changes neither and shows only then. A team that keeps an accepted-findings file
+adds `--baseline` to the first command, as plan-critic does, or each finding it accepted comes back as new.
+Every path is absolute, because the command runs from the plugin's folder. The last two lines are the kit's
+other checks, which in a workspace need `--project`.
 
 ```bash
 uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit spec-check --workspace "<absolute workspace folder>" --spec "<absolute spec folder>"
@@ -706,11 +709,9 @@ uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi
   reason: unless a reason holds for the whole map (the table in `AGENTS.md`, no provenance block,
   or one the kit cannot read), the scan leaves it out of the freshness, so a team that accepts its
   `row-without-folder` finding reaches exit 0.
-- **Report-only for now.** Until the kit's maintainers rule on blocking, a finding is recorded at
-  the gate as a Major marked `spec-check`, whatever severity the check printed: it is shown,
-  does not stop approval, and may be fixed. A run that could not measure is recorded as
-  unresolved, except for a team that keeps no kit team map ("Without a team map", above), where it
-  is recorded as not run.
+- **Report-only for now.** Until the kit's maintainers rule on blocking, a finding stops no approval;
+  plan-critic's Step 2.8 says how a finding and a run that could not measure are recorded. At the close
+  each finding is repaired or named in the closing report.
 - **What it cannot see.** It compares declared ids only. A call between services that no table,
   diagram or flow document declares is invisible to it.
 - **`lint` and `audit-skills`** read the kit project, which in a workspace is the tracked location:

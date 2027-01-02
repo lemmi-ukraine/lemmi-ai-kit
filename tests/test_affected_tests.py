@@ -268,14 +268,16 @@ def test_the_folder_of_a_side_by_side_process_does_not_say_popen(
 
 
 _IDENTITY = "[user]\n\tname = Planted Name\n\temail = planted@example.invalid\n"
+# git is given the home with the planted file: the run has moved the home away, which would hide that file by itself.
 _GIT_TEST = (
-    "import subprocess\n\n\ndef test_git(tmp_path) -> None:\n"
+    "import os\nimport subprocess\n\n\ndef test_git(tmp_path) -> None:\n"
+    "    env = {**os.environ, 'HOME': os.environ.get('PLANTED_HOME', os.environ['HOME'])}\n"
     "    done = subprocess.run(['git', 'config', '--get-regexp', '.'],"
-    " capture_output=True, text=True, check=False)\n"
+    " env=env, capture_output=True, text=True, check=False)\n"
     "    print('SETTINGS', sorted(done.stdout.splitlines()))\n"
     "    subprocess.run(['git', 'init', '-q', str(tmp_path)], check=True)\n"
     "    commit = subprocess.run(['git', '-C', str(tmp_path), 'commit', '-q',"
-    " '--allow-empty', '-m', 'x'], capture_output=True, check=False)\n"
+    " '--allow-empty', '-m', 'x'], env=env, capture_output=True, check=False)\n"
     "    print('COMMIT', commit.returncode)\n"
 )
 
@@ -295,6 +297,7 @@ def test_the_tests_read_no_git_settings_of_the_user(tmp_path: Path) -> None:
         },
     )
     env = _child_env(home) | {
+        "PLANTED_HOME": str(home),
         "GIT_CONFIG_SYSTEM": str(system),
         # A folder of the run inside a repository would show that repository's settings.
         "GIT_CEILING_DIRECTORIES": str(tmp_path),

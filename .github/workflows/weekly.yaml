@@ -1,0 +1,114 @@
+name: Weekly
+
+# What can go bad here with no change here: a hole that is found in a package which a lock file pins, a file that the
+# maker of the bundled search program replaced, a new Claude Code or a new uv that no longer installs the packs. So
+# this starts by the clock, and in each pull request that changes one of the files below, this one among them: what
+# only a clock starts would land untried. `pull_request`, never `pull_request_target`, and no secret: ci.yaml says why.
+#
+# It blocks no merge. And nothing here says `continue-on-error`: a run that passes over a failure ends green, and a
+# person can have GitHub mail them failed runs only. So each step has a limit of its own, and the job's is longer than
+# all of them together: a step at its limit fails, while GitHub cancels a job at its limit, and a cancelled run is no
+# failed one.
+# tests/test_ci_workflow_policy.py holds this. How to read a red run: docs/working-on-the-kit.md, "The weekly run".
+on:
+  schedule:
+    # Tuesday morning, and not at a full hour, where GitHub's queue is longest.
+    - cron: "23 5 * * 2"
+  pull_request:
+    paths:
+      - .github/workflows/weekly.yaml
+      - tests/outside_pins.py
+      - "**.lock"
+      - plugins/core/vendor/**
+      - .claude-plugin/marketplace.json
+      - plugins/*/hooks/*.json
+      - plugins/core/.mcp.json
+
+permissions:
+  contents: read
+
+jobs:
+  pins:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        with:
+          # By the clock the newest commit of `main`, and not the one that the run began with: a second attempt keeps
+          # that one, and would name a hole that is repaired by then. In a pull request the run's own commit, as in
+          # ci.yaml: GitHub drops a pull request's merge ref once it is merged.
+          ref: ${{ github.event_name == 'schedule' && github.ref || '' }}
+          persist-credentials: false
+
+      # The machine's own Python and nothing else from outside: the script needs the standard library only.
+      - name: Known holes, and the digests of the bundled program
+        timeout-minutes: 5
+        run: python3 -B tests/outside_pins.py
+
+  # Claude Code's own commands on a machine that has never signed in, with the newest Claude Code and the newest uv, as
+  # somebody meets the kit who installs it today. That they need no account was tried in a container first.
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        with:
+          # As in `pins`, and here the public address gives the newest packs too: the comparison below would call every
+          # file that changed since the run began a fault.
+          ref: ${{ github.event_name == 'schedule' && github.ref || '' }}
+          persist-credentials: false
+
+      # No version on purpose, where ci.yaml names one: a new uv is tried here before that number is raised. And no
+      # cache: outside code runs in this job, and what a run of `main` leaves in the cache, the gates would take.
+      - name: Install the newest uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        timeout-minutes: 3
+        with:
+          enable-cache: false
+
+      # From npm 12 on a package runs its install script only when it is allowed to, and this one needs it.
+      - name: Install the newest Claude Code
+        timeout-minutes: 5
+        run: npm install --global --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@latest && claude --version
+
+      # With a folder as the source Claude Code reads the packs there and not in its own copy. So git leads the public
+      # address to this checkout, and a pull request installs its own packs by the lines that a user types. The
+      # checkout stands on no branch, and a clone may ask for `main`, so it gets one.
+      - name: Lead the public address to this pull request
+        if: ${{ github.event_name == 'pull_request' }}
+        timeout-minutes: 5
+        run: git switch --quiet -C main && git config --global url."$(git rev-parse --show-toplevel)/".insteadOf https://github.com/lemmi-ukraine/lemmi-ai-kit
+
+      - name: The README's own lines
+        timeout-minutes: 10
+        env:
+          CLAUDE_CODE_PLUGIN_PREFER_HTTPS: "1"
+        run: bash -ex <(grep -E '^claude plugin (marketplace add|install) ' README.md)
+
+      # An install ends well although a manifest names a file that is not there. Of this job's commands only this one says so.
+      - name: Claude Code takes each manifest
+        timeout-minutes: 5
+        run: for pack in plugins/[!_]*; do claude plugin validate "$pack"; done
+
+      - name: Each pack is there, file by file
+        timeout-minutes: 5
+        run: for pack in plugins/[!_]*; do echo "$pack"; diff -r --exclude=.in_use "$pack" "$HOME/.claude/plugins/cache/lemmi/lemmi-ai-kit-${pack#plugins/}"/*/; done
+
+      # The copy is used once, by Core's own words: a pack can be whole, and its hooks or its program still do not start
+      # on this system.
+      - name: The installed hooks answer
+        timeout-minutes: 5
+        run: CLAUDE_PLUGIN_ROOT=$(echo "$HOME"/.claude/plugins/cache/lemmi/lemmi-ai-kit-core/*) && uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit hook-check
+
+      - name: The installed file search starts
+        timeout-minutes: 5
+        run: CLAUDE_PLUGIN_ROOT=$(echo "$HOME"/.claude/plugins/cache/lemmi/lemmi-ai-kit-core/*) && uv tool run --python '~=3.11' python -B -E "${CLAUDE_PLUGIN_ROOT}/src/lemmi_ai_kit/fff.py" --version

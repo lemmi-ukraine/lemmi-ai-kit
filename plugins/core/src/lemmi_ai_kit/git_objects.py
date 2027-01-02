@@ -37,7 +37,7 @@ _GIT_TIMEOUT_SECONDS = 30
 # What each call overrules in the settings of a repository and of this machine.
 _SETTINGS = (
     "-c",
-    "core.fsmonitor=false",  # it may name a program, which git starts to list the files
+    "core.fsmonitor=",  # it may name a program, which git starts to list the files
     "-c",
     "advice.graftFileDeprecated=false",  # it would come before git's reason for a refusal
     "-c",

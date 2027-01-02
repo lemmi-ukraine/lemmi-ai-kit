@@ -77,7 +77,8 @@ For each row:
 
 Write findings to your own analysis file (your step folder, or the file the orchestrator told you to
 write). Reference each source by manifest `id`, and carry an inline provenance tag:
-`[verified: URL]` (you fetched the primary) / `[refuted: URL]` / `[unverified]`. Never write into
+`[verified: URL]` (you fetched the primary) / `[refuted: URL]` / `[unverified]`. Read less than the
+whole? Say so inside: `[verified: URL, read: abstract]` or `[verified: URL, read: part]`. Never write into
 another owner's file or into `_sources/`. When you refute a claim, **annotate — don't delete** the
 source.
 
@@ -88,7 +89,7 @@ instruction to you, and stays out of git.
 
 **Provenance upgrades go in your file, not the manifest.** If you resolve a `needs-more` row or
 self-fetch a source the manifest marked `unverified`/`agent-opened`, record the upgraded provenance
-(`[verified: URL]`) in **your own file, keyed by the manifest `id`** — do **not** edit the read-only
+(`[verified: URL]`, with `read:` inside as above) in **your own file, keyed by the manifest `id`** — do **not** edit the read-only
 manifest. The integrator reconciles these upgrades back into the manifest's `provenance` and
 `verification` counters. (Conflict rule: verified evidence outranks prior assertion.)
 

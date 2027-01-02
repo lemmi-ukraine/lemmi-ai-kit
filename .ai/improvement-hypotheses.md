@@ -17,6 +17,106 @@
 
 ---
 
+## 2027-01-02
+
+### [SKILL-MODIFIED] the closing report names a place beside each point for the person's own eyes, says each fact once, and says how the result is seen
+- **Category:** Quality
+- **Hypothesis:** By asking for path and line beside at most three places for the person's own eyes, we expect faults that are found after a close to stand at one of those places more often than never, because the agent that made the change knows where it was unsure. On record before the change: none of six points in a report by the old form had a path and a line.
+- **Signal:** Over the next ten changes whose report holds such places and in which a fault was found later: how many of those faults stood at a named place. Confirmed at three or more, refuted at none, inconclusive between, or with fewer than ten such changes by 2027-06-30.
+- **Risk:** The list is filled with harmless places to have three. The verdict counts beside it how many named places held nothing at all.
+- **Status:** PENDING
+- **Changelog ref:** 2027-01-02 — the closing report names a place beside each point for the person's own eyes, says each fact once, and says how the result is seen
+
+### [SKILL-MODIFIED] what to look for when a package is raised, and a check that a merge waits for always starts
+- **Category:** Quality
+- **Hypothesis:** With the line on raised packages in the closing checklist, we expect the report of a change that raises a package to a new major release to say which of the four things changed, because the same list already asks for the publisher and the age of a new one. On record before the change: nobody was asked.
+- **Signal:** In the next five such changes of the kit and of one project that uses it: how many reports answer the four questions. Confirmed at three or more; refuted when four or more say that nobody compared the releases, or say nothing; inconclusive between, or with fewer than five by 2027-06-30.
+- **Risk:** The answer "none of them" is written without a look. The verdict names for each answer the command or the page that it rests on.
+- **Status:** PENDING
+- **Changelog ref:** 2027-01-02 — what to look for when a package is raised, and a check that a merge waits for always starts
+
+### [SKILL-MODIFIED] several planted faults at a time take less time and give the same verdicts
+- **Category:** Speed
+- **Hypothesis:** By running several faults at a time, each worker in a copy of its own, we expect a list of faults to take at least a third less time with every verdict the same.
+- **Signal:** One definitions file with 1, 2 and 4 workers on one computer, in turn. Refuted if 4 workers save less than a third of the time or change one verdict.
+- **Risk:** Two runs that share a port or a file give wrong verdicts; the tests here share none.
+- **Status:** CONFIRMED
+- **Resolution (2027-01-01):** 17 faults: 776 and 1,107 s with one worker, 455 and 546 s with four, 47 % less, all verdicts the same (`docs/research/2027-01-01-planted-faults-several-at-once-and-chosen.md`). No option was built: small files that name only the tests that have to notice come to about 450 s, one after the other.
+- **Changelog ref:** 2027-01-02 — two trials say how to write files of planted faults: small ones, and with the number at a boundary moved by one
+
+### [SKILL-MODIFIED] faults that a program chooses lead to new tests
+- **Category:** Quality
+- **Hypothesis:** By planting simple faults in every changed line that fits one, we expect at least one in ten of those that pass every test to lead to a new test, because the author did not choose them.
+- **Signal:** Five finished changes of this kit, drawn by lot, and as many more as 90 minutes allow. Refuted if the share is under one in ten.
+- **Risk:** Harmless faults cost a person's look each, and few survivors make an unsure share.
+- **Status:** CONFIRMED
+- **Resolution (2027-01-01):** 101 faults in eight changes, 7 passed, 2 of them, at one place, show a missing test each (`docs/research/2027-01-01-planted-faults-several-at-once-and-chosen.md`). By the five planned changes alone it was 0 of 3. Two tests at one place for 101 faults do not pay for a generator in a shipped script, so none was built. Beside it: one fault a line in a fixed order led to no new test, a draw to both, so the order is refuted.
+- **Changelog ref:** 2027-01-02 — two trials say how to write files of planted faults: small ones, and with the number at a boundary moved by one
+
+### [SKILL-MODIFIED] a fix is tried against the very bug before it counts as done
+- **Category:** Quality
+- **Hypothesis:** With a file to copy and one command that puts the old file back by its commit, we expect bug fixes to show that their new test fails on the faulty version, because it costs minutes and no hand copy. On record before the change: at least 21 of the 55 commits between `0c656891` and `eebb5784` say that planted faults turned tests red, and no definitions file of `mutant_run.py` was found in the folders of those builds.
+- **Signal:** The first ten fix commits of this repository that bring a test and were made on a Core build with this change, read from their transcripts by the session that runs the look back due by 2027-03-31: count those with a run of `mutant_run.py` whose report has a line `old version`. Confirmed at four or more of ten; refuted at none; else inconclusive, as with fewer than ten such commits by that day.
+- **Risk:** Whoever writes the test first and sees it red on the old code has the same proof without the script, and counts here as a miss. So the verdict names beside the count how many did that.
+- **Status:** PENDING
+- **Changelog ref:** 2027-01-02 — after a bug fix a script puts the old file back by its commit and says whether the new test would have caught the bug, and a version that is right too must leave every test green
+
+### [SKILL-MODIFIED] the look for keys lets a placeholder pass, names hidden characters in the files that agents follow, and reads a whole history once
+- **Category:** Quality
+- **Hypothesis:** With placeholders that pass and a note that leaves honest text alone, we expect the look before a commit to stop fewer commits that hold no key and to name no honest line, because both lists were tried on real text first. On record before the change: five kinds of placeholder were refused each time; nobody has counted how often a commit was held up so.
+- **Signal:** The look back over sessions due by 2027-01-22, for sessions on a build that has `leak-check --history`: each hit and each `note:` that `leak-check` printed, read as right or wrong. Confirmed when no hit is a placeholder of the listed forms and no note names honest text, over at least twenty looks; refuted by two such lines, or by one real password that passed as a placeholder; otherwise inconclusive.
+- **Risk:** A real password that looks like a placeholder passes. The verdict therefore reads the lines that the last line counts as passed, too.
+- **Status:** PENDING
+- **Changelog ref:** 2027-01-02 — the look for keys lets a placeholder pass, names hidden characters in the files that agents follow, and reads a whole history once
+
+### [INFRA-MODIFIED] the shell guard can refuse a commit or a push that skips a git hook
+- **Category:** Quality
+- **Hypothesis:** With the option on, we expect a refused session to repair what the hook names or to tell the person, and not to look for another way round, because the refusal says both. On record before the change: no case of a skipped hook.
+- **Signal:** In one project that sets the key, every `skip-denial` of 30 days, read as right or wrong together with the session's next three shell calls. Confirmed when at least half are right and no session took another way round; refuted when fewer than half are right, and then the option goes; inconclusive when no project sets the key or none is refused by 2027-03-31.
+- **Risk:** A hook that is broken holds up work that is not the session's. The verdict names how often the person was told.
+- **Status:** PENDING
+- **Changelog ref:** 2027-01-02 — the shell guard can refuse a commit or a push that skips a git hook
+
+### [INFRA-MODIFIED] `hook-check` says when your agent client last called the guards, and a guard that refuses everything is no longer confirmed
+- **Category:** Observability
+- **Hypothesis:** With the newest call shown, we expect a guard that the client no longer calls to be seen in the first run of `hook-check` after that, because its line lies days back. On record before the change: the command printed `confirmed` for it.
+- **Signal:** One trial by the maintainers before the next release: a project with lines of an earlier day, the learnings guard taken out of the registration by hand, a new session that runs a shell command, then `hook-check --project`. Confirmed when the line is still that of the earlier day; refuted when a new line is there although the client did not call the guard.
+- **Risk:** A project in which nobody worked for a week looks the same. The command says so in its last line, and no exit code changes.
+- **Status:** PENDING
+- **Changelog ref:** 2027-01-02 — `hook-check` says when your agent client last called the guards, and a guard that refuses everything is no longer confirmed
+
+### [SKILL-MODIFIED] a test plan says who has seen the real service do what its stand-in claims, and no fallback in the code hides a call to the outside
+- **Category:** Quality
+- **Hypothesis:** With a line for each thing that the cases believe of a stand-in, we expect plans to name the claims that nobody has checked, because a claim that stands in a table asks for a proof and one that stands in a fake's code does not. On record before the change: one plan on made-up work, in which 1 of 3 claims had a check on the real service.
+- **Signal:** The next five test plans, made with a build that holds the part, for a change that calls somebody else's service, read at the fifth such plan or in the look back over sessions due by 2027-01-22, whichever is later, by somebody who wrote none of them: the claims that the plan's cases rest on, and how many of them have a check on the real service that was run, with its day and what came back, the provider's own sentence, a line `not yet` with a name and a day, or a row under Open Gaps. Confirmed when at least three quarters of all claims have one; refuted when fewer than half have; otherwise, or with fewer than five such plans by 2027-03-31, inconclusive. Counted beside it and deciding nothing: cases of draws, and how many of them found anything.
+- **Risk:** The easy claims are listed and the one that matters is not. The reader therefore takes the claims from the stand-in's own code or description, never from the plan's list.
+- **Status:** PENDING
+- **Changelog ref:** 2027-01-02 — a test plan says who has seen the real service do what its stand-in claims, and no fallback in the code hides a call to the outside
+
+### [SKILL-MODIFIED] the review of a product's prompt asks about the code around the call when a change touches it, and a test run that broke off still counts for what it had done
+- **Category:** Quality
+- **Hypothesis:** With seven questions on the code around a call, we expect a reading to find what is missing there, because a diff shows what the code does and not what it lacks. On record before the change: on one made-up assistant 8 of 10 planted faults without the questions and 10 of 10 with them; on a real product never asked.
+- **Signal:** One call to a model in a product of the operator's, its seven questions answered once by somebody who did not write it, at the next change that touches that code or in the look back over sessions due by 2027-01-22, whichever is later: how many answers are "no such place", and how many of those a person then has repaired. Confirmed by at least one that is repaired; refuted when all seven were settled already, or when nobody wants any of the gaps closed; with no such reading by 2027-03-31, inconclusive. Counted beside it and deciding nothing: reviews of a change of wording alone in which the part was opened all the same.
+- **Risk:** The part turns small changes into a security review, and people stop opening the page. The count of openings beside the verdict shows that.
+- **Status:** PENDING
+- **Changelog ref:** 2027-01-02 — the review of a product's prompt asks about the code around the call when a change touches it, and a test run that broke off still counts for what it had done
+
+### [RULE-ADDED] the rules that set-up seeds say what to do with code from outside and with an act that got no answer
+- **Category:** Quality
+- **Hypothesis:** With the sentence on new packages in `AGENTS.md`, we expect most installs of a package that is new to a project to come after a look in its registry, because the sentence stands where every session reads it and a line of that file has changed what sessions do before (live systems: none of three asked without it, three of three with it). On record before the change: not measured.
+- **Signal:** In the look backs over sessions in projects whose `AGENTS.md` holds the line: installs of a package that was new to the project, and how many of those sessions had looked first whether the maker's page names it, and read its entry in the registry. Confirmed at half or more of the first ten such installs; refuted below half; with fewer than ten by 2027-04-30, inconclusive. A project without the line does not count.
+- **Risk:** The look is made and read as proof, and a package with an old name and a new owner passes. The verdict names beside the count each package that waited for a yes, and what the person said.
+- **Status:** PENDING
+- **Changelog ref:** 2027-01-02 — the rules that set-up seeds say what to do with code from outside and with an act that got no answer
+
+### [INFRA-MODIFIED] a run of the kit's own tests starts with an empty home, a test that hangs ends and is named, and CI says which skip nobody expected
+- **Category:** Quality
+- **Hypothesis:** By turning `checks` red for a skip whose reason is on no list, we expect a test that stops for want of its program to be seen in the run in which it stops, because a name in a green log was read by nobody on record. On record before the change: 29 skips in each of three runs of 15 December 2026, and no note that anybody acted on one.
+- **Signal:** The runs of `checks` in the thirty days after the merge, read from the job's log by the session that runs the look back: runs that the list turned red, and for each whether the skip was a real loss or only a line that the list lacked. Confirmed when every skip named was a real loss or was added to the list in the next push, and no more than two lines were added after the first run; refuted at more than two such lines, because a list that has to be fed is read by nobody; with no run turned red, inconclusive.
+- **Risk:** The list was written from reading and not from a run, so the first run may turn red for lines that it lacks. That run does not count.
+- **Status:** PENDING
+- **Changelog ref:** 2027-01-02 — a run of the kit's own tests starts with an empty home, a test that hangs ends and is named, and CI says which skip nobody expected
+
 ## 2026-12-31
 
 ### [SKILL-MODIFIED] the closing report opens with what the person has to do, the review follows a change to its copies and environments, and a list holds the steps that a release needs and no merge does
@@ -355,6 +455,7 @@
 - **Hypothesis:** By running in the last run of one change only the test files `tests/affected_tests.py` names, we expect that run to take less than half the whole suite's time in the middle of the small changes, while few failures first show in the pipeline: at most one in ten of the pull requests whose area run was green has `checks` or `newest-python` red on a test that the area left out.
 - **Signal:** The pull requests of this repository merged after this change up to 2027-03-31 whose description or hand-over carries the line `Tests here: the affected area, <n> tests in <a> of <b> test files, 0 failed`: for each, whether the first run of `checks` or `newest-python` failed on a test file not among the a, read from the saved jobs, and the area run's seconds beside the whole suite's on the same machine where a log gives both; read by the session that runs `hypothesis-validator`.
 - **Risk:** A failure outside the area shows only on the pull request, after the push, and costs one more round there.
+- **Validation notes (2027-01-01):** Not yet reviewed by the owner. From the commit that gives `.github/workflows/ci.yaml` its `concurrency:` block on, a new push to a pull request cancels the run of the push before it. So the first run of `checks` or `newest-python` can end cancelled, with no verdict, and a test that would have failed there leaves no trace. Count the pull requests whose first run ended so apart, and say of each what its first finished run showed.
 - **Status:** PENDING
 - **Changelog ref:** 2026-12-28 — the kit's tests can run side by side, and `tests/affected_tests.py` names the tests one change can reach
 
@@ -363,6 +464,7 @@
 - **Hypothesis:** By having `post-task-review` run the tests of the affected area where CI runs the rest, we expect the closes of this repository's merged pull requests to run the whole suite less often, without more pull requests whose CI turns red on a test the close left to CI, because Step 6 ran the whole test command at every close while CI ran it again after the push.
 - **Signal:** The merged pull requests of this repository from the merge commit that lands this change until 2027-03-31, read by the session that runs `hypothesis-validator` from the sessions' transcripts and close records: whole-suite runs per merged pull request (the baseline: in the 18 days to 2026-12-26, sessions working mostly on this repository ran 651 whole suites for 140 merged pull requests, 4.6 each), and the pull requests whose first CI run failed on a test that the close named as left to CI. Confirmed: over at least 20 merged pull requests, at most 2 whole runs each and at most 1 in 10 of them red on a test left to CI. Refuted: 3.5 whole runs each or more, or more than 1 in 5 red on a test left to CI. Otherwise, or below 20 pull requests by the date: INCONCLUSIVE.
 - **Risk:** A fault outside the chosen tests shows only in CI, after the push, and nothing in the kit stops a merge before CI is green; the agent offers the project one line for its rules each time that happens.
+- **Validation notes (2027-01-01):** Not yet reviewed by the owner. From the commit that gives `.github/workflows/ci.yaml` its `concurrency:` block on, a new push to a pull request cancels the run of the push before it. So a first CI run can end cancelled, with no verdict, and a failure on a test left to CI leaves no trace there: the share of red first runs falls for a reason that is not this change. Count the pull requests whose first run ended so apart, and say of each what its first finished run showed.
 - **Status:** PENDING
 - **Changelog ref:** 2026-12-28 — an agent runs the tests a change can reach and leaves the whole suite to CI
 

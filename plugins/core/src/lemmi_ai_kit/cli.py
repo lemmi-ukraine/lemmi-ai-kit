@@ -14,7 +14,9 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
 - `lint` — validate the project's `.ai/` pipeline data files; its `learnings` target reads
   the learnings store, the legacy buffer `.ai/learnings.md` and the files of `.ai/learnings/`,
   of the kit project as `learnings-file` resolves it (a `kit project:` note on stderr when that
-  is not `--project`; exit 2 when the kit project cannot be resolved).
+  is not `--project`; exit 2 when the kit project cannot be resolved). A target that finds no
+  hand-off, or no entry in its log or store, ends in `NOTHING TO CHECK` with exit 0, never in
+  `LINT PASSED`, and `lint all` names each such part above its verdict.
   Its `instructions` target measures the instruction file Codex loads at the project root (its
   `AGENTS.override.md`, else `AGENTS.md`) against the byte budget, `project_doc_max_bytes` from
   `.codex/config.toml` or 32,768, and reports the bytes of the global one in `$CODEX_HOME` or
@@ -149,8 +151,10 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   read in each doc, also when a service could not be checked, 1 such a line or a file does not
   read, 2 nothing done; see `team_docs.py`.
 - `leak-check` — the keys that a commit would keep: in what is staged in the repository of the
-  current folder or of `--project`, or with `--commits <from>..<to>` in each commit of a range, its
-  message included. It names file, line and kind, never a value, and writes nothing. Exit 0 nothing
+  current folder or of `--project`, with `--commits <from>..<to>` in each commit of a range, its
+  message included, or with `--history` in every commit that a branch or a tag holds, with a line on
+  stderr after each step. It names file, line and kind, never a value, and writes nothing. A `note:`
+  names characters that nobody sees in a file that agents follow, and changes no exit code. Exit 0 nothing
   found, 1 something found, 2 nothing staged, no such range or a file it could not look at; see
   `commit_keys.py`.
 - `usage` — record a task's kit usage in the usage ledger, and share it when a team opts in:
@@ -171,9 +175,10 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   each line that does not count, and below them what other files decide, shown only. Writes
   nothing. Exit 0 printed, 1 a line does not count; see `settings.py`.
 - `hook-check` — whether Core's hooks work on this computer: it starts each registered one once,
-  in a throwaway project that switches it on, with a call that it has to answer. Writes nothing
-  outside that folder. Exit 0 each is confirmed, 1 one is unproven, 2 the registration cannot be
-  read; see `hook_check.py`.
+  in a throwaway project that switches it on, with a call that it has to answer, and each guard once
+  more with one that it has to let through. Below that, when the client last called the guards and the
+  session counter in one project (`--project DIR`). Writes nothing outside that throwaway folder. Exit 0
+  each is confirmed, 1 one is unproven, 2 the registration cannot be read; see `hook_check.py`.
 
 `lint` and `audit-skills` exist because a skill cannot address a *sibling* skill's
 script portably; see `checks.py` for why that made them subcommands instead. Both
@@ -234,6 +239,7 @@ from lemmi_ai_kit import (
     usage_commands,
     usage_report,
     usage_sweep,
+    whole_file,
     workspace,
 )
 from lemmi_ai_kit.git_objects import (
@@ -474,6 +480,8 @@ def _build_parser() -> argparse.ArgumentParser:
             "reads --project. The 'changelog' target also asks git when AGENTS.md or "
             "CLAUDE.md changed and notes each such day without a heading in the log, over the "
             "log's last four weeks or from --since; such a note never fails. "
+            "A target that finds no hand-off, or no entry in its log or store, ends in NOTHING "
+            "TO CHECK, exit 0; 'all' names each such part above its verdict. "
             "The 'body' target, never part of 'all', reads "
             "a pull request's text before it is posted. The 'blocks' target, never part of "
             "'all', checks the kit's marked blocks in AGENTS.md and CLAUDE.md before a "
@@ -695,7 +703,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "publish-check",
         help="pre-publish guard: refuse to publish while the payload carries untracked or ignored files, or changed under an unchanged version",
         description=(
-            "`plugin install` copies the WORKING tree, not the git tree, so anything "
+            "An install from a local folder takes the WORKING tree, not the git tree, so anything "
             "sitting under a pack directory ships to whoever installs. Exit 0 clean, "
             "1 blocked, 2 could not be measured. There is deliberately no flag to "
             "excuse a path: the tree must be EMPTY, not 'only my files'. It also "
@@ -1406,20 +1414,34 @@ def _build_parser() -> argparse.ArgumentParser:
 
     leak_check_p = sub.add_parser(
         "leak-check",
-        help="name each key in what is staged, or in the commits of a range, and never its value",
+        help="name each key in what is staged, or in commits, and never its value",
         description=(
-            "Looks through what is staged, or with --commits through each commit of a range and its "
-            "message, for keys, and names file, line and kind, never the value. A key that the file "
+            "Looks through what is staged, with --commits through each commit of a range and its "
+            "message, or with --history through every commit that a branch or a tag holds, for keys, "
+            "and names file, line and kind, never the value. A key that the file "
             "held before on the same lines is not named again. Run it before a commit is made, and "
             "over the commits of a push before they go out: a later commit that takes a key out "
-            "still sends the one that holds it. It writes nothing and fetches nothing. Exit 0 "
+            "still sends the one that holds it. A line that begins with 'note:' names characters that "
+            "nobody sees in a file that agents follow, such as AGENTS.md or a skill, where they can hide "
+            "an order; it changes no exit code. It writes nothing and fetches nothing. Exit 0 "
             "nothing found, 1 something found, 2 nothing staged, no commit in the range, no git "
             "repository, or something that could not be looked at, such as a file of more than "
             f"{commit_keys.MOST_BYTES // 1_000_000} MB. What the finder knows: "
             + " ".join(leak_check.looked_for(commit_keys.PASSED_OVER))
         ),
     )
-    leak_check_p.add_argument(
+    which_commits = leak_check_p.add_mutually_exclusive_group()
+    which_commits.add_argument(
+        "--history",
+        action="store_true",
+        help=(
+            "read every commit that a branch or a tag here holds, the first ones too, those of other "
+            "people's branches as last fetched; thousands of them take minutes, and a line on stderr "
+            "says how far it is. Not read: the stash, the message of a tag itself, and what the host "
+            "alone still has, such as the commits of a closed pull request"
+        ),
+    )
+    which_commits.add_argument(
         "--commits",
         metavar="RANGE",
         help=(
@@ -1622,16 +1644,26 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
 
-    sub.add_parser(
+    hook_check_p = sub.add_parser(
         "hook-check",
-        help="whether Core's hooks work on this computer",
+        help="whether Core's hooks work on this computer, and when the client last called them",
         description=(
             "Starts each registered hook of this copy of Core once, in a throwaway project that "
             "switches it on, with a call that it has to answer, and prints 'confirmed', or "
-            "'unproven' with the reason. That proves the scripts and their runner on this "
-            "computer, not that the agent client calls them. Writes nothing outside the "
+            "'unproven' with the reason; each guard also gets a call that it has to let through. "
+            "That proves the scripts and their runner on this computer, not that the agent client "
+            "calls them. Below it stands when the client last did, for the two guards and the session "
+            "counter in one project, which changes no exit code. Writes nothing outside the "
             "throwaway folder. Exit 0 each is confirmed, 1 one is unproven, 2 the "
-            "registration cannot be read."
+            "registration cannot be read, or --project is no folder."
+        ),
+    )
+    hook_check_p.add_argument(
+        "--project",
+        metavar="DIR",
+        help=(
+            "the project whose last calls to show, as an absolute path (default: the folder the "
+            "command was started in, where that is known)"
         ),
     )
 
@@ -1757,6 +1789,9 @@ class _LintRun:
     not_checked: tuple[str, ...] = ()
     # False when the target found no file at all, so that `lint all` can say it read nothing.
     read: bool = True
+    # What was not found, or why nothing could be, when the target read no entry and no hand-off
+    # and has no finding.
+    nothing: str = ""
 
 
 _ANCHORS_NOT_CHECKED = "anchor resolution did not run"
@@ -1791,9 +1826,16 @@ def _lint_handoffs(root: Path, named: str | None, resolve_anchors: bool) -> _Lin
     failing = _report_lint(
         "handoffs", findings, note=f"{scanned} file(s), {judged} under v{newest}"
     )
+    nothing = ""
+    if not scanned:
+        # A folder that cannot be listed reads as an empty one above.
+        unlisted = checks.handoff_listing_problem(root)
+        nothing = unlisted or "no hand-off note found in .ai/handoffs/"
     if resolver is not None and _report_anchor_run(resolver):
-        return _LintRun(failing, (_ANCHORS_NOT_CHECKED,), read=scanned > 0)
-    return _LintRun(failing, read=scanned > 0)
+        return _LintRun(
+            failing, (_ANCHORS_NOT_CHECKED,), read=scanned > 0, nothing=nothing
+        )
+    return _LintRun(failing, read=scanned > 0, nothing=nothing)
 
 
 def _store_file(named: str, root: Path, store: checks.LearningsStore) -> str:
@@ -1879,7 +1921,11 @@ def _lint_learnings(
     if inventory_only:
         print(f"--- learnings: {entries} entries in {len(texts)} file(s) ---")
     if not unreadable:
-        return _LintRun(failing, read=bool(store.texts))
+        # Decided on the number that the count line prints, so that the two never disagree.
+        nothing = f"no entry found in {only or f'{legacy} or {folder}'}"
+        if failing or entries:
+            nothing = ""
+        return _LintRun(failing, read=bool(store.texts), nothing=nothing)
     parts = ", ".join(where for where, _ in unreadable)
     return _LintRun(failing, (f"the learnings store was not read in full ({parts})",))
 
@@ -2171,7 +2217,8 @@ def _cmd_lint(args: argparse.Namespace) -> int:
             print(checks.ascii_safe(note), file=sys.stderr)
     total = 0
     not_checked: tuple[str, ...] = ()
-    read_any = False
+    nothing: tuple[str, ...] = ()
+    read_any = checked_any = False
     for name in targets:
         if name == "handoffs":
             if inventory_only:
@@ -2191,11 +2238,13 @@ def _cmd_lint(args: argparse.Namespace) -> int:
             run = _lint_data_file(root, name, target != "all", since, inventory_only)
         total += run.failing
         not_checked += run.not_checked
+        nothing += (run.nothing,) if run.nothing else ()
         read_any = read_any or run.read
+        checked_any = checked_any or (run.read and not run.nothing)
     # An inventory leaves two targets out, so it cannot say that the project holds nothing.
     if target == "all" and not read_any and not inventory_only:
         not_checked += (f"no file to check in {root}",)
-    return _lint_exit(total, not_checked, inventory_only)
+    return _lint_exit(total, not_checked, inventory_only, nothing, checked_any)
 
 
 def _lint_blocks(root: Path) -> int:
@@ -2439,15 +2488,34 @@ def _lint_data_file(
     findings = checks.lint_file(name, text, where, since)
     if name == "changelog":
         findings += checks.rules_change_notes(root, text, where, since)
-    return _LintRun(_report_lint(name, findings))
+    failing = _report_lint(name, findings)
+    if failing or checks.holds_an_entry(text):
+        return _LintRun(failing)
+    return _LintRun(failing, nothing=f"no entry found in {where}")
 
 
-def _lint_exit(failing: int, not_checked: tuple[str, ...], inventory_only: bool) -> int:
+def _lint_exit(
+    failing: int,
+    not_checked: tuple[str, ...],
+    inventory_only: bool,
+    nothing: tuple[str, ...],
+    checked_any: bool,
+) -> int:
     """The one exit order of `lint`, its inventory included: failing 1, then not checked 2,
     then clean 0. A finding that fails the run is a fact, a check that could not run is an
     unknown, and neither is allowed to read as the other. The NOT CHECKED line names every
     check that did not run; an inventory has no finding, so it exits 2 or 0 and prints no
-    lint verdict."""
+    lint verdict.
+
+    `nothing` is what each target with nothing to check did not find. An empty project is
+    allowed, so it changes no exit, but it is no pass: when no target checked anything it is
+    the verdict, and beside one that did it is named on a line of its own above the verdict."""
+    if nothing and not inventory_only:
+        missing = "; ".join(nothing)
+        if failing == 0 and not not_checked and not checked_any:
+            print(checks.ascii_safe(f"NOTHING TO CHECK: {missing}"))
+            return 0
+        print(checks.ascii_safe(f"nothing to check, not counted as passed: {missing}"))
     if failing == 0 and not_checked:
         verdict = "INVENTORY NOT CHECKED" if inventory_only else "LINT NOT CHECKED"
         counted = "" if inventory_only else " (0 finding(s))"
@@ -3383,8 +3451,10 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
         ai_folder=ai_folder,
         docs_home=docs_home,
     )
+    stopped: OSError | whole_file.ChangedMeanwhile | None = None
     try:
-        # One question to git for both runs: the first only names what the second replaces.
+        # One question to git for both runs: the first only names what the second replaces, and a file
+        # that changes between the two stops the second.
         with link_text.one_run():
             report = run(dry_run=True)
             replaced = [
@@ -3394,7 +3464,15 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
             ]
             _print_block(prefix, REPLACED_KIT_NEW_HEADING, replaced)
             if not dry_run:
-                report = run(dry_run=False)
+                first, report = report, scaffold.Report()
+                try:
+                    run(dry_run=False, first=first, report=report)
+                except (OSError, whole_file.ChangedMeanwhile) as exc:
+                    if not any(result.replaced for result in report.results):
+                        raise
+                    # The next run calls a file that this one replaced unchanged, so what it held is
+                    # named here, and shown with --diff, or nowhere.
+                    stopped = exc
     except ValueError as exc:
         # A team setup whose kit cannot read its own release, or a place that cannot be made.
         print(checks.ascii_safe(f"error: could not measure: {exc}; nothing written"))
@@ -3418,6 +3496,9 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
         _print_as_typed(f"\n{prefix}not recorded: {report.not_recorded}")
     if args.diff:
         _print_overwrite_diffs(report, prefix)
+    if stopped is not None:
+        _print_as_typed(f"error: stopped after the files above: {stopped}")
+        return 2
     return 0
 
 
@@ -4309,7 +4390,13 @@ def _cmd_leak_check(args: argparse.Namespace) -> int:
     top = _repository_top(folder)
     if top is None:
         raise _UsageError(f"not inside a git repository: {shown}")
-    look = commit_keys.look(top, cast("str | None", args.commits))
+    look = commit_keys.look(
+        top,
+        cast("str | None", args.commits),
+        history=cast(bool, args.history),
+        # At once: whoever waits for thousands of commits sees that it goes on.
+        say=lambda line: print(line, file=sys.stderr, flush=True),
+    )
     lines = [*look.lines]
     if folder != top:
         # Nor does a bare repository, or a submodule that was never checked out, hold a `.git`.
@@ -4405,9 +4492,12 @@ def _cmd_settings(args: argparse.Namespace) -> int:
     return code
 
 
-def _cmd_hook_check() -> int:
-    """Print which of the hooks beside this package answer; it writes in a throwaway folder only."""
-    lines, code = hook_check.report(Path(__file__).resolve().parents[2])
+def _cmd_hook_check(args: argparse.Namespace) -> int:
+    """Print which of the hooks beside this package answer, and when the client last called some of them in
+    one project; it writes in a throwaway folder only."""
+    core, named = Path(__file__).resolve().parents[2], cast("str | None", args.project)
+    folder = hook_check.started_in(core) if named is None else _project_root(named)
+    lines, code = hook_check.report(core, folder)
     for line in lines:
         _print_as_typed(line)
     return code
@@ -4460,8 +4550,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "settings":
             return _cmd_settings(args)
         if args.command == "hook-check":
-            return _cmd_hook_check()
-    except (ManifestError, OSError, _UsageError, publish.PublishCheckError) as exc:
+            return _cmd_hook_check(args)
+    except (
+        ManifestError,
+        OSError,
+        _UsageError,
+        publish.PublishCheckError,
+        whole_file.ChangedMeanwhile,
+    ) as exc:
         _print_as_typed(f"error: {exc}")
         return 2
     except Exception as exc:

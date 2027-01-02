@@ -73,6 +73,7 @@ orchestrator will assign it.
         { "claim": "concrete checkable statement", "evidence": "quote or API value", "confidence": "high|medium|low", "importance": "central|supporting|tangential" }
       ],
       "provenance": "verified|agent-opened|secondary|unverified",
+      "read": "whole|part|abstract|none",
       "analysis_outcome": "complete|needs-more-unresolved|blocked"
     }
   ],
@@ -85,6 +86,7 @@ orchestrator will assign it.
 - `analysis_outcome` is a **return-payload field only** — it is NOT a manifest `claim_state`; owners on
   the static path write nothing to the manifest. `needs-more-unresolved` / `blocked` stay visible for
   the synthesis caveats; never drop them silently.
+- `read` says how much of the source the owner read; `none` goes with `blocked`.
 - `handoffs` is how late-discovered sources re-enter: the orchestrator reconciles them in **Phase 3b**
   (dedup against existing rows, append only genuinely-new ones, dispatch a small second wave) —
   preserving disjointness. An owner never analyzes its own handoff.
@@ -114,7 +116,7 @@ disjoint.
     { "claim": "...", "confidence": "high|medium|low", "source_ids": ["S-001","S-004"], "evidence": "..." }
   ],
   "not_read": ["S-007"],
-  "caveats": "unresolved needs-more / blocked sources, weak tiers, time-sensitivity",
+  "caveats": "unresolved needs-more / blocked sources, sources read as an abstract alone, weak tiers, time-sensitivity",
   "open_questions": ["..."]
 }
 ```
@@ -123,6 +125,8 @@ Synthesis rules:
 - Merge semantic duplicates across owners' findings; combine their `source_ids`.
 - Confidence: `high` = multiple primary sources / corroborated across owners; `medium` = secondary or
   single-owner; `low` = single weak source.
+- A claim that rests on a source with `"read": "abstract"` says so in its own sentence ("by its abstract") and is never
+  given as the study's; the caveats name the source.
 - `not_read` holds each source whose owner stopped or came back empty and brought nothing after its
   second start. Print it in the report, an empty list as "every source was read".
 - On conflict between owners, apply **verified evidence outranks prior assertion**; show the losing

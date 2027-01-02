@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import NoReturn
 
 import pytest
+from test_clone_facts import closed
 from test_content_safety import (
     _INTERNAL_IDS,  # pyright: ignore[reportPrivateUsage]
 )
@@ -1522,6 +1523,101 @@ def test_a_no_break_space_after_a_status_word_ends_the_word() -> None:
     )
 
 
+def _reason_notes(text: str) -> list[checks.LintFinding]:
+    return [f for f in checks.lint_handoff(text, "h.md") if "no reason" in f.message]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "blocked",
+        "**Status:** blocked",
+        "**blocked.**",
+        "**Status:** blocked -",
+        "blocked: <what it waits for>",
+        "blocked: <owner: what it waits for>",
+        "**Status:** blocked\n\n- Gates: `pytest -q` done\n- **Not done:** the review",
+        "**Status:** blocked\n- Gates: `pytest -q` done",
+        "**Status:** blocked\n**Not done:** the review",
+        "**Status:** blocked\n1. Gates: `pytest -q` done",
+        "**Status:** blocked\n  - Gates: `pytest -q` done",
+        "**Status:** blocked\n### Gates\n`pytest -q` done",
+        "**Status:** blocked\n\n- Blocked on: <a decision or an event, if any,\n  and its step>",
+        "**Status:** blocked\n\n- Blocked on:\n- **Not done:** the review",
+        "**Status:** blocked\n\n- Blocked on: <a decision, if any>\n- **Not done:** the review",
+        "**Status:** blocked\n\n  - Blocked on:\n  - Gates: `pytest -q` done",
+        "**Status:** blocked\n\n- Blocked on:\n- Gates:\n  - `pytest -q` done",
+        "**Status:** blocked\n\n- **Blocked on:**\n1. Gates: `pytest -q` done",
+        "**Status:** blocked\n\n- Blocked on:\n### Gates\n`pytest -q` done",
+        "**Status:** blocked\n\n- Blocked on:\n\nThe tests are green.",
+        "**Status:** blocked\n\n**Blocked on:**\n**Not done:** the review",
+        "**Status:** blocked\n\n### Blocked on\n\n### Gates\n`pytest -q` done",
+        "**Status:** blocked\nBlocked on:",
+        "blocked\n\nThe build is not blocked on anything we know.",
+    ],
+)
+def test_a_blocked_status_with_no_reason_behind_it_draws_one_note(body: str) -> None:
+    """The next reader learns that the work stopped and not what would lift it. It is a note at
+    the status line, never a finding, and the status word passes as before."""
+    text = _with_status(f"\n{body}\n")
+
+    (note,) = _reason_notes(text)
+
+    assert note.note
+    assert note.line == text.splitlines().index(body.splitlines()[0]) + 1
+    assert _status_findings_of(text) == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "blocked - the owner has not chosen the base",
+        "**Status:** blocked: no sign-in on this machine",
+        "**blocked** (waits for the review)",
+        "**Status:** blocked\nThe owner has not chosen the base.",
+        "**Status:** blocked\n#12 has to merge first.",
+        "**Status:** blocked\n\n- Blocked on: the owner's answer",
+        "**Status:** blocked\n\n- **Blocked on:**\n  - the owner's answer",
+        "**Status:** blocked\n\n- blocked on: the owner's answer",
+        "**Status:** blocked\n\n1. Blocked on: the owner's answer",
+        "**Status:** blocked\n\n- **Blocked on:**\nthe owner's answer",
+        "**Status:** blocked\n\n- Blocked on:\n\n  the owner's answer",
+        "**Status:** blocked\n\n- Blocked on:\n  **the owner** has to choose the base",
+        "**Status:** blocked\n\n  - Blocked on:\n\t- the owner's answer",
+        "**Status:** blocked\n\n**Blocked on:**\n\n- the owner's answer",
+        "**Status:** blocked\n\n### Blocked on\nThe owner's answer.",
+        "**Status:** blocked\n\n- Blocked on:\n- Gates: done\n- Blocked on:\n  the owner",
+        "**Status:** blocked: <https://example.com/org/repo/issues/12>",
+        "**Status:** blocked\n\n- Blocked on: <owner@example.com>",
+        "in-progress",
+        "ready-for-review",
+        "in-progress - blocked",
+        "stuck",
+    ],
+)
+def test_a_reason_or_another_status_draws_no_note_on_the_reason(body: str) -> None:
+    """The reason stands behind the word, in its paragraph, or on the template's `Blocked on:`
+    line with the lines that belong to it, be it an item of a list or a label."""
+    assert _reason_notes(_with_status(f"{body}\n")) == []
+
+
+def test_the_lint_prints_the_missing_reason_as_a_note_and_still_passes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = _project(tmp_path)
+    where = ".ai/handoffs/2026-08-22-thing.md"
+    text = _with_status("**Status:** blocked\n")
+    _write(root / where, text)
+
+    for named in ((), (where,)):
+        code, out = _lint_lines(capsys, root, "handoffs", *named)
+
+        line = _line_of(text, "**Status:** blocked")
+        (note,) = [entry for entry in out if entry.startswith(f"{where}:{line}: ")]
+        assert note.startswith(f"{where}:{line}: NOTE: ") and "no reason" in note
+        assert (code, out[-1]) == (0, "LINT PASSED (0 finding(s))")
+
+
 def test_a_status_section_with_no_line_fails_at_line_one() -> None:
     found_at = [
         (f.line, f.message.endswith(", found nothing"))
@@ -1692,7 +1788,7 @@ def test_anchor_resolution_costs_at_most_four_git_calls_and_only_when_asked(
         args: list[str], **kwargs: object
     ) -> subprocess.CompletedProcess[bytes]:
         calls.append(args)
-        is_repo_check = args[1:3] == ["rev-parse", "--git-dir"]
+        is_repo_check = args[-2:] == ["rev-parse", "--git-dir"]
         return subprocess.CompletedProcess(args, 0 if is_repo_check else 1)
 
     monkeypatch.setattr(subprocess, "run", fake_run)
@@ -1707,7 +1803,7 @@ def test_anchor_resolution_costs_at_most_four_git_calls_and_only_when_asked(
 
     assert [f.note for f in findings] == [True], "nothing resolved, so one note"
     assert len(calls) == 4, [" ".join(call[1:]) for call in calls]
-    probes = [call for call in calls if call[1] == "cat-file"]
+    probes = [call for call in calls if "cat-file" in call]
     assert [call[-2:] for call in probes] == [["--", "-x/y"], ["--", "HEAD:-x/y"]]
 
 
@@ -2854,7 +2950,6 @@ def test_lint_all_that_finds_no_file_to_check_is_not_a_pass(
     [
         ("AGENTS.md", "# AGENTS.md\n"),
         (".ai/handoffs/2026-08-22-thing.md", _GOOD_HANDOFF),
-        (".ai/learnings/thing.md", ""),
         (".ai/learnings.md", _GOOD_LEARNINGS),
         (".ai/ai-changelog.md", _GOOD_CHANGELOG),
         (".ai/improvement-hypotheses.md", _GOOD_HYPOTHESES),
@@ -2868,6 +2963,241 @@ def test_lint_all_with_one_file_of_any_target_has_checked_something(
 
     assert main(["lint", "all", "--project", str(root)]) == 0
     assert capsys.readouterr().out.splitlines()[-1] == "LINT PASSED (0 finding(s))"
+
+
+# A day, or a topic, that holds the example of an entry and no entry.
+_ONLY_AN_EXAMPLE = """# A log
+
+---
+
+## {heading}
+
+```markdown
+### [2026-08-22] SKILL-ADDED: the form of an entry
+```
+"""
+# For each target of `.ai/`: a file that holds nothing to check, one that holds an entry (or is a
+# note), and what the last line of a run says was not there.
+_NOTHING_AND_ONE = {
+    "learnings": (
+        (".ai/learnings/one-task.md", ""),
+        (".ai/learnings/one-task.md", _GOOD_LEARNINGS),
+        "no entry found in .ai/learnings.md or .ai/learnings/",
+    ),
+    "changelog": (
+        (".ai/ai-changelog.md", _ONLY_AN_EXAMPLE.format(heading="2026-08-22")),
+        (".ai/ai-changelog.md", _GOOD_CHANGELOG),
+        "no entry found in .ai/ai-changelog.md",
+    ),
+    "hypotheses": (
+        (
+            ".ai/improvement-hypotheses.md",
+            _ONLY_AN_EXAMPLE.format(heading="2026-08-22"),
+        ),
+        (".ai/improvement-hypotheses.md", _GOOD_HYPOTHESES),
+        "no entry found in .ai/improvement-hypotheses.md",
+    ),
+    "handoffs": (
+        (".ai/handoffs/README.md", "# What lives here\n"),
+        (".ai/handoffs/2026-08-22-thing.md", _GOOD_HANDOFF),
+        "no hand-off note found in .ai/handoffs/",
+    ),
+}
+
+
+def _lint_lines(
+    capsys: pytest.CaptureFixture[str], root: Path, *args: str
+) -> tuple[int, list[str]]:
+    code = main(["lint", *args, "--project", str(root)])
+    return code, capsys.readouterr().out.splitlines()
+
+
+@pytest.mark.parametrize(
+    ("target", "path", "text"),
+    [
+        *(
+            pytest.param(target, *nothing, id=target)
+            for target, (nothing, _, _) in _NOTHING_AND_ONE.items()
+        ),
+        pytest.param("handoffs", ".ai/.keep", "", id="handoffs-no-folder"),
+        pytest.param("changelog", ".ai/ai-changelog.md", "", id="changelog-no-text"),
+        pytest.param("learnings", ".ai/learnings/.gitkeep", "", id="learnings-no-file"),
+        pytest.param(
+            "learnings",
+            ".ai/learnings.md",
+            _ONLY_AN_EXAMPLE.format(heading="Common Pitfalls"),
+            id="learnings-the-old-file",
+        ),
+    ],
+)
+def test_a_lint_with_nothing_to_check_says_so_and_never_passed(
+    target: str,
+    path: str,
+    text: str,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`LINT PASSED` over a log without an entry, or over no hand-off, read as a clean one. The
+    exit stays 0, because a project may be empty. The control is the same command once there is
+    one entry, or one note."""
+    root = _project(tmp_path)
+    _write(root / path, text)
+    _, (good, entry), missing = _NOTHING_AND_ONE[target]
+
+    code, out = _lint_lines(capsys, root, target)
+    assert (code, out[-1]) == (0, f"NOTHING TO CHECK: {missing}")
+    assert "PASSED" not in "\n".join(out)
+    if target != "handoffs":  # the inventory of an empty file has no verdict, as before
+        _, listed = _lint_lines(capsys, root, target, "--list-entries")
+        assert "NOTHING TO CHECK" not in "\n".join(listed)
+
+    _write(root / good, entry)
+    code, out = _lint_lines(capsys, root, target)
+    assert (code, out[-1]) == (0, "LINT PASSED (0 finding(s))")
+    assert "nothing to check" not in "\n".join(out).lower()
+
+
+def test_a_named_store_file_without_an_entry_is_nothing_to_check(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A session lints the file it was given for its lessons: when the lesson is not in it, an
+    entry in another file of the store makes no pass of the run."""
+    root = _project(tmp_path, learnings=_GOOD_LEARNINGS)
+    _write(root / ".ai" / "learnings" / "one-task.md", "")
+
+    code, out = _lint_lines(capsys, root, "learnings", ".ai/learnings/one-task.md")
+
+    assert code == 0
+    assert out[-1] == "NOTHING TO CHECK: no entry found in .ai/learnings/one-task.md"
+    assert _lint_lines(capsys, root, "learnings")[1][-1] == "LINT PASSED (0 finding(s))"
+
+
+def _last_two(capsys: pytest.CaptureFixture[str], root: Path, *args: str) -> list[str]:
+    return _lint_lines(capsys, root, "learnings", *args)[1][-2:]
+
+
+def test_the_last_line_over_a_store_file_says_what_its_count_of_entries_says(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The line above the last one counts the entries. A heading without a date is none: the run
+    fails on it and does not call the file empty, and with `--since`, which passes over it, there
+    was nothing to check. The last file holds one entry that is counted, though the checks take it
+    for the text of a fence: that run read an entry."""
+    root = _project(tmp_path)
+    where = ".ai/learnings/one-task.md"
+    read = f"read in {where}, Repeats looked up in 1 file(s) ---"
+
+    _write(root / where, _GOOD_LEARNINGS.replace("### [2026-08-22] ", "### "))
+    assert _last_two(capsys, root, where) == [
+        f"--- learnings: 1 finding(s), 0 entries {read}",
+        "LINT FAILED (1 finding(s))",
+    ]
+    assert _last_two(capsys, root, where, "--since", "2026-01-01") == [
+        f"--- learnings: 0 finding(s), 0 entries {read}",
+        f"NOTHING TO CHECK: no entry found in {where}",
+    ]
+    _write(root / where, _GOOD_LEARNINGS.replace("### [", "a page\f```\n\n### ["))
+    assert _last_two(capsys, root, where) == [
+        f"--- learnings: 0 finding(s), 1 entries {read}",
+        "LINT PASSED (0 finding(s))",
+    ]
+
+
+_UNLISTED = "NOTHING TO CHECK: .ai/handoffs/ could not be listed"
+
+
+def test_a_file_in_the_place_of_the_hand_off_folder_is_not_called_an_empty_folder(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The last line says that the run could not look. The exit stays that of an empty folder."""
+    root = _project(tmp_path)
+    _write(root / ".ai" / "handoffs", "not a folder\n")
+
+    code, out = _lint_lines(capsys, root, "handoffs")
+
+    assert (code, out[-1]) == (0, f"{_UNLISTED} (NotADirectoryError)")
+
+
+def test_a_hand_off_folder_that_is_closed_to_the_account_is_not_called_empty(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """It holds a note, which the same command reads once the folder can be listed."""
+    root = _project(tmp_path)
+    folder = root / ".ai" / "handoffs"
+    _write(folder / "2026-08-22-thing.md", _GOOD_HANDOFF)
+
+    with closed(folder):
+        code, out = _lint_lines(capsys, root, "handoffs")
+
+    assert (code, out[-1]) == (0, f"{_UNLISTED} (PermissionError)")
+    code, out = _lint_lines(capsys, root, "handoffs")
+    assert (code, out[-1]) == (0, "LINT PASSED (0 finding(s))")
+
+
+@pytest.mark.parametrize(
+    "empty",
+    [
+        (),
+        ("learnings",),
+        ("changelog", "handoffs"),
+        ("learnings", "changelog", "hypotheses"),
+        tuple(_NOTHING_AND_ONE),
+    ],
+    ids=lambda empty: "-".join(empty) or "none",
+)
+def test_lint_all_names_each_part_with_nothing_to_check_and_counts_none_as_passed(
+    empty: tuple[str, ...], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The run over all prints what the run of each part prints, then the parts with nothing to
+    check on a line of their own above the verdict, or in its place when every part is one. With
+    an entry in every part no line is added."""
+    root = _project(tmp_path)
+    for target, (nothing, one, _) in _NOTHING_AND_ONE.items():
+        path, text = nothing if target in empty else one
+        _write(root / path, text)
+    expected: list[str] = []
+    for target in _NOTHING_AND_ONE:
+        expected += _lint_lines(capsys, root, target)[1][:-1]
+    expected.append("AGENTS.md: not found, skipped")
+    missing = "; ".join(_NOTHING_AND_ONE[target][2] for target in empty)
+    if len(empty) == len(_NOTHING_AND_ONE):
+        expected.append(f"NOTHING TO CHECK: {missing}")
+    else:
+        if empty:
+            expected.append(f"nothing to check, not counted as passed: {missing}")
+        expected.append("LINT PASSED (0 finding(s))")
+
+    assert _lint_lines(capsys, root, "all") == (0, expected)
+
+
+def test_a_finding_and_a_file_that_cannot_be_read_outrank_nothing_to_check(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A log without an entry can fail on its headings, and a store whose other file cannot be
+    read may hold an entry there: neither ends as nothing to check, and in the run over all the
+    parts with nothing to check are named all the same."""
+    root = _project(tmp_path, changelog="# A log\n\n## someday\n")
+    _write(root / ".ai" / "learnings" / "one-task.md", "")
+    named = "nothing to check, not counted as passed: "
+    learnings, handoffs = (
+        _NOTHING_AND_ONE[part][2] for part in ("learnings", "handoffs")
+    )
+
+    code, out = _lint_lines(capsys, root, "changelog")
+    assert (code, out[-1]) == (1, "LINT FAILED (1 finding(s))")
+    code, out = _lint_lines(capsys, root, "all")
+    assert (code, out[-1]) == (1, "LINT FAILED (1 finding(s))")
+    assert out[-2] == f"{named}{learnings}; {handoffs}"
+
+    (root / ".ai" / "learnings" / "held.md").mkdir()
+    code, out = _lint_lines(capsys, root, "learnings")
+    assert code == 2
+    assert out[-1].startswith("LINT NOT CHECKED (0 finding(s)): "), out
+    _write(root / ".ai" / "ai-changelog.md", "")
+    code, out = _lint_lines(capsys, root, "all")
+    assert code == 2
+    assert out[-1].startswith("LINT NOT CHECKED (0 finding(s)): "), out
+    assert out[-2] == f"{named}{_NOTHING_AND_ONE['changelog'][2]}; {handoffs}"
 
 
 def test_naming_a_missing_file_explicitly_is_a_usage_error(
@@ -5929,7 +6259,7 @@ def _changelog_notes(root: Path, capsys: pytest.CaptureFixture[str], *more: str)
     """What `lint changelog` notes on the history: its lines but the one on what it reads."""
     assert main(["lint", "changelog", "--project", str(root), *more]) == 0
     out = capsys.readouterr().out
-    assert "LINT PASSED (0 finding(s))" in out
+    assert "--- changelog: 0 finding(s) ---" in out
     lines = [line for line in out.split("\n") if line.startswith(_CHANGELOG_LINE)]
     return "\n".join(line for line in lines if "this lint reads" not in line)
 

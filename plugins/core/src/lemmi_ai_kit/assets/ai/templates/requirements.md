@@ -53,17 +53,9 @@
 
 ## Acceptance Scenarios
 
-<!-- Choose ONE format per feature area. Both may coexist in the same document.
-
-     FORMAT A — User Stories + Gherkin
-     Use when: primary actor is a human user; flow is goal-driven; branching is simple.
-     See references/requirements-guide.md in the plan-critic skill → "Gherkin Syntax Reference" for full rules.
-
-     FORMAT B — Use Cases
-     Use when: primary actor is a system, job runner, timer, or external API;
-               flow has multiple sequential steps, branching, or exception paths.
-     See references/requirements-guide.md in the plan-critic skill → "Use Cases — Format and When to Use" for full rules.
--->
+<!-- ONE format per feature area, chosen as the section guide above says. The full rules are in
+     references/requirements-guide.md in the plan-critic skill: "Gherkin Syntax Reference" for format A, "Use Cases —
+     Format and When to Use" for format B. -->
 
 <!-- ═══════════════════════════════════════════════════════════
      FORMAT A: USER STORIES + GHERKIN
@@ -104,20 +96,21 @@ Feature: {Feature title — one capability area}
     And {shared precondition 2}
 
   @AC-01
-  Scenario: {Happy path — descriptive title}
+  Scenario: {Happy path: the promise in one sentence, with its condition if it has one, e.g., "A member renews a loan nobody waits for"}
     Given {additional context specific to this scenario, if any}
     When {the actor performs an action or an event occurs}
     Then {observable outcome 1}
     And {observable outcome 2, if needed}
 
   @AC-02
-  Scenario: {Error case — e.g., unauthorized access}
+  Scenario: {Error case: the refusal as a promise, e.g., "A loan somebody waits for is not renewed"}
     Given {context that sets up the error condition}
     When {the same or related action}
     Then {expected error behavior}
+    And {what is exactly as it was before, e.g., "the due date and the reservation are as they were"; a program that only reads: what the caller does not get, e.g., "no number is printed"}
 
   @AC-03
-  Scenario Outline: {Parameterized case title}
+  Scenario Outline: {The promise that holds for every row}
     Given {context with <variable>}
     When {action}
     Then {outcome referencing <variable>}
@@ -149,7 +142,7 @@ Feature: {Feature title — one capability area}
      - Keep Main Success Scenario to ≤10 steps; split longer flows into sub-use-cases
 -->
 
-### UC-{ID}: {Name}
+### UC-{ID}: {The promise in one sentence, e.g., "Expired holds are released before the library opens"}
 
 | Field | Value |
 |-------|-------|
@@ -255,8 +248,7 @@ Feature: {Feature title — one capability area}
 
 ### Out of Scope
 
-- {Explicitly excluded item 1 — state why if non-obvious}
-- {Explicitly excluded item 2}
+- {What is left out, and why}: {later, with which task, or "no task yet" | not planned}
 
 ## Dependencies and Constraints
 

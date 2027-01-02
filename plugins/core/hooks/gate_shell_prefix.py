@@ -14,7 +14,7 @@ It is OFF until a project turns it on, and when it is on it refuses three famili
               `typeset -x`, `env NAME=value` and, in PowerShell, `$env:NAME = value`.
 
 One option of its own, `deny_misread_shell`, adds the commands whose wrong answer looks right (see
-MISREAD SHELL below), and three more read what each command of the call is (see THREE OPTIONS ON
+MISREAD SHELL below), and four more read what each command of the call is (see FOUR OPTIONS ON
 COMMANDS below).
 
 Why these. A prefix in front of the command defeats the permission rules that match on the bare
@@ -45,6 +45,8 @@ the file without running anything. It is a JSON object, and every key is optiona
   deny_inline_script           also refuse a script given to an interpreter as an argument or a
                                heredoc once it holds a quote, a backslash or a pattern, and
                                `python -` with nothing to read. (default false)
+  deny_skipped_git_hook        also refuse a commit or a push that tells git to run no hook, where one
+                               that could stop it is installed. (default false)
   allowed_forms                a list of {tool, folder, then}: the one call shape a strict project
                                lets through although it starts with `cd`. (default: none)
   deny_piped_check             a list of the project's build, test and publish commands, each a text
@@ -98,7 +100,7 @@ one that reads the pipeline's own list. Both can give 141 when the last command 
 `<command> > <file> 2>&1; rc=$?; echo "exit $rc"` gives the true result. The PowerShell tool is not judged
 by this option, and a call that one of the three families refuses gets that text.
 
-THREE OPTIONS ON COMMANDS. They read the command words of the call in both tools, at any depth: in a
+FOUR OPTIONS ON COMMANDS. They read the command words of the call in both tools, at any depth: in a
 pipe, in parentheses, in a substitution inside double quotes. A text that only names such a command
 passes: an argument, a message, a comment, the body of a heredoc that no interpreter reads. Before the
 command word, assignments and the programs that only start another one (`sudo`, `env`, `timeout`,
@@ -124,6 +126,14 @@ command word, assignments and the programs that only start another one (`sudo`, 
                     its words, and `Out-String` between it and the filter. Its help, its version, a list
                     of its tests and a dry run pass, and so does a call that reads the result itself: one
                     that names `pipefail`, or `$LASTEXITCODE` without `-First`.
+  a skipped git hook  `git commit` with `--no-verify` or `-n`, also among other letters, `git push` with
+                    `--no-verify`, and either one with `-c core.hooksPath=` and another folder than the one
+                    in force. Only where a hook that this passes over is there and can run: `pre-commit` or
+                    `commit-msg` for a commit, `pre-push` for a push. It is looked for in the repository of
+                    the folder in which the shell stands, or that each `-C` leads to: in the folder that the
+                    repository's own settings name, else in `hooks` of its git folder, which its linked
+                    worktrees share. Files are read and no program is started; what cannot be read lets the
+                    call pass. `git push -n` is a dry run and runs the hook.
 
 TURNING IT ON OR OFF. A hook wired into a settings file reached windows that were already open, on
 their next call, in one recorded case in another consumer: the delay was not timed, and for a plugin
@@ -142,17 +152,17 @@ WHAT THE REGISTRATION AND THE SCRIPT FOLLOW
   1. Registered through the runtime path variable `${CLAUDE_PLUGIN_ROOT}`, in double quotes, never
      through a machine path.
   2. A fail-open registration: the registered command is a short launcher that checks that the
-     script file exists, runs it with `runpy` and passes its exit code on. A missing script is then
+     script file exists and runs it with `runpy`. A missing script is then
      an allow: exit 0 in sh, Git Bash and PowerShell, with one `systemMessage` per session that
      names the script, or no output when the payload holds no session id or the marker that keeps
      it to one cannot be made. Python's own exit 2 for a file it cannot open is read by the harness
-     as a block. The launcher runs under `python -P`,
+     as a block, and so is the 2 of a `uv` that cannot do its job: the command ends with `exit 0`, so
+     that only this script's reply refuses a call. The launcher runs under `python -P`,
      which keeps the working directory off the import path: with `-c` alone, a project file named
      like a standard module (`json.py`) would be run in its place. The flag also keeps the
      script's own folder off the import path, so a hook script is one file that imports only the
-     standard library: a sibling module would not be found, the script would exit 1 (a non-blocking
-     failure, except on Windows without Git Bash) and the hook would go quiet. A test pins that for
-     each hook script.
+     standard library: a sibling module would not be found, the script would exit 1, which blocks
+     nothing, and the hook would go quiet. A test pins that for each hook script.
   3. The decision is a JSON reply on stdout with exit 0, never an exit code.
   4. Stdin is read as bytes and decoded as UTF-8 with errors replaced, so a console code page
      changes nothing.
@@ -279,7 +289,7 @@ ALLOWED login-other-reader: a program outside the list that opens such a file, a
 ALLOWED login-of-another-tool: the token that a cloud tool or a secret manager prints. Some projects
   build on such a call, and the list holds the logins of git and of the system only.
 ALLOWED command-not-placed: a command with a `case`, or with quotes that do not pair, is not read by the
-  three options, for the reason given at misread-case.
+  four options, for the reason given at misread-case.
 ALLOWED inline-not-listed: `perl -e`, `ruby -e`, `awk` and `sed` are everyday one-liners, and an
   interpreter that another program starts (`docker exec app python -c ...`, `ssh`) is not looked for.
 ALLOWED inline-from-a-command: `echo "print('x')" | python -` hands over what a command prints.
@@ -294,6 +304,20 @@ ALLOWED unfed-other-form: `python` alone, `node -` and `bash -`. No session was 
 ALLOWED piped-to-a-program: `pytest | python count.py` ends in a program with an answer of its own.
 ALLOWED piped-through-another: `pytest | ts | tail`. Only the command right before the filter is looked at.
 ALLOWED piped-group: `(ls; pytest) | tail`, and the same for braces, a loop or an `if` before the pipe.
+ALLOWED skipped-other-command: `git merge --no-verify`, and the same for `am` and `rebase`; an alias, as in
+  `git ci -n`; `git commit-tree`, which runs no hook at all; and a commit in a string that `bash -c`, `eval`,
+  `iex`, `cmd /c` or `Start-Process` runs, or behind a program that is not in the list above (`stdbuf`).
+ALLOWED skipped-by-a-switch: the variable of a hook manager (`HUSKY=0`, `SKIP=...`), which only the
+  assignment rule refuses, and only as the first word; `git config core.hooksPath <folder>`, in the same
+  call or an earlier one; the same setting out of a variable (`--config-env`, `GIT_CONFIG_COUNT`); and the
+  option itself out of a variable, an array or braces (`git commit $o`, `git @o`, `git commit {-n,-m,x}`).
+ALLOWED skipped-folder-not-known: after a `cd` in the same call the folder before it is asked, `git -C "$dir"`
+  names a folder that is not known here, and `--git-dir` is not read. On Windows a folder on another
+  computer that the call or the repository's own files name is not opened, because nobody has allowed the
+  call yet.
+ALLOWED skipped-hook-not-seen: a hook that newer gits read from their settings (`hook.<name>.command`), and a
+  hooks folder that is named in the person's global settings, in an included file, in the settings of one
+  worktree only, or on a line that also holds a comment or the name of its section.
 
 REFUSED meant-modifier: `echo $file:t` is a correct zsh command. From the text it cannot be told from
   a path that begins with the letter, and the denial names the spelling that is told: `${file:t}`,
@@ -317,6 +341,8 @@ REFUSED unfed-fed-from-afar: `cat x.py | { date; python -; }`, where the pipe le
   to the interpreter, and `python - <&3`.
 REFUSED piped-kept: `pytest | tee log` keeps every line, but the call still ends with the result of
   `tee`. With `set -o pipefail` in front it passes.
+REFUSED skipped-idle-hook: some tools put a hook there for every event, and one that has nothing to do
+  counts like one that checks. The same call without the option passes, so nothing is lost.
 REFUSED emulated-shell: after `emulate sh` or `setopt ksh_arrays` zsh reads no modifier without
   braces, and the hook does not follow options.
 REFUSED ps-job-block: `Start-Job { Set-Location /x }` runs its block in another process, so the
@@ -350,13 +376,16 @@ pins them.
 Contract: reads the PreToolUse payload on stdin and prints either one JSON object (a deny decision, or
 a warning when the switch file is unusable) or nothing. It exits 0 in every case, and a payload it
 cannot use, or a bug in the scanner, is an allow: a guard that crashes must not block unrelated work. A
-bug says so once a session (`own_error`).
+bug says so once a session (`own_error`). After the reply it leaves a line in the project's
+`.ai/tmp/hooks.log` (`leave_a_line`): for each refusal and each bug, and once a day for a session whose
+call it let through or whose switch file it could not use. While it is switched off it leaves none.
 """
 
 import json
 import os
 import re
 import sys
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -370,6 +399,7 @@ CONFIG_KEYS = (
     "deny_misread_shell",
     "deny_stored_login",
     "deny_inline_script",
+    "deny_skipped_git_hook",
     "allowed_forms",
     "deny_piped_check",
 )
@@ -387,6 +417,7 @@ LOGIN = "login"
 INLINE = "inline"
 UNFED = "unfed"
 PIPED = "piped"
+SKIP = "skip"
 
 _TEXTS = {
     MOVE: (
@@ -467,6 +498,14 @@ _TEXTS = {
         'file: <command> > <file> 2>&1; rc=$?; echo "exit $rc" in Bash, <command> > <file>; '
         "$LASTEXITCODE in PowerShell."
     ),
+    SKIP: (
+        "Do not skip a git hook. This call goes past a check that git runs here by itself "
+        "(--no-verify, in a commit also -n, or another hooks folder). Send the same command without "
+        "it. When the hook stops it, read what it printed and repair what it names. When that is not "
+        "yours to repair, leave the commit or the push undone and tell the person what the hook "
+        "printed: only the person skips it, in a terminal of their own. Another way round the hook is "
+        "the same skip."
+    ),
 }
 
 
@@ -489,6 +528,7 @@ class Config:
     deny_misread_shell: bool = False
     deny_stored_login: bool = False
     deny_inline_script: bool = False
+    deny_skipped_git_hook: bool = False
     allowed_forms: tuple[AllowedForm, ...] = ()
     deny_piped_check: tuple[tuple[str, ...], ...] = ()
 
@@ -1659,7 +1699,17 @@ _SHOWS_NOTHING = frozenset(
         "-quiet",
     ]
 )
-_GIT_OPTIONS_WITH_ARGUMENT = frozenset({"-C", "-c", "--git-dir", "--work-tree"})
+_GIT_OPTIONS_WITH_ARGUMENT = frozenset(
+    {
+        "-C",
+        "-c",
+        "--git-dir",
+        "--work-tree",
+        "--namespace",
+        "--attr-source",
+        "--config-env",
+    }
+)
 _WINDOWS_STORE = "windows.security.credentials.passwordvault"
 
 
@@ -1928,15 +1978,147 @@ def _hides_a_check(
     return _is_listed(_own_words(command.words_before), checks)
 
 
+# deny_skipped_git_hook. The hooks that can stop each command, and the options by which git passes over them.
+_GIT_HOOKS = {"commit": ("pre-commit", "commit-msg"), "push": ("pre-push",)}
+_NO_VERIFY = "--no-verify"
+_LEAST = len("--no-veri")  # git takes the beginning of an option that no other one has
+# A word of `git commit` with letters for options. The value of the first that takes one is the rest of the word,
+# or for `next` the word behind it. A text that begins with a dash is no such word.
+_COMMIT_LETTERS = re.compile(
+    r"-(?P<plain>[^\W\d_mFCctuS]*)(?:(?P<next>[mFCct])|[mFCctuS].*)?", re.DOTALL
+)
+_HOOKS_SETTING = "core.hookspath"
+# A line of a git settings file that names the hooks folder, whatever the section above it: no other has this key.
+_HOOKS_PATH = re.compile(
+    r"^[ \t]*hookspath[ \t]*=([^\r\n]*)", re.IGNORECASE | re.MULTILINE
+)
+_SETTINGS_BYTES = 1024 * 1024
+_GIT_BASH_DRIVE = re.compile(r"\A/([A-Za-z])(?=/|\Z)")
+# A folder on another computer. Windows hands it the person's name and a proof of the password when it is opened,
+# and this hook runs before anybody has allowed the call.
+_ELSEWHERE = re.compile(r"[/\\]{2}")
+
+
+def _has_no_verify(words: list[str], commit: bool) -> bool:
+    """Whether the words behind `git commit` or `git push` hold the option that skips the hooks. A letter in
+    the value of another one is none, as in `-m -n` and `-uno`."""
+    rest = iter(words)
+    for word in rest:
+        if word == "--":
+            return False
+        if word.startswith("--"):
+            if len(word) >= _LEAST and _NO_VERIFY.startswith(word):
+                return True
+        elif commit and (letters := _COMMIT_LETTERS.fullmatch(word)):
+            if "n" in letters["plain"]:
+                return True
+            if letters["next"]:
+                next(rest, "")
+    return False
+
+
+def _leads_elsewhere(path: str, top: str) -> bool:
+    """Whether `path` lies on another computer although the repository at `top` does not."""
+    here = _ELSEWHERE.match(top) is None
+    return os.name == "nt" and here and _ELSEWHERE.match(path) is not None
+
+
+def _hooks_folder(folder: str) -> tuple[str, str] | None:
+    """The top of the repository that holds `folder`, and the folder in which git looks for its hooks; None
+    when it cannot be told. A linked worktree and a submodule have a file `.git` that leads to the git folder."""
+    top = os.path.abspath(folder)
+    while not _kp_marks(top, ".git"):
+        up = os.path.dirname(top)
+        if up == top:
+            return None
+        top = up
+    git = os.path.join(top, ".git")
+    if os.path.isfile(git):
+        pointer = _kp_bytes(git, _KP_POINTER_BYTES)
+        if pointer is None or not pointer.startswith(_KP_POINTER):
+            return None
+        named = pointer.removeprefix(_KP_POINTER).rstrip(b"\r\n")
+        git = os.path.join(top, os.fsdecode(named))
+        if _leads_elsewhere(git, top):
+            return None
+        shared = os.path.join(git, "commondir")
+        if os.path.isfile(shared):
+            held = _kp_bytes(shared, _KP_POINTER_BYTES) or b""
+            git = os.path.join(git, os.fsdecode(held.rstrip(b"\r\n")))
+            if _leads_elsewhere(git, top):
+                return None
+    settings = _kp_bytes(os.path.join(git, "config"), _SETTINGS_BYTES) or b""
+    paths = _HOOKS_PATH.findall(settings.decode("utf-8", errors="replace"))
+    if not paths:
+        return top, os.path.join(git, "hooks")
+    path = paths[-1].strip().strip('"').replace("\\\\", "\\")
+    place = os.path.join(top, os.path.expanduser(path))
+    return None if _leads_elsewhere(place, top) else (top, place)
+
+
+def _skipped_hooks(command: _Command, start: str) -> list[str]:
+    """The git hooks that this command, sent in the folder `start`, tells git to pass over although they are
+    installed: none for another command, and none when the repository cannot be read."""
+    words = _own_words(command.words)
+    if not words or _program(words[0]) != "git":
+        return []
+    folder, other, index = start, None, 1
+    while index < len(words) and words[index].startswith("-"):
+        option, value = words[index], "".join(words[index + 1 : index + 2])
+        if option == "-C":
+            if "$" in value or "`" in value:
+                return []
+            if os.name == "nt":
+                if _ELSEWHERE.match(value):
+                    return []
+                value = _GIT_BASH_DRIVE.sub(r"\1:/", value, count=1)
+            folder = os.path.join(folder, os.path.expanduser(value))
+        elif option == "-c" and value.lower().startswith(_HOOKS_SETTING):
+            other = value.partition("=")[2]
+        index += 2 if option in _GIT_OPTIONS_WITH_ARGUMENT else 1
+    name = "".join(words[index : index + 1])
+    if name not in _GIT_HOOKS:
+        return []
+    skips = _has_no_verify(words[index + 1 :], name == "commit")
+    if not skips and other is None:
+        return []
+    try:
+        found = _hooks_folder(folder)
+        if found is None:
+            return []
+        top, place = found
+        if not skips and _kp_same(os.path.join(top, other or ""), place):
+            return []  # the folder that is in force
+        return [
+            hook
+            for hook in _GIT_HOOKS[name]
+            if os.path.isfile(path := os.path.join(place, hook))
+            and os.access(path, os.X_OK)
+        ]
+    except (OSError, ValueError):  # ValueError: bytes that are no path
+        return []
+
+
 def judge(
-    command: str, tool: str, config: Config, project_dir: str, zsh: bool = False
+    command: str,
+    tool: str,
+    config: Config,
+    project_dir: str,
+    zsh: bool = False,
+    folder: str = "",
 ) -> tuple[str, str] | None:
     """What the hook says about `command`: (family, rule) to deny, None to allow. The switch is not
-    read here; `decide` reads it. `zsh`: the Bash tool's shell is zsh."""
+    read here; `decide` reads it. `zsh`: the Bash tool's shell is zsh. `folder`: where that shell stands,
+    else `project_dir`."""
     powershell = tool == "PowerShell"
     text = (_CONTINUATION_POWERSHELL if powershell else _CONTINUATION).sub("", command)
     commands: list[_Command] = []
-    if config.deny_stored_login or config.deny_inline_script or config.deny_piped_check:
+    if (
+        config.deny_stored_login
+        or config.deny_inline_script
+        or config.deny_piped_check
+        or config.deny_skipped_git_hook
+    ):
         if powershell:
             commands = _powershell_commands(text)
         else:
@@ -1972,6 +2154,10 @@ def judge(
             return UNFED, UNFED
         if _hides_a_check(one, checks, code_is_read):
             return PIPED, PIPED
+        if config.deny_skipped_git_hook:
+            hooks = _skipped_hooks(one, folder or project_dir)
+            if hooks:
+                return SKIP, " and ".join(hooks)
     return None
 
 
@@ -2634,8 +2820,12 @@ def kit_folder(folder: str, launched: str | None) -> str:
 # --- kit project: end -----------------------------------------------------------------------------
 
 
-def decide(raw: bytes, environ: Mapping[str, str]) -> str:
-    """The text to print on stdout for one payload: a deny reply, a warning, or nothing at all."""
+def decide(
+    raw: bytes, environ: Mapping[str, str], seen: dict[str, str] | None = None
+) -> str:
+    """The text to print on stdout for one payload: a deny reply, a warning, or nothing at all. `seen` is
+    handed what `leave_a_line` needs, and nothing of it while the hook is switched off."""
+    seen = {} if seen is None else seen
     try:
         payload: Any = json.loads(raw.decode("utf-8-sig", errors="replace"))
         tool = payload["tool_name"]
@@ -2650,25 +2840,32 @@ def decide(raw: bytes, environ: Mapping[str, str]) -> str:
     launched = environ.get("CLAUDE_PROJECT_DIR")
     # The folder whose switch file is read is also the one its forms' folders lie under.
     root = kit_folder(project, launched)
+    seen.update(folder=root, session=str(payload.get("session_id") or ""))
     config, problems = load_config(root)
     if problems:
+        seen["outcome"] = UNUSABLE
         return json.dumps({"systemMessage": _warning(problems)})
     if config is None or not config.enabled:
         return ""
+    seen["outcome"] = LET_THROUGH
     zsh = os.path.basename(environ.get("SHELL") or "") == "zsh"
-    found = judge(command, tool, config, root, zsh)
+    stands = payload.get("cwd")
+    folder = stands if isinstance(stands, str) else project
+    found = judge(command, tool, config, root, zsh, folder)
     if found is None:
         return ""
     family = found[0]
     reason = _TEXTS[family] + (
         _forms_sentence(config, tool, root, project) if family == MOVE else ""
     )
+    seen["outcome"] = f"refused ({family})"
     return json.dumps(
         {
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
                 "permissionDecision": "deny",
-                "permissionDecisionReason": reason,
+                "permissionDecisionReason": reason
+                + (f" Installed here: {found[1]}." if family == SKIP else ""),
             }
         }
     )
@@ -2704,16 +2901,78 @@ def own_error(raw: bytes, error: Exception) -> str:
 # --- own error: end ---
 
 
+# --- hook log: begin ---
+# These lines stand in both guards, and tests/test_hook_log.py holds them equal: a hook script is one file that
+# imports nothing of the kit.
+LOG_PARTS = (".ai", "tmp", "hooks.log")
+LOG_BYTES = 64 * 1024  # a longer file becomes hooks.log.1, in the place of an older one
+LET_THROUGH, UNUSABLE = "let through", "switch file not usable"
+
+
+def leave_a_line(seen: dict[str, str]) -> None:
+    """One line in `.ai/tmp/hooks.log` of the project on what this call came to, `seen["outcome"]`, so that
+    `hook-check` can say when the client last called this guard: the time, the guard, the outcome, the first
+    characters of the session's id and the processor time of this process; no word of the call. That a call was
+    let through is noted once a day for each session. The answer is out by then, so whatever fails here is passed
+    over. No line where that folder is not there, where it or `.ai/` is a link, which can lead out of the project,
+    and none where something else than a plain file stands in the log's place, a link too. Nor one in a folder
+    without the `.gitignore` of set-up: git would list the log, and a commit could take it along."""
+    try:
+        outcome = seen.get("outcome")
+        if not outcome:
+            return
+        launched = os.environ.get("CLAUDE_PROJECT_DIR")
+        folder = seen.get("folder") or kit_folder(launched or os.getcwd(), launched)
+        path = os.path.join(folder, *LOG_PARTS)
+        place = os.path.dirname(path)
+        if not os.path.isdir(place) or any(
+            map(_kp_is_link, (place, os.path.dirname(place)))
+        ):
+            return
+        if not os.path.isfile(os.path.join(place, ".gitignore")):
+            return
+        now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        guard = os.path.basename(__file__).removesuffix(".py")
+        named = "".join(each for each in seen.get("session", "")[:8] if each.isalnum())
+        said = f" {guard}: {outcome}, session {named or '-'}, "
+        if os.path.lexists(path):
+            found = os.lstat(path)
+            if found.st_mode & 0o170000 != 0o100000:  # not stat.S_ISREG
+                return
+            if found.st_size > LOG_BYTES:
+                os.replace(path, path + ".1")
+            elif outcome in (LET_THROUGH, UNUSABLE):
+                held = (_kp_bytes(path, None) or b"").decode("ascii", "replace")
+                lines = held.splitlines()
+                if any(line[:10] == now[:10] and said in line for line in lines):
+                    return
+        flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_BINARY", 0)
+        line = f"{now}{said}{round(time.process_time() * 1000)} ms\n"
+        descriptor = os.open(path, flags, 0o666)
+        try:
+            os.write(descriptor, line.encode("ascii", "replace"))
+        finally:
+            os.close(descriptor)
+    except Exception:
+        return
+
+
+# --- hook log: end ---
+
+
 def main() -> None:
     raw = b""
+    seen: dict[str, str] = {}
     try:
         raw = sys.stdin.buffer.read()
-        out = decide(raw, os.environ)
+        out = decide(raw, os.environ, seen)
     except Exception as error:  # fail open: a bug here must never block unrelated work
         out = own_error(raw, error)
+        seen["outcome"] = f"failed ({type(error).__name__})"
     if out:
         sys.stdout.write(out)  # ASCII only: json.dumps escapes everything else
         sys.stdout.flush()
+    leave_a_line(seen)
 
 
 if __name__ == "__main__":

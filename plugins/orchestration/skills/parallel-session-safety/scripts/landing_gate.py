@@ -43,7 +43,8 @@ or is missing, an input is missing or unreadable, the patch does not apply to th
 if another check failed: cannot-measure is never a pass. No landing command is printed unless
 it exits 0.
 
-Every git call runs with --no-optional-locks, so `git status` does not rewrite the index. It
+Every git call runs with --no-optional-locks, so `git status` does not rewrite the index, and with no
+file monitor, since a repository can name any program as one. It
 writes nothing in the working tree, the real index or any ref. The replay and check (f) leave
 unreferenced blob and tree objects in the object store, which git's garbage collection removes,
 and each deletes its temporary folder. Output is always utf-8, whatever the console's code page,
@@ -201,7 +202,15 @@ def run_git(
         env["GIT_INDEX_FILE"] = str(index)
     try:
         done = subprocess.run(
-            [find_program("git"), "--no-optional-locks", "-C", str(repo), *args],
+            [
+                find_program("git"),
+                "--no-optional-locks",
+                "-c",
+                "core.fsmonitor=",
+                "-C",
+                str(repo),
+                *args,
+            ],
             capture_output=True,
             env=env,
             input=stdin,

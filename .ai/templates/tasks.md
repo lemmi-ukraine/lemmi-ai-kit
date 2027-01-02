@@ -35,14 +35,14 @@ Task 3 (no deps) ──┘                                Task 5 (depends on 3)
 ### Phase 1: {Objective in one sentence}
 
 - **Entry criteria**: Spec approved by user
-- **Exit criteria**: {Concrete, testable condition — e.g., "without the new tables the repository tests are red, with them green"}
+- **Exit criteria**: {The ids this phase meets, each shown by its tests: "AC-01 to AC-06". Where it meets none whole, a condition that somebody can check: "without the new tables the repository tests are red, with them green"}
 - **Quality gate**: Light / Standard / Full
 - **Tasks**: 1, 2, 3
 
 ### Phase 2: {Objective in one sentence}
 
 - **Entry criteria**: Phase 1 complete, all phase 1 tests pass
-- **Exit criteria**: {Concrete, testable condition}
+- **Exit criteria**: {The ids this phase meets, or a condition as in Phase 1}
 - **Quality gate**: Light / Standard / Full
 - **Tasks**: 4, 5, 6
 

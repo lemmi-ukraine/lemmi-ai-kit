@@ -184,7 +184,7 @@ gives their agent to join.
 The agent checks the files of the first commit before it makes
 it, and the files and the message of each commit you already made that the push would send too: no file
 from a service folder or a local-only folder, no URL with a password, no http or https URL with a user
-name, no value behind `?password=`, `?pwd=`, `?token=` or `?secret=` in an address, no absolute home
+name (a placeholder such as `<password>` or `${DB_PASSWORD}` in its place passes), no value behind `?password=`, `?pwd=`, `?token=` or `?secret=` in an address, no absolute home
 path, no key or token of a form it knows, no file whose name says that it holds keys, such as `.env`,
 and, on a first push, one branch only. **It finds no other secret:** a password in plain words, a token
 behind another name (`?access_token=`) or a key in an archive passes, so read the table's list of files
@@ -224,7 +224,8 @@ that reads private. It never pushes with force, tags or a mirror.
 member's agent reads. Three settings of the git host hold that: no direct push to the default branch, a
 pull request with one approval, and no push with force. You switch them on yourself, on the host's web
 page; the agent reads back whether they are on. On GitHub's free plan nothing holds them in a
-private repository, even when the page or the read-back shows them as on. The steps for GitHub, the two commands that read them back and who approves which change are in
+private repository, even when the page or the read-back shows them as on. The steps for GitHub, the two commands that read them back, one try that shows
+whether they hold, and who approves which change are in
 kit-setup's [protection page](../plugins/core/skills/kit-setup/references/protect-the-team-project.md).
 
 From then on a push to the default branch is refused, yours too: your own changes go on a branch and by a

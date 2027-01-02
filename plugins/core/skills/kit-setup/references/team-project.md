@@ -64,7 +64,7 @@ it (Join, step 7).
 | 2 | Checks, read-only: the sign-in, the default branch, whether there is a remote, and the files the first commit would hold. | `gh auth status` needs the network approval (unverified) |
 | 3 | Shows one approval table (below). On the web path it comes after the lead has created the repository (A1, below); in a repository that already has a remote, after A2 (below) has looked whether that remote is empty, and the visibility and any new branch's name are known. | same |
 | 4 | Waits for the lead's yes to that table. | same |
-| 5 | Runs `preflight` on the files to commit and on each commit the push would send, its message too: no service folder, no local-only folder, no key or token of a known form, no file whose name says that it holds keys, no URL with a password, no http or https URL with a user name, no value behind `?password=`, `?pwd=`, `?token=` or `?secret=` in an address, no absolute home path. It finds no other secret (below). | same (unverified) |
+| 5 | Runs `preflight` on the files to commit and on each commit the push would send, its message too: no service folder, no local-only folder, no key or token of a known form, no file whose name says that it holds keys, no URL with a password, no http or https URL with a user name (a placeholder such as `<password>` or `${DB_PASSWORD}` in its place passes), no value behind `?password=`, `?pwd=`, `?token=` or `?secret=` in an address, no absolute home path. It finds no other secret (below). | same (unverified) |
 | 6 | Makes the first commit, in the team project only, then runs `preflight` once more: only now can it read that commit's message. | same (unverified) |
 | 7 | Creates the private repository, without pushing. | needs the network approval (unverified) |
 | 8 | Reads the repository's visibility back: it must be private, and internal is not private. | needs the network approval (unverified) |
@@ -362,7 +362,7 @@ Your own words for it come after that line, never in its place.
 Before you start: Publish succeeded, and the lead may grant access on the team project's repository.
 Ask the lead first whether the default branch is protected, and read it back:
 [protect-the-team-project.md](protect-the-team-project.md) names the three protections, the commands
-that read them and who approves which change. The lead switches them on; without them, say so and go on
+that read them, one try that shows whether they hold, and who approves which change. The lead switches them on; without them, say so and go on
 when the lead says so.
 After a Publish A2 on a new branch, step 7 waits for the merge of the pull request: until the default
 branch holds `.ai/team-map.md`, a member's join finds no team map. After a `git -c credential.interactive=false fetch origin`,

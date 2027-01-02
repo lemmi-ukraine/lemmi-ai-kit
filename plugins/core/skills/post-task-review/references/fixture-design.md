@@ -17,7 +17,7 @@ Take the sections that match your situation, more than one if more than one fits
 | you write a checker's positive and negative fixtures, a redactor's or secret detector's above all | [§1](#1-a-negative-fixture-must-resemble-the-target-and-still-pass) |
 | your checker has a pure part and a part that reads an external system, or you type its fixture data by hand | [§2](#2-the-probe-certifies-the-half-you-pointed-it-at--usually-the-wrong-half) |
 | you pin a fixture to a file a fix will change, write a word list and its fixture together, or check a written file against its writer | [§3](#3-two-ways-a-fixture-silently-comes-to-agree-with-its-author) |
-| a file lints clean and the checker opens only files that carry a marker, your checker has a file list, an exemption or things it cannot judge, or a failed run exits 0 | [§4](#4-a-marker-gated-checker-returns-a-silent-zero-for-the-files-it-never-opened) |
+| a file lints clean and the checker opens only files that carry a marker, your checker has a file list, an exemption or things it cannot judge, gives one verdict over several things, or a failed run exits 0 | [§4](#4-a-marker-gated-checker-returns-a-silent-zero-for-the-files-it-never-opened) |
 | your tool matches source text, reads a list another tool wrote or prints line numbers (line endings, odd white space, paths) | [§5](#5-a-tool-that-matches-source-text-must-normalise-line-endings-first) |
 | you search for a thing a person named | [§6](#6-a-compound-pattern-encodes-two-guesses-at-once-and-fails-silently-while-returning-results) |
 | your check takes two or more roots and `probe_checker.py` must probe it | [§7](#7-fixtures-must-be-files-so-a-multi-root-check-can-only-probe-one-root) |
@@ -30,7 +30,7 @@ Take the sections that match your situation, more than one if more than one fits
 | your pattern can hit text that only mentions the thing (a documented absence, a comment) | [§13](#13-a-checker-keyed-on-text-cannot-tell-a-mention-from-a-use) |
 | you compare names between two sets and are about to act on the first count | [§14](#14-a-probe-tests-detection-not-normalisation) |
 | you sweep prose for a stale phrase, or check that numbers are carried over | [§15](#15-two-sweeps-that-cannot-see-what-they-certify-the-wrap-and-the-number) |
-| you change a guard, a refusal or code that imitates another program, and must prove its verdicts and its tests | [§16](#16-a-replay-tests-a-guards-verdicts-a-mutant-tests-its-tests) |
+| you change a guard, a gate, a refusal or code that imitates another program, and must prove its verdicts and its tests | [§16](#16-a-replay-tests-a-guards-verdicts-a-mutant-tests-its-tests) |
 | a guard relies on a scope, order, count or uniqueness rule, compares lists or records, or writes a baseline | [§17](#17-every-behaviour-a-guard-relies-on-needs-a-plant-that-only-that-behaviour-catches) |
 | your scan walks files or links, parses by hand, matches by pattern or compares signatures, and reads clean | [§18](#18-more-shapes-that-read-clean-while-blind-each-needing-a-plant-of-its-own) |
 | you rebase onto a moved fixture or layout, or fix commits below the tip | [§19](#19-a-rebase-and-fixes-found-after-the-commits-are-built) |
@@ -70,9 +70,9 @@ The existing tests could not catch it because their clean fixture was the litera
 `"all findings redacted"` — a trivial non-match exercising no boundary. **There was a positive
 control and no resembling negative one.**
 
-> Applies to every redactor, linter and detector — including the ones inside our own measurement
-> instruments. This one had been corrupting the retrospective's evidence base for an unknown number
-> of runs while reporting success.
+**The repair of a checker is a fact about the language or the tool,** never a name out of the case that
+was reported. That case and a close twin of it become fixtures, and the old and the new output are
+compared on a project that did not report it.
 
 Whatever real text holds (links, code spans, tables) belongs in a text checker's clean fixture. A check
 for drive-letter paths, `[A-Za-z]:[\\/]`, passed a probe whose clean fixtures held no link, then refused
@@ -97,6 +97,8 @@ not to the pattern's. In a redaction's test, search the output for any three-cha
 planted value: 17 of 20 once stayed while all whole-value tests passed. Fire every shape of the
 program's longest list of token forms at each place that prints text somebody else wrote, and when a
 filter is given a new word shape, fire its known positives again with the new leading form in front.
+Shapes times places is a grid: write both lists down once, have a program build one small case for each
+pair, and name each wrong cell. A pair that makes no sense stands there too, with the reason.
 
 **When a whole class gets past a checker, read its clean examples before its failing ones.** A clean
 example records what somebody once decided should be silent, so it can hold the miss itself: a planted
@@ -121,7 +123,9 @@ The probe's PASS was true and irrelevant.
 **So:** ask *which function would be wrong if I misunderstood the external system*, and put the seam
 **there** — e.g. a pure `digest_surface(name, raw_items)` fed **RAW recorded payloads**, never
 records you hand-digested. A fixture whose field values you typed yourself can only confirm what you
-already believed. **State in the probe stamp which functions the fixtures actually reach.**
+already believed. **State in the probe stamp which functions the fixtures actually reach.** Save a
+captured run with neutral names and paths of the same shape in place of the machine's and the person's (a
+drive path stays one, a blank stays a blank): the checker has to say the same of both.
 
 ## 3. Two ways a fixture silently comes to agree with its author
 
@@ -198,6 +202,14 @@ did the zero mean anything.
 - **What each exemption hides today, beside its reason.** A file exempted for one known hit printed 0
   findings before and after a second, new one went into it.
 
+**A verdict over several things is an account, and it passes only when nothing is left on either side.**
+Write down for each input what it owes, then what was shown for it. What is owed and not shown fails, and
+so does what was shown and nobody owes. The number that is owed comes from outside the list under
+judgement: this kit's release checker held the changes, items and waivers of a report to such a number,
+but until 2027-01-01 not its criteria, and a trial report still passed with any one of seven of its
+eight criteria gone. A file that was read whole and holds nothing of its kind says so in words, because a
+bare 0 is also what a reader prints that understood nothing.
+
 ## 5. A tool that MATCHES source text must normalise line endings first
 
 Not only tools that write. **Measured:** a fail-before harness (revert one fix, run the
@@ -207,10 +219,7 @@ one test meant to catch it, assert it FAILS) used LF triple-quoted anchors again
 
 Nothing was wrong with the fixes or the tests. Normalising both sides took it to **9/9**.
 
-This is the CRLF trap arriving through a **verification** tool rather than an editing one, and that
-is what makes it dangerous: the output was a plausible verdict *about your own work* ("four fixes
-unproven") rather than an obvious tool error. The three passing cases proved the harness *could*
-work, which is exactly the evidence that made the four skips look real.
+The output was a plausible verdict about the work ("four fixes unproven") and no error of the tool.
 
 > **Assert that every anchor resolves BEFORE running any case.** That is the shape to build in from
 > the start, and it would have caught this immediately.
@@ -534,6 +543,11 @@ shares the guard's blind spots, and a clean run over that table proves neither h
   random probe, name the state that would refute the claim and show that the generator reaches it,
   by a run on a script made wrong on purpose that must count some: one that only damaged rows
   reported 0, and one more kind of damage gave 7 in 4,000.
+- **Change each saved case by program in ways that mean nothing, and expect the old verdict:** other line
+  ends, a paragraph wrapped anew, an unrelated section above, padded table columns, a list indented by one
+  level. That gives many new cases and asks for no new answer. A verdict that moves was right by accident,
+  or the tool wants a form that its help has to name: over two gates of this kit 8 of 52 such runs moved,
+  each from a yes to a refusal (2027-01-01).
 - **Run a new refusal over the project's own valid files, and a new tool over a real project, before
   a reader sees it.** A matcher that ignored spaces refused 88 of 400 real commits, because "reports
   entry" holds `sentry`; a test runner passed 33 tests and two readers and failed every project
@@ -554,6 +568,13 @@ shares the guard's blind spots, and a clean run over that table proves neither h
   and a planted no-op as controls; the next round's 20 mutants all died. Tests that pass on the right
   code say little here: of 40 wrong versions of four finished changes, proposed by fresh readers who had
   not seen the assertions, every test let 25 through.
+- **Take the evidence of a run that really passed away, one piece at a time.** A program leaves out a
+  line, a cell, a file, a record or an argument of the call, keeps the file times, and runs the gate on
+  each variant. Each has to be refused, or named, for its own reason. Read every one that still passes,
+  also where a count in the output moved: it is a finding, unless the piece was no evidence (a title, an
+  empty line) or the gate's help names it as a limit. Two gates of this kit with 1,125 test
+  cases of their own let three pieces go (2027-01-01): a criterion of a report, all that a reader wrote
+  beside the verdict, and a changed file that the call did not name.
 - **Give each part of a condition a mutant of its own, beside the revert of the whole change.** Drop
   each half of an `and`, widen each value test, move each boundary by one: a revert failed all 6 new
   tests while 2 of 4 part mutants survived them. Drop each normalising call too, with a plant that
@@ -737,19 +758,3 @@ is in section 15.
   only after all of them passed, rebuild each commit from the base with the file set it owns, and
   write each message from its old one the same way. Split an edit by commit for a file two commits
   touch.
-
----
-
-## Why this file is prose and not a check
-
-The seam for this whole class is `probe_checker.py`, and it carried this defect itself until it was
-repaired: it runs `--cmd` through the platform shell, and on Windows that is cmd.exe, so a
-forward-slash executable path returned a **false BLIND** — the exact mirror of the false-clean it
-exists to catch. What remains here is **fixture design**, which the
-seam cannot encode: no script can decide whether your negative fixture resembles the target closely
-enough, or whether you aimed it at the half that holds the domain semantics.
-
-Two pieces of it *are* mechanizable and are not yet built — worth doing if this class recurs:
-
-- have the probe stamp record **which functions the fixtures actually reach** (§2);
-- flag a probe whose positive fixture is a **tracked path that a fix could change** (§3 decay).

@@ -1663,16 +1663,19 @@ def test_with_no_store_the_nudge_keeps_its_retrospective_arm_and_the_readers_say
 def test_a_folder_holding_only_its_readme_is_a_store_of_no_entry(
     tmp_path: Path, ctx: _Ctx
 ) -> None:
-    """TC-104: the lint finds the store and passes, so the missing drain line is 0 entries and not
-    no store; the nudge's whole reply is the retrospective line; `buffer_table.py` exits 2. The
-    README's two example headings each draw ruling 5's note, which fails nothing."""
+    """TC-104: the lint finds the store and no entry in it, so the missing drain line is 0 entries
+    and not no store; the nudge's whole reply is the retrospective line; `buffer_table.py` exits
+    2. The README's two example headings each draw ruling 5's note, which fails nothing."""
     root = _project(tmp_path / "project", {_README: s10_texts()[_README]})
     _switch_on(root, report=False)
 
     code, out = _lint(ctx, root, "learnings")
     assert (code, out[-2:]) == (
         0,
-        ["--- learnings: 0 finding(s) ---", "LINT PASSED (0 finding(s))"],
+        [
+            "--- learnings: 0 finding(s) ---",
+            "NOTHING TO CHECK: no entry found in .ai/learnings.md or .ai/learnings/",
+        ],
     )
     assert _note_places(out[:-2]) == _s10_readme_note_places(), out
     assert _nudge(root) == [_RETRO_NONE]

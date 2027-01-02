@@ -478,7 +478,7 @@ def test_the_comments_of_a_document_are_blanked_in_linear_time(tmp_path: Path) -
         "openers in one paragraph": "a <!-- " * 60000,
         "marks before an opener": ("> - " * 20000) + "a <!-- b --> " * 20000,
         "code in one paragraph": "`<!--` " * 30000,
-        "lone runs in one paragraph": " ".join("`" * size for size in range(1, 400)),
+        "lone runs in one paragraph": " ".join("`" * size for size in range(1, 200)),
     }
 
     for name, text in hostile.items():

@@ -483,6 +483,12 @@ def parse_blocks(
     return blocks
 
 
+def holds_an_entry(text: str) -> bool:
+    """Whether the lint of a data file finds an entry in `text` to read: a `### ` heading below a
+    `## ` one, outside a fence. One above the first `## ` is a finding (`check_orphan_entries`)."""
+    return any(block.entries for block in parse_blocks(text))
+
+
 def fields_of(body: tuple[str, ...]) -> dict[str, str]:
     """Map of `**Field:**` bullet name -> the first value seen for it."""
     out: dict[str, str] = {}
@@ -797,7 +803,7 @@ _RULES_NOTE_DAYS = 28
 def _history(root: Path, *args: str) -> tuple[int, str, str]:
     """Exit code, stdout and stderr of one git call in `root`, git's messages in English."""
     done = subprocess.run(
-        [find_program("git"), *args],
+        [find_program("git"), "-c", "core.fsmonitor=", *args],
         cwd=root,
         env={**git_environment(), "LC_ALL": "C"},
         capture_output=True,
@@ -837,6 +843,7 @@ def rules_change_notes(
         code, log, _ = _history(
             root,
             "log",
+            "--no-show-signature",
             "--no-merges",
             "--diff-filter=M",
             "--name-only",
@@ -2539,10 +2546,11 @@ class AnchorResolver:
 
     def _ask(self, *args: str) -> _GitAnswer:
         """One git call in the project. What it says about a failure is fixed text: git's own
-        message can carry an absolute path, and this output is pasted into hand-offs."""
+        message can carry an absolute path, and this output is pasted into hand-offs. No file monitor
+        starts, here and in each other call: the project can name any program as one."""
         try:
             done = subprocess.run(
-                [find_program("git"), *args],
+                [find_program("git"), "-c", "core.fsmonitor=", *args],
                 cwd=self.root,
                 capture_output=True,
                 env=git_environment(),
@@ -3459,6 +3467,67 @@ def _status_finding(body: list[tuple[int, str]], where: str) -> LintFinding | No
     )
 
 
+# Where the hand-off template has a note say what it waits for, below the status line.
+_BLOCKED_ON_RE = re.compile(r"(?:[-*+# ]|\d+[.)])*blocked on\b", re.IGNORECASE)
+_LIST_ITEM_RE = re.compile(r"(?:[-*+]|\d+[.)])(?!\S)")
+_HEADING_OR_LABEL_RE = re.compile(r"#{1,6}(?!\S)|\*\*")
+# What the template leaves to fill in, in angle brackets; a link or an address in them is none.
+_UNFILLED_RE = re.compile(r"<(?![^\s<>:@]*[:@][^\s<>]*>)[A-Za-z][^<>]*>")
+
+
+def _blocked_reason(rest: str, below: Sequence[str]) -> str:
+    """What a `## Status` body gives as the reason of its `blocked`: `rest`, the text behind the
+    word, with the lines of `below` that Markdown joins to it, and the text of each `Blocked on:`
+    line with the lines that belong to that one. To an item of a list belong the lines joined to
+    it and the deeper ones, to a label or a heading all down to the next label or heading."""
+    given = [rest]
+    # Of the point that is read now: whether it gives the reason, whether it is an item of a list,
+    # and its indentation. No line is deeper than the status line: a list right below it holds the
+    # note's other points.
+    counts, item, depth = True, True, float("inf")
+    joined = True  # whether the line above is a line of text
+    for line in below:
+        text = line.strip()
+        indent = len(line) - len(line.lstrip())
+        asked = _BLOCKED_ON_RE.match(text)
+        another = _HEADING_OR_LABEL_RE.match(text) or (
+            item and (not joined or _LIST_ITEM_RE.match(text))
+        )
+        if asked is not None:
+            counts, item, depth = True, _LIST_ITEM_RE.match(text) is not None, indent
+            given.append(text[asked.end() :])
+        elif text and indent <= depth and another:
+            counts = False  # down to the next `Blocked on:` line
+        elif counts:
+            given.append(text)
+        joined = bool(text)
+    return " ".join(given)
+
+
+def _blocked_note(body: list[tuple[int, str]], where: str) -> LintFinding | None:
+    """The note for a `## Status` body that says `blocked` and gives no reason where one is looked
+    for (`_blocked_reason`), so that its reader learns that the work stopped and not what would
+    lift it; None for any other status.
+
+    `_status_finding` has passed the body, so its first line with text opens with a status word.
+    A NOTE for the count note's reason."""
+    lines = [line.expandtabs(4) for _, line in body]
+    first = next(at for at, line in enumerate(lines) if line.strip())
+    status = lines[first].strip().removeprefix(_STATUS_LABEL).lstrip()
+    # Any other status word stays in what is left, which then counts as a reason.
+    rest = status.removeprefix("**").removeprefix("blocked")
+    given = _blocked_reason(rest, lines[first + 1 :])
+    if re.search(r"\w", _UNFILLED_RE.sub(" ", given)):
+        return None
+    return LintFinding(
+        where,
+        body[first][0],
+        "NOTE: '## Status' says blocked with no reason behind the word or on a 'Blocked on:' "
+        "line: write there what the work waits for",
+        note=True,
+    )
+
+
 def lint_handoff(
     text: str,
     where: str,
@@ -3484,7 +3553,7 @@ def lint_handoff(
     and with no `root` needed (see "a count with no derivation" above), and so does a line that
     holds a clock time (see "a clock time with no derivation"), one whose time has a masked digit
     and one that leads into a temporary folder (see "a masked digit"), unless the path is one below
-    `project`.
+    `project`. So does a status `blocked` that gives no reason (`_blocked_note`).
 
     A run over several hand-offs passes one `resolver`, so git is asked once what the run asks
     once, and reads `resolver.not_checked` afterwards: a call that makes its own resolver has
@@ -3588,6 +3657,8 @@ def lint_handoff(
 
     if "Status" in sections:
         status = _status_finding(sections["Status"], where)
+        if status is None:
+            status = _blocked_note(sections["Status"], where)
         if status is not None:
             findings.append(status)
     findings.extend(_count_notes(text, where))
@@ -3764,7 +3835,15 @@ def _config_tracking(root: Path) -> str:
     (`unused_git_dir`), and tracked does where it may be that repository's (`another_git_dir`)."""
     try:
         done = subprocess.run(
-            [find_program("git"), "ls-files", "-z", "--", CODEX_CONFIG],
+            [
+                find_program("git"),
+                "-c",
+                "core.fsmonitor=",
+                "ls-files",
+                "-z",
+                "--",
+                CODEX_CONFIG,
+            ],
             cwd=root,
             capture_output=True,
             env=git_environment(),
@@ -4538,15 +4617,15 @@ def _task_slug_problem(tasks: list[tuple[int, str]]) -> str:
     return ""
 
 
-def _listing_problem(directory: Path) -> str:
-    """Why `directory` cannot be listed, or "" when it can or is not there.
+def handoff_listing_problem(root: Path) -> str:
+    """Why `.ai/handoffs/` of `root` cannot be listed, or "" when it can or is not there.
 
-    `handoff_files` reads a folder it cannot list as an empty one, which is right for the
-    lint's own walk but would make "no newer note" out of a listing that failed. A missing
-    folder holds no note, so it is no problem.
+    `handoff_files` reads a folder it cannot list as an empty one, which would make "no newer
+    note", or "no hand-off note found", out of a listing that failed. A missing folder holds no
+    note, so it is no problem.
     """
     try:
-        with os.scandir(directory):
+        with os.scandir(target_path("handoffs", root)):
             return ""
     except FileNotFoundError:
         return ""
@@ -4570,7 +4649,7 @@ def same_task_notes(text: str, path: Path, root: Path) -> SameTaskNotes:
     if not problem and day is None:
         problem = "the note's file name does not open with a YYYY-MM-DD date"
     if not problem:
-        problem = _listing_problem(target_path("handoffs", root))
+        problem = handoff_listing_problem(root)
     if problem or day is None:
         return SameTaskNotes("", line, (), folder, 0, problem)
     files = handoff_files(root)

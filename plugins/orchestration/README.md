@@ -73,7 +73,9 @@ above it that holds the file. It is read at every call:
 - **In doubt the call goes on.** When the hook cannot read the call or the session's record, it refuses
   nothing and writes one line, without a word of the call, to `.ai/tmp/hooks.log` beside the switch file, if
   that folder is there. A switch file it cannot use, and a fault of its own, come as a message to you.
-  Without `uv`, or with one too old, the gate does nothing and says nothing; Core's `hook-check` shows that.
+  Without `uv`, or with one too old or broken, the gate does nothing and says nothing. Core's `hook-check` tells
+  you: where it does not start, or names a `uv` that is too old, this gate is off too. Do not wait for an error:
+  a new session shows one in the terminal alone, and not always (Core's README, "When `uv` does not work").
 - **Which project.** Unlike Core's hooks it reads no team map. For a service whose team files stand in a
   repository beside it, and not in a folder above, put the switch file into the service.
 - **Where it was seen to work:** see the table. In an editor's chat panel it is unknown whether a

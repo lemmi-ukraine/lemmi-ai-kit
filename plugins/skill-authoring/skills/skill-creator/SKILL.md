@@ -25,6 +25,7 @@ effective in production.
 - User wants to create a new skill from scratch
 - User wants to convert an existing workflow into a skill
 - User says "create a skill", "new skill", "build a skill", "teach Claude to..."
+- User wants to change a skill that exists: Phase 5, step 8 comes before the first edit
 
 **NOTE**: If a Research Brief is provided as input, use it as source material for the
 skill content (Phase 3, Step 3). This happens when invoked by the `skill-creation-workflow`.
@@ -409,13 +410,16 @@ After creating the skill files:
    (for a skill that writes release notes, "when is the next release?"). An unrelated request shows little
 7. **Save the trigger tests** as Claude Code's own test command reads them, one folder a case: two or
    three requests that start the skill, and the near misses. Write them by "Eval Methodology" in
-   [references/skill-patterns.md](references/skill-patterns.md), which has both files of a case and the line
-   that runs them, so a later change of the description can be tried again
+   [references/skill-patterns.md](references/skill-patterns.md), which has both files of a case and the tag
+   that says what it is for, so a later change can be tried on them (step 8)
 8. **Modification rule (standing):** any later non-trivial SKILL.md edit (steps, invocation
    flags, description) re-runs the mechanical audit
    (`uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit audit-skills --project "${KIT_PROJECT_ROOT}"`;
    `KIT_CORE_PLUGIN_ROOT` and `KIT_PROJECT_ROOT` as the pack README says) plus the relevant
-   skill-reviewer steps — pipeline skills included, and keep the CLAUDE.md listing in sync
+   skill-reviewer steps — pipeline skills included, and keep the CLAUDE.md listing in sync.
+   **Cases saved by step 7 run before the edit and after it, with the same line.** Open "Before a change and after it"
+   in [references/skill-patterns.md](references/skill-patterns.md) before you touch the text: its first step copies
+   the old one. Each run costs the person money or usage, so none starts without a yes
 
 ## Output Format
 
