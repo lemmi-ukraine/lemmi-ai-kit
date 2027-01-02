@@ -11,7 +11,7 @@ Each change is one pull request, after your yes.
 
 ## What it needs
 
-Requires core 1.5.0 or newer. Claude Code installs it with this pack. On Codex, install and enable
+Requires core 1.6.0 or newer. Claude Code installs it with this pack. On Codex, install and enable
 `lemmi-ai-kit-core@lemmi` before `lemmi-ai-kit-team@lemmi`. The skills run core's commands: set `KIT_CORE_PLUGIN_ROOT` to
 core's installed folder: in Claude Code the `installPath` of the enabled `lemmi-ai-kit-core@lemmi` in `claude plugin list --json`, from the entry without `projectPath`, else from this project's;
 in Codex the path of core's `kit-setup` skill's `SKILL.md` in its list of skills, without `/skills/kit-setup/SKILL.md` at its end.

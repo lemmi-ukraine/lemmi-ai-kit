@@ -1,7 +1,7 @@
 {
   "name": "lemmi-ai-kit-team",
   "displayName": "Lemmi AI Kit Team",
-  "version": "1.5.0+codex.20270101121345",
+  "version": "1.6.0+codex.20270102055040",
   "description": "One page that shows where each task of a team stands, and shared docs that are checked against the code. Requires the core pack.",
   "author": {
     "name": "lemmi-ukraine",
@@ -25,7 +25,7 @@
   "dependencies": [
     {
       "name": "lemmi-ai-kit-core",
-      "version": ">=1.5.0"
+      "version": ">=1.6.0"
     }
   ]
 }

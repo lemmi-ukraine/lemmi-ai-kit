@@ -42,7 +42,7 @@ Optional comment cleanup and parallel work require Orchestration.
 
 ## What it needs
 
-Requires core 1.5.0 or newer. Claude Code installs it with this pack. On Codex, install and enable
+Requires core 1.6.0 or newer. Claude Code installs it with this pack. On Codex, install and enable
 `lemmi-ai-kit-core@lemmi` before `lemmi-ai-kit-operations@lemmi`. `metric-validity-check` and the self-check of
 `flow-mapping` run one of core's scripts: set `KIT_CORE_PLUGIN_ROOT` to core's installed folder: in Claude Code the `installPath` of the enabled `lemmi-ai-kit-core@lemmi` in
 `claude plugin list --json`, from the entry without `projectPath`, else from this project's; in Codex the path of
