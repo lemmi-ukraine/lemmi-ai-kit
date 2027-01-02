@@ -321,11 +321,11 @@ Start with Core, then add the packs your work needs.
 | Pack | Use it for | Requires |
 |---|---|---|
 | [Core](plugins/core/README.md) | Project and team setup, the review of plans and of finished work, which tests to run, lessons saved at each close | — |
-| [Planning](plugins/planning/README.md) | Turning an idea into a task, and a larger task into a reviewed spec before code | Core ≥ 1.5.0 |
-| [QA](plugins/qa/README.md) | Test plans, reviews of requirements and test cases, a library of screen parts, a walk through a visible change, and what a release has not verified | Core ≥ 1.5.0 |
-| [Operations](plugins/operations/README.md) | Finding a cause in logs, mapping how a flow runs, testing whether a metric means anything | Core ≥ 1.5.0 |
-| [Team](plugins/team/README.md) | One page with the status of every task of a team, and shared docs checked against the code | Core ≥ 1.5.0 |
-| [Learning](plugins/learning/README.md) | Reading past sessions for repeated mistakes, turning saved lessons into rules | Core ≥ 1.5.0 |
+| [Planning](plugins/planning/README.md) | Turning an idea into a task, and a larger task into a reviewed spec before code | Core ≥ 1.6.0 |
+| [QA](plugins/qa/README.md) | Test plans, reviews of requirements and test cases, a library of screen parts, a walk through a visible change, and what a release has not verified | Core ≥ 1.6.0 |
+| [Operations](plugins/operations/README.md) | Finding a cause in logs, mapping how a flow runs, testing whether a metric means anything | Core ≥ 1.6.0 |
+| [Team](plugins/team/README.md) | One page with the status of every task of a team, and shared docs checked against the code | Core ≥ 1.6.0 |
+| [Learning](plugins/learning/README.md) | Reading past sessions for repeated mistakes, turning saved lessons into rules | Core ≥ 1.6.0 |
 | [Orchestration](plugins/orchestration/README.md) | Splitting work among several agents, large initiatives, pull requests that build on each other, deeper code reviews | Core ≥ 1.4.0 |
 | [Research](plugins/research/README.md) | A question researched by several agents, each with its own sources | — |
 | [Skill Authoring](plugins/skill-authoring/README.md) | Creating, researching and checking skills of your own | Core ≥ 0.2.0 |

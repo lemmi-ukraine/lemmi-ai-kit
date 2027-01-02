@@ -138,7 +138,7 @@ Worth knowing, none of it a vulnerability report:
    `hook-check` names it. A test runs the guards' commands with a stand-in `uv`
    that exits 2. Where uv needs more than 10 seconds to give up, as it can with no
    network, your client stops the hook and the call goes through unchecked; on
-   Windows without Git Bash it is blocked. Up to release 1.5.0 a `uv` that started
+   Windows without Git Bash it is blocked. Up to release 1.6.0 a `uv` that started
    and found no Python, cache or configuration it could use blocked every edit and
    shell call.
    Core also bundles the third-party FFF file-search binary, which your client

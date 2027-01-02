@@ -922,7 +922,7 @@ never set the `$LASTEXITCODE` that is passed on. A `uv` that starts but cannot d
 3.11 or newer, a cache folder it cannot use and a configuration file of uv's own in your user folder that it
 cannot read each gave exit 2 when tried; a project's uv files are not read. None of this stops an edit, a
 shell call or a prompt: a test starts the commands of the guards, the README reminder and the compaction card
-in each shell with a stand-in `uv` that exits 2. Up to release 1.5.0 the guards' commands passed that 2 on,
+in each shell with a stand-in `uv` that exits 2. Up to release 1.6.0 the guards' commands passed that 2 on,
 and every edit and shell call was refused until `uv` worked.
 
 - **What is off while it lasts:** everything a hook does. The learnings guard refuses no removal of

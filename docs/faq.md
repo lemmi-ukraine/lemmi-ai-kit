@@ -469,7 +469,7 @@ the terminal shows one only if uv gives up within ten seconds
 
 **Every edit and shell call is refused, or shows the error too?** That has one of two causes:
 
-- **Core is of release 1.5.0 or older.** There the hooks refuse each of these calls while uv finds no Python.
+- **Core is of release 1.6.0 or older.** There the hooks refuse each of these calls while uv finds no Python.
   A uv that is too old shows its error at each call, and on Windows without Git Bash it stops the call. Set uv
   right and update the plugin.
 - **You are on Windows without Git Bash, with no Python 3.11 or newer and no network.** There uv can look for

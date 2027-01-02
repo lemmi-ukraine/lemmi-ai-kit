@@ -467,6 +467,25 @@ blocks.
 - **Affected workflows:** `prior-art-review`, phase 9; `extension-plan`
 - **Adopter action:** none
 
+### RELEASE: `1.6.0`
+- **What:** the release tag `1.6.0` on the merge commit of the pull request that brings this entry. The packs, the package and the tag all say `1.6.0`. It holds
+  the changes since the tag `1.5.0`, 36 pull requests, #235, #236 and #243 to #276: Core is several packs, as Planning, QA, Operations and Team leave it, the
+  retrospective and the lesson consolidation go to a new pack, Learning, and `vertical-slice` goes to the Python pack, so six packs became eleven; a small task gets
+  a short way, with a few plan lines, six checks at the close and a fresh reader only where the change carries a risk; a commit is looked through for keys and
+  private files before it is made; `change-walk` and `component-stories` are new skills for what people see; an agent runs the tests a change can reach and leaves
+  the whole suite to CI; and the closing report opens with what the person has to do.
+  `git log 1.5.0..1.6.0` lists their commits and `git diff 1.5.0 1.6.0 -- CHANGELOG.md` the entries they added. The release owner tags that
+  commit the same day, once CI's push run on it has passed at its first attempt and no tag `1.6.0` exists yet
+  ([the release standard](docs/working-on-the-kit.md#release-standard)); if the pull request is merged on a later day, this entry moves under that day first.
+- **Why:** an adopter installs a release, and 1.5.0 has neither the split packs nor the short way for small tasks; a team project raises `release` to 1.6.0
+  only once the releases page shows it ([Migrating to 1.6.0](docs/migrating-to-1.6.0.md#the-core-plugin-is-split)).
+- **Files:** `pyproject.toml`, `uv.lock` and both host manifests of each of the eleven packs take the new version. Planning, QA, Operations, Team and
+  Learning now ask for Core 1.6.0 or newer, because Core 1.5.0 still holds their skills and has no session reader in `task-learnings`: their Claude Code
+  manifests, their rows in `README.md` and in kit-setup's `references/packs-and-hosts.md`, and the READMEs of the first four say so. The release notes link
+  this file and the commits since `1.5.0`.
+- **Affected workflows:** all, on the next plugin update.
+- **Adopter action:** update every kit plugin you have together, Core first, since the five new packs refuse Core 1.5.0, get the new packs and follow [Migrating to 1.6.0](docs/migrating-to-1.6.0.md), which says what each person installs, the line to paste into `AGENTS.md` and what a team project changes; do the `Adopter action` of the entries since `1.5.0` that fit you; to move a pinned install, follow [Stay on a numbered release](docs/adoption-guide.md#stay-on-a-numbered-release), whose first step erases each pack's saved options and data
+
 ## 2027-01-01
 
 ### SKILL-MODIFIED: a search that finds nothing has to show that it can find, a count is said before the run, and a brief is written from the rules as they stand
