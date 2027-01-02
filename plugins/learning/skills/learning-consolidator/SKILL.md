@@ -293,14 +293,14 @@ For each approved promotion, execute the action (a delegated batch is accepted o
    where one can exist, not only a main-thread bullet: a rule outside the spawn prompt does not
    reach sub-agents (5 of 6 audited ones broke a 2-week-old main-thread rule), and a rule restated
    in every prompt held no better (Orchestration pack, `orchestrate`, brief contract item 8: violated 32/32 when restated, 25/27 when not).
-3. Add the rule to `AGENTS.md` at the identified location.
+3. Make the change the approved row shows: change or delete the sentence it quotes, where it stands, or else add the rule to `AGENTS.md` at the identified location.
 4. If the rule also needs a code example, check whether the installed language-conventions or architecture-patterns skill covers it. Add an example there only if the pattern is non-obvious.
 5. **Cross-reference update** — Check [references/cross-reference-targets.md](references/cross-reference-targets.md) for files that must be updated when a rule is added to the target section. Update each one.
 
 #### UPDATE_SKILL
 1. Read the target skill's `SKILL.md` and any relevant `references/` files.
 2. Identify the exact section to update.
-3. Add the new guidance — keep it concise and consistent with existing style.
+3. Make the change the approved row shows: change or delete the sentence it quotes, or else add the new guidance — keep it concise and consistent with existing style.
 4. If the SKILL.md is approaching 500 lines, move detailed content to a reference file.
 5. **Post-update validation** — After updating a skill, run a quick structural check:
    - SKILL.md still at 500 lines or fewer by `wc -l`

@@ -6,8 +6,8 @@ with or without this pack.
 
 | Skill | What it gives you |
 |---|---|
-| `session-retrospective` | the mistakes that came back over a period, read from your Claude Code sessions, and which kit skills those sessions used |
-| `learning-consolidator` | saved lessons turned into rules, skills and docs, after your yes to the plan |
+| `session-retrospective` | the mistakes that came back since the last retrospective, or over a period you name, read from your Claude Code sessions, and which kit skills those sessions used |
+| `learning-consolidator` | saved lessons turned into rules, skills and docs, after your yes to the plan; for a fault, the sentence that asked for it is changed or deleted, and a new one comes only where none covers the step |
 | `consolidation-critic` | a check that no lesson was lost and no rule says too much; the consolidation runs it |
 | `hypothesis-validator` | whether an earlier change to the rules did what was expected of it; the consolidation runs it |
 

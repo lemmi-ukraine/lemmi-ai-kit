@@ -17,6 +17,16 @@
 
 ---
 
+## 2027-01-02
+
+### [SKILL-MODIFIED] the look back starts where the last one ended, and a change to a skill first looks for the sentence behind the fault
+- **Category:** Quality
+- **Hypothesis:** With the window starting where the last recorded one ended and each run naming its window in its entry's title, we expect every day between two look backs to lie in one window only, the shared boundary day aside, while the host keeps it, and the readers of sessions that began on or before the start day to return findings that the last report does not own; and with the search for the sentence behind a fault first, we expect at least one in four of a clean-up's rows that change a skill or add a rule on conduct to change or delete a sentence.
+- **Signal:** The next three look backs on a build that carries this change whose start comes from a recorded window (a run given a range tests nothing here), each held against the window its predecessor's entry names (the days between them and the days read twice; the readers of sessions that began on or before the start day, and how many returned only findings the last report owns, against 2 of 8 slots in the run that Phase 3 item 4 cites), and the plans of the next three clean-ups (their rows that change a skill or add a rule on conduct, and how many of those change or delete a sentence), read by somebody who ran none of them.
+- **Risk:** Windows that tile shrink a weekly run to about seven days, so a mistake seen once a week may never reach two occurrences in one window; the verdict therefore names, beside the count of days, the findings the last three reports held at one occurrence. Refuted for the clean-up part if three clean-ups in a row find no such sentence; then the new step 2 and its row rule go.
+- **Status:** PENDING
+- **Changelog ref:** 2027-01-02 — the look back starts where the last one ended, and a change to a skill first looks for the sentence behind the fault
+
 ## 2026-12-31
 
 ### [SKILL-MODIFIED] the closing report opens with what the person has to do, the review follows a change to its copies and environments, and a list holds the steps that a release needs and no merge does

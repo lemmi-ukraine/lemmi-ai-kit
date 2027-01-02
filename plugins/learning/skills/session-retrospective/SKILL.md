@@ -31,7 +31,7 @@ Every claim is grounded in extractor data or a verifiable transcript quote. A pa
 
 ## Input
 
-Optional date range: `--since YYYY-MM-DD --until YYYY-MM-DD`. Default: last 14 days.
+Optional date range: `--since YYYY-MM-DD --until YYYY-MM-DD`. Default: last 14 days on a first run; after that, from the day the last recorded window ended (Phase 1, **Date default**).
 
 ---
 
@@ -93,9 +93,9 @@ uv tool run --python "~=3.11" python -B -E "${KIT_CORE_PLUGIN_ROOT}/skills/task-
   addresses by their shape only, and reads the working directory as the project root (the kit's `lint`
   command looks for `.ai` + `.git` instead): [references/extractor-output-schema.md](references/extractor-output-schema.md) § Porting.
 - **Date default:** the extractor has NO built-in default — with no `--since/--until` it processes
-  ALL history. To honor the 14-day default, THIS skill computes `--since` (today − 14 days) and
-  passes it unless the user gave a range. `--since/--until` filter on date *overlap*, not strict
-  containment. Claude Code deletes transcripts older than its `cleanupPeriodDays` setting (30 days when no settings file sets it), so when `--since` is further back, say before the run that the window cannot start earlier than that and name the setting.
+  ALL history. Unless the user gave a range, THIS skill passes as `--since` the latest second date not after today of the windows that `### ` titles of `.ai/ai-changelog.md` give beside the words session retrospective, because the changelog is the sole source of record (Phase 0); with no such title, today − 14 days. Say which, before the run and in the report. This run's own entry names its window in its title the same way (`Record the session retrospective of <since> to <until>`), today's UTC date standing for an `<until>` not given (the extractor compares UTC dates). Where the `.ai/` is a team project's (Phase 0), a service's title names its folder (`Record the session retrospective of <service folder>, <since> to <until>`), and a run reads only the titles that name its own folder, or in the team project itself those that name none.
+  `--since/--until` filter on date *overlap*, not strict
+  containment. Claude Code deletes transcripts older than its `cleanupPeriodDays` setting (30 days when no settings file sets it), so when `--since` is further back, say before the run that the window cannot start earlier than that and name the setting; the report names the days that no window read.
 
 **Verify the run** from stderr: it prints `Using session dir: …` (confirm it names THIS project's
 folder), the session count, the error-by-category line, a **`Sub-agents:`** line (total agents,
@@ -134,7 +134,7 @@ what went wrong. Read the narratives for the substantial sessions in parallel.
    toolUse ≥ 15 OR userMsgs ≥ 6; ranked by toolUse desc, transcriptBytes desc, sessionId;
    top 8). Do NOT re-rank or re-derive by hand — LLM arithmetic/sorting is a known error
    class; the list is deterministic. Log every `overCap[]` entry as "analyzed via JSON only"
-   (do not silently drop them).
+   (do not silently drop them). When `--since` falls on or before the day the last recorded window ended (Phase 1), a selected session that began on or before that day may have been read by the last run: tell its reader which findings the last report already owns (that report, or where it is gone its changelog entry), as item 4 (c) does, so the slot returns only new material; its digest gives the time of its first and last record only, so the reader cannot skip to that day.
 2. **Spawn one sub-agent per selected session, in parallel** (multiple Task calls in one message).
    Pass each the **ABSOLUTE** `transcriptPath` from the session object (a relative path would
    reproduce the path-not-found mistake this skill is meant to catch). Sub-agent prompt:

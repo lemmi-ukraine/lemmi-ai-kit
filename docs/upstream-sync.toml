@@ -560,6 +560,7 @@ note = [
     "Local override, 2026-12-30 (both hosts' skill folders): the row on project skills in Step 2's table of homes names .agents/skills beside .claude/skills. SKILL.md has as many lines as before. Re-apply on the next sync.",
     "Local override, 2026-12-30 (the rules file written once more): a `Home: tasks:` hint that holds a tracker's key or `not filed` creates no task file; the session asks whether the tracker holds the task. Re-apply on the next sync.",
     "Local override, 2026-12-30 (a trap of the project's computers): the PROMOTE_TO_README row and step 1 of its action in SKILL.md, and the criteria in references/consolidation-actions.md, send a trap of the project's computers to .ai/host-rules.md or the file the project names, with no folder asked for; the same reference compares a quirk of an API by model and day, not by the library's version alone. SKILL.md has 500 lines. Re-apply on the next sync.",
+    "Local override, 2027-01-02: references/consolidation-actions.md gives UPDATE_SKILL a step 2 that looks first, in the skill, the pages it loads and the project's AGENTS.md and rules files, for the sentence behind a fault and changes or deletes it, a new sentence coming only where none covers the step, and an installed kit skill's sentence going to PROPOSE_TO_KIT; the plan's row gives that sentence or the words no sentence covers this step, and two cases from different tasks, and a cause two cases do not show goes to the operator as a question; PROMOTE_TO_RULE sends a rule on the agent's own conduct through the same step; SKILL.md's Phase 4 step 3 of UPDATE_SKILL and step 3 of PROMOTE_TO_RULE make the change the approved row shows (line-neutral at 500). Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -1068,6 +1069,7 @@ note = [
     "Local override, 2026-12-30 (the rules file written once more): the question whether the run may commit its three files falls away where a line under Project rules lets a closing session commit its records. Re-apply on the next sync.",
     "Local override, 2026-12-31 (waves and questions): references/run-design.md takes the drift of other live sessions off a pilot's share of the usage window. Re-apply on the next sync.",
     "Local override, 2026-12-31 (the shell guard refuses a Python call that nothing feeds): references/extractor-output-schema.md names unfed-denial in the paragraph on v16 and in the row environment. Re-apply on the next sync.",
+    "Local override, 2027-01-02: with no range given the look back starts on the latest end date, not after today, of a window that a ### title of the changelog names beside the words session retrospective (14 days on a first run), says which before the run and in the report, each run names its window in its entry's title (its end today's UTC date when none was given; a service of a team project names its folder there), and a deep-read session that began on or before the last window's end gets a reader told which findings the last report owns (item 4 (c) of Phase 3 whenever --since falls on or before that day, since the digest gives the time of a session's first and last record only); references/extractor-output-schema.md and references/report-gate.md say so. Line-neutral at 500. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -1293,6 +1295,7 @@ note = [
     "Local override, 2026-12-31 (waves and questions): Step 1: the drafts of helpers are also looked for in the file that a report only points to. Re-apply on the next sync.",
     "Local override, 2026-12-31 (open faults and readers): references/learnings-format.md says that a role which one person holds is a name; scripts/extract_sessions.py knows the option --names-from of lint body. Re-apply on the next sync.",
     "Local override, 2026-12-31 (the shell guard refuses a Python call that nothing feeds): scripts/extract_sessions.py knows unfed-denial by the opening of its text (GATE_DENIAL_ANCHORS), without a new schema version. Re-apply on the next sync.",
+    "Local override, 2027-01-02: the Division of labor table gives session-retrospective's window as the days since its last recorded window, 14 on a first run; scripts/extract_sessions.py's comment on the session-scoped digest no longer calls the retrospective's corpus 14-day. Re-apply on the next sync.",
 ]
 
 [[skills]]

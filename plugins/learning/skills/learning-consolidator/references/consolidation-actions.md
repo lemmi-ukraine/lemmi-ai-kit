@@ -38,6 +38,11 @@ benefit from this rule? If it only bites inside one folder or one code site, pro
 the always-loaded surface is bloat — route it to a place-scoped home instead: a `.claude/rules/`
 file or a README (`PROMOTE_TO_README`), or a comment (`PROMOTE_TO_COMMENT`).
 
+**A rule on the agent's own conduct** (how it works, not what the code base is) first takes step 2
+of [UPDATE_SKILL](#update_skill): the sentence behind the fault may stand in `AGENTS.md`, a rules file
+or a skill. Change or delete it (an installed kit skill's sentence goes to PROPOSE_TO_KIT instead), the
+plan's row showing the same as there, and add the rule only where no sentence covers the step.
+
 **Room:** before you add a rule, run `lint instructions` (the command of the critic's C8, with
 `instructions` after `lint`). It prints how many bytes the file has left. Past the limit Codex stops
 reading, so the rules at the end are the ones it never loads: name them, and let the operator choose
@@ -149,10 +154,22 @@ Extend or refine an existing skill's instructions or references.
 
 **Process:**
 1. Identify the most relevant existing skill
-2. Determine if the update goes in SKILL.md or a reference file
-3. Keep the update concise — add a bullet, a row in a table, or a short paragraph
-4. If SKILL.md would exceed 500 lines, use a reference file
-5. Verify the update doesn't contradict existing content
+2. **Look for the sentence behind the fault first.** Read the skill that did the work (the first id
+   of the lesson's `Entity` when it names a skill, else the skill the row targets), the pages it
+   loads for that step, and the project's `AGENTS.md` and its rules files, and find the sentence
+   that asks for what people corrected or undid. Change or delete that sentence; a new one comes
+   only where none covers the step. Where that sentence is an installed kit skill's text, the row
+   becomes PROPOSE_TO_KIT, its Proposed change the sentence's new words. The plan's row gives in its
+   Rationale the sentence (its file, line and words) or the words "no sentence covers this step",
+   and two cases from different tasks that lead to it, each a lesson's key or a session id. A likely
+   cause that two such cases do not show goes to the operator as a question in that row, and nothing
+   is changed on it without an answer. A lesson about the code base, not about how the agent works,
+   skips this step.
+3. Determine if the update goes in SKILL.md or a reference file
+4. Keep the update concise — the changed sentence of step 2, or a bullet, a row in a table, or a
+   short paragraph
+5. If SKILL.md would exceed 500 lines, use a reference file
+6. Verify the update doesn't contradict existing content
 
 ### PROPOSE_TO_KIT
 

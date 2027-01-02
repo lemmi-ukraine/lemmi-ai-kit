@@ -61,7 +61,7 @@ Otherwise the moment the writing starts silently decides the corpus.
 
 Asserts the date's `.ai/ai-changelog.md` entry is reachable from `HEAD` — not merely present on
 disk — and that it is this run's: a `### ` title under the date's `## ` heading names the
-session retrospective ("Record the session retrospective of <window>"; an entry about the
+session retrospective ("Record the session retrospective of <since> to <until>": the skill asks for the window, which the next run's start reads, and the gate checks only the two words; an entry about the
 `session-retrospective` skill does not count), because any same-day heading used to pass, so another session's entry of the same
 day stood in for this run's record. Unless `--proposals-only` says the run applied nothing, it also
 asserts that a companion hypothesis

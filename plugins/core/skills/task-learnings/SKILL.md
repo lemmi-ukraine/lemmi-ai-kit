@@ -225,7 +225,7 @@ run items 1 to 9. **A clean session is a valid result, not a skipped step.**
 
 | Step 0 (here) | `session-retrospective` |
 |---|---|
-| ONE task: this session at a hand-off, its whole chain at the close | ~14-day window, ~weekly cadence |
+| ONE task: this session at a hand-off, its whole chain at the close | the days since its last recorded window (14 on a first run), ~weekly cadence |
 | ≥2 occurrences **within this task's sessions** | ≥2 occurrences **across sessions** of any task |
 | ≤2 entries into the tracked store | full report, gitignored |
 

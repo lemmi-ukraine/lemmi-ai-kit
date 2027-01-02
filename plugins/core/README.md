@@ -367,7 +367,7 @@ real day, dates a report, and the newest date wins; the modification time is nev
 copy or a checkout gives every file one. Any other name is ignored, a dated one too (a kit report a
 consumer project sent, or the skill's own `{date}-kit-report.md`), and a date in the future counts
 as today. The arm
-speaks when the newest report is 14 days old or more (or as old as the setting `remind-retrospective` says), the default window of `session-retrospective`,
+speaks when the newest report is 14 days old or more (or as old as the setting `remind-retrospective` says), the window `session-retrospective` reads on a first run,
 and a test fails when the hook or this section disagrees with it. A folder that is missing, empty or
 without such a name counts as no report. A folder it cannot list (the path is a file, for example)
 is named, `retrospective not dated: .ai/retrospectives cannot be read`, and costs this arm alone.
