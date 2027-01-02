@@ -434,7 +434,7 @@ for thousands of commits and says on the way how far it is, so start it in the b
 uv run --no-project --directory "${KIT_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit leak-check --history --project "<absolute project root>"
 ```
 
-It names each file and kind once, with the oldest commit. Report that list, and never open such a line or repeat it.
+It names each key once for each file, with the oldest commit. Report that list, and never open such a line or repeat it.
 The owner of a real key replaces it now, and after that an old commit may stay. Exit 2 names what it could not read.
 
 ## Workspace mode

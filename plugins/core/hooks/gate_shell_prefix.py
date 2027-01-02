@@ -305,17 +305,19 @@ ALLOWED piped-to-a-program: `pytest | python count.py` ends in a program with an
 ALLOWED piped-through-another: `pytest | ts | tail`. Only the command right before the filter is looked at.
 ALLOWED piped-group: `(ls; pytest) | tail`, and the same for braces, a loop or an `if` before the pipe.
 ALLOWED skipped-other-command: `git merge --no-verify`, and the same for `am` and `rebase`; an alias, as in
-  `git ci -n`; `git commit-tree`, which runs no hook at all; and a commit in a string that `bash -c` or
-  `eval` runs.
+  `git ci -n`; `git commit-tree`, which runs no hook at all; and a commit in a string that `bash -c`, `eval`,
+  `iex`, `cmd /c` or `Start-Process` runs, or behind a program that is not in the list above (`stdbuf`).
 ALLOWED skipped-by-a-switch: the variable of a hook manager (`HUSKY=0`, `SKIP=...`), which only the
   assignment rule refuses, and only as the first word; `git config core.hooksPath <folder>`, in the same
-  call or an earlier one; and the same setting out of a variable (`--config-env`, `GIT_CONFIG_COUNT`).
+  call or an earlier one; the same setting out of a variable (`--config-env`, `GIT_CONFIG_COUNT`); and the
+  option itself out of a variable, an array or braces (`git commit $o`, `git @o`, `git commit {-n,-m,x}`).
 ALLOWED skipped-folder-not-known: after a `cd` in the same call the folder before it is asked, `git -C "$dir"`
   names a folder that is not known here, and `--git-dir` is not read. On Windows a folder on another
-  computer that the call names is not opened, because nobody has allowed the call yet.
+  computer that the call or the repository's own files name is not opened, because nobody has allowed the
+  call yet.
 ALLOWED skipped-hook-not-seen: a hook that newer gits read from their settings (`hook.<name>.command`), and a
-  hooks folder that is named in the person's global settings, in an included file or in the settings of one
-  worktree only.
+  hooks folder that is named in the person's global settings, in an included file, in the settings of one
+  worktree only, or on a line that also holds a comment or the name of its section.
 
 REFUSED meant-modifier: `echo $file:t` is a correct zsh command. From the text it cannot be told from
   a path that begins with the letter, and the denial names the spelling that is told: `${file:t}`,
@@ -1697,7 +1699,17 @@ _SHOWS_NOTHING = frozenset(
         "-quiet",
     ]
 )
-_GIT_OPTIONS_WITH_ARGUMENT = frozenset({"-C", "-c", "--git-dir", "--work-tree"})
+_GIT_OPTIONS_WITH_ARGUMENT = frozenset(
+    {
+        "-C",
+        "-c",
+        "--git-dir",
+        "--work-tree",
+        "--namespace",
+        "--attr-source",
+        "--config-env",
+    }
+)
 _WINDOWS_STORE = "windows.security.credentials.passwordvault"
 
 
@@ -1981,7 +1993,7 @@ _HOOKS_PATH = re.compile(
     r"^[ \t]*hookspath[ \t]*=([^\r\n]*)", re.IGNORECASE | re.MULTILINE
 )
 _SETTINGS_BYTES = 1024 * 1024
-_GIT_BASH_DRIVE = re.compile(r"/([A-Za-z])(?=/|\Z)")
+_GIT_BASH_DRIVE = re.compile(r"\A/([A-Za-z])(?=/|\Z)")
 # A folder on another computer. Windows hands it the person's name and a proof of the password when it is opened,
 # and this hook runs before anybody has allowed the call.
 _ELSEWHERE = re.compile(r"[/\\]{2}")
@@ -2005,6 +2017,12 @@ def _has_no_verify(words: list[str], commit: bool) -> bool:
     return False
 
 
+def _leads_elsewhere(path: str, top: str) -> bool:
+    """Whether `path` lies on another computer although the repository at `top` does not."""
+    here = _ELSEWHERE.match(top) is None
+    return os.name == "nt" and here and _ELSEWHERE.match(path) is not None
+
+
 def _hooks_folder(folder: str) -> tuple[str, str] | None:
     """The top of the repository that holds `folder`, and the folder in which git looks for its hooks; None
     when it cannot be told. A linked worktree and a submodule have a file `.git` that leads to the git folder."""
@@ -2021,16 +2039,21 @@ def _hooks_folder(folder: str) -> tuple[str, str] | None:
             return None
         named = pointer.removeprefix(_KP_POINTER).rstrip(b"\r\n")
         git = os.path.join(top, os.fsdecode(named))
+        if _leads_elsewhere(git, top):
+            return None
         shared = os.path.join(git, "commondir")
         if os.path.isfile(shared):
             held = _kp_bytes(shared, _KP_POINTER_BYTES) or b""
             git = os.path.join(git, os.fsdecode(held.rstrip(b"\r\n")))
+            if _leads_elsewhere(git, top):
+                return None
     settings = _kp_bytes(os.path.join(git, "config"), _SETTINGS_BYTES) or b""
     paths = _HOOKS_PATH.findall(settings.decode("utf-8", errors="replace"))
     if not paths:
         return top, os.path.join(git, "hooks")
     path = paths[-1].strip().strip('"').replace("\\\\", "\\")
-    return top, os.path.join(top, os.path.expanduser(path))
+    place = os.path.join(top, os.path.expanduser(path))
+    return None if _leads_elsewhere(place, top) else (top, place)
 
 
 def _skipped_hooks(command: _Command, start: str) -> list[str]:

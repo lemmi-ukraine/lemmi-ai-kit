@@ -493,17 +493,20 @@ git fetch --all --tags
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit leak-check --history --project "<absolute project root>"
 ```
 
-The second one reads every commit that a branch or a tag holds, the first ones too, and names each file and kind of
-key, with the oldest commit that holds it, never the key. It says on the way how far it is: 4,200 commits took eight
-minutes on one busy computer.
+The second one reads every commit that a branch or a tag holds, the first ones too, and names each key once for each
+file, with the oldest commit that holds it, never the key itself. It says on the way how far it is: 4,200 commits took
+eight minutes on one busy computer.
 
+- **A line that begins with `not looked at:`** comes first: no answer is clean beside it. A clone that was made with
+  `--depth` or `--single-branch` fetches one branch, and `git fetch --all` does not bring the others; the line names
+  the commands that do. Then look again.
 - **After a hit** the owner of the key replaces it, before anything else. Then the old commit can stay: once a secret
   can no longer be used, GitHub says, "you generally don't need to rewrite repository history"
   ([removing sensitive data](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository),
   read on 2027-01-01).
-- **It does not see** a key in a form that it does not know, such as a plain password; a commit that only the host
-  still has, such as one of a closed pull request; the text of issues and comments; and the logs of old workflow
-  runs, which everybody can read from then on
+- **It does not see** a key in a form that it does not know, such as a plain password; the message of a tag itself; a
+  commit that only the host still has, such as one of a closed pull request; the text of issues, comments and releases;
+  and the logs of old workflow runs, which everybody can read from then on
   ([GitHub's page](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/setting-repository-visibility),
   read the same day).
 

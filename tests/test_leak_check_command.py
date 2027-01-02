@@ -1134,27 +1134,51 @@ def test_a_look_through_the_history_says_how_far_it_is(
     assert "1 found in 5 commits of huts (5 versions of files" in looked.out
 
 
-def test_a_history_names_each_file_and_kind_once_and_leaves_none_out(
+def test_a_history_names_each_key_of_a_file_once_and_leaves_none_out(
     huts: Repository,
 ) -> None:
-    """A test with made-up keys shows them in many commits, and a list that is cut hides the one that is real."""
+    """A test with made-up keys shows them in many commits, and a list that is cut hides the one that is real.
+    So does a line that stands for another key too: whoever replaces the first one leaves the others."""
     third = _run(36, "Lm8Vb3")
     huts.planted.append(third)
     for name in range(41):
         huts.write(f"{name}.md", f"{_TOKEN}\n")
     first = huts.commit("many pages")
     huts.write("0.md", f"{_TOKEN}\n{_OTHER}\n{_address(_PASSWORD)}\n")
-    huts.commit("two more on one of them")
+    second = huts.commit("two more on one of them")
     huts.write("0.md", "gh" + f"p_{third}\n")
-    last = huts.commit("another one")
+    another = huts.commit("another one")
+    huts.write("0.md", f"{_TOKEN}\n")
+    last = huts.commit("the first one again")
     looked = huts.look("--history")
-    assert len(looked.found) == 42
+    assert len(looked.found) == 44
     assert looked.found[0] == (
-        f"{first[:10]} 0.md:1: {_TOKEN_SAID}, and 2 more, the last in {last[:10]}"
+        f"{first[:10]} 0.md:1: {_TOKEN_SAID}, and 1 more, the last in {last[:10]}"
     )
-    assert "0.md:3: holds an http or https URL" in looked.found[41]
-    assert "44 found in 4 commits of huts" in looked.out
+    assert looked.found[41:] == [
+        f"{second[:10]} 0.md:2: {_TOKEN_SAID}",
+        looked.found[42],
+        f"{another[:10]} 0.md:1: {_TOKEN_SAID}",
+    ]
+    assert "0.md:3: holds an http or https URL" in looked.found[42]
+    assert "45 found in 5 commits of huts" in looked.out
     assert "placeholder" not in looked.out, "an old commit is not written anew"
+
+
+def test_a_history_names_the_keys_of_two_messages_and_of_two_names_apart(
+    huts: Repository,
+) -> None:
+    """A message has no name of its own, and two names with a key in them are shown alike."""
+    held: list[str] = []
+    for number, key in enumerate((_TOKEN, _OTHER)):
+        huts.write(f"{number}.md", f"{number}\n")
+        held.append(f"{huts.commit(f'used {key} here')[:10]} its message:1")
+        huts.write(f"{key}.md", "a page\n")
+        held.append(f"{huts.commit('a page')[:10]} [GitHub token].md")
+    looked = huts.look("--history")
+    named = [line.partition(": ")[0] for line in looked.out.splitlines()[:5]]
+    assert sorted(named[:4]) == sorted(held), looked.out
+    assert named[4].startswith("4 found in 5 commits of huts")
 
 
 def _lose(huts: Repository, place: str) -> None:
@@ -1199,6 +1223,34 @@ def test_a_shallow_clone_is_no_clean_history(huts: Repository, tmp_path: Path) -
     assert "nothing found" not in looked.out
     huts.git("-C", str(shallow), "fetch", "-q", "--unshallow")
     assert huts.look("--history", project=shallow).code == 1
+
+
+@pytest.mark.parametrize("option", ["--depth=1", "--single-branch"])
+def test_a_clone_that_fetches_one_branch_is_no_clean_history(
+    option: str, huts: Repository, tmp_path: Path
+) -> None:
+    """`--depth` leaves such a clone too, and what makes it whole again brings the one branch alone."""
+    huts.git("switch", "-q", "-c", "theirs")
+    huts.write("theirs.md", f"{_TOKEN}\n")
+    held = huts.commit("a key on the branch of somebody else")
+    huts.git("switch", "-q", "main")
+    clone = tmp_path / "clone"
+    huts.git("clone", "-q", option, huts.folder.as_uri(), str(clone))
+    if option == "--depth=1":
+        huts.git("-C", str(clone), "fetch", "-q", "--unshallow")
+    huts.git("-C", str(clone), "fetch", "-q", "--all", "--tags")
+    looked = huts.look("--history", project=clone)
+    assert (looked.code, looked.found) == (2, [])
+    assert "nothing found" not in looked.out
+    way = 'git remote set-branches origin "*", then git fetch origin'
+    assert (
+        f"not looked at: the branches of the remote origin that this clone does not fetch ({way}"
+        in looked.out
+    )
+    huts.git("-C", str(clone), "remote", "set-branches", "origin", "*")
+    huts.git("-C", str(clone), "fetch", "-q", "origin")
+    looked = huts.look("--history", project=clone)
+    assert (looked.code, _places(looked)) == (1, [f"{held[:10]} theirs.md:1"])
 
 
 def test_a_repository_without_a_commit_has_no_clean_history(

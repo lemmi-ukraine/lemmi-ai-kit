@@ -147,10 +147,11 @@ contacts a remote.
 
 `leak-check` has a third way to name what it reads beside the two in its row: `--history`, every commit that a
 branch or a tag holds and the one that `HEAD` stands on, other people's branches as last fetched. It reads 200 at a
-time and says on stderr after each step how far it is; the report comes at the end, uncut, one line for each file and
-kind with the oldest commit that holds it. A step that git does not answer, and the older part of a shallow clone, are
-named as not looked at (exit 2, or 1 beside a finding). It reads neither
-the stash nor what the host alone still has, such as the commits of a closed pull request. In all three ways a line
+time and says on stderr after each step how far it is; the report comes at the end, uncut, one line for each key in
+each file with the oldest commit that holds it. A step that git does not answer, the older part of a shallow clone, and
+the branches of a remote that the clone does not fetch are named as not looked at (exit 2, or 1 beside a finding). It
+reads neither the stash, nor the message of a tag itself, nor what the host alone still has, such as the commits of a
+closed pull request. In all three ways a line
 that begins with `note:` names characters that nobody sees in a file that agents look for by its name (`_FOLLOWED` in
 `commit_keys.py`), but for those that honest text holds (`_is_ordinary`); it changes no exit code. An address whose
 password is as a whole a placeholder passes, and the verdict says how many did and where the first one stands.

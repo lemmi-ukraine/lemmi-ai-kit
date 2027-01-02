@@ -351,6 +351,7 @@ note = [
     "Local override, 2026-12-30 (which folder the plugin root is): the look before a commit says that CLAUDE_PLUGIN_ROOT is Core's installed folder and what to write where the shell does not know the name. Re-apply on the next sync.",
     "Local override, 2026-12-31 (a merge in the look): what comes from the other branch of a merge that is not committed yet is no hit and is never taken out; after a hit in a file that the other branch has too, with nobody to ask, nothing is committed; and the two lists of commits that are made already run git log with -c, so that they name what a merge commit adds itself. Re-apply on the next sync.",
     "Local override, 2027-01-01 (hidden characters and made-up keys): question 2 of the look at what is staged says what a line that begins with note: is, characters that nobody sees in a file that agents follow, and that the person is shown it before the commit; After a hit says to join a key that is made up for a test from two parts. Re-apply on the next sync.",
+    "Local override, 2027-01-02 (keys in a history): the look over commits that are made names each key once for each file, and a file with hidden characters stays out of the commit when nobody can be asked. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -885,6 +886,7 @@ note = [
     "Local override, 2027-01-02 (how the result is seen): the Output Format of references/full-review.md has a line of its own on how the person sees the result themselves, and on what still runs with the way to stop it. Re-apply on the next sync.",
     "Local override, 2027-01-02 (the code around a call to a model): step 7c-extra of references/full-review.md starts for changed code of a call to a model too, and leads from there to references/prompt-review.md. Re-apply on the next sync.",
     "Local override, 2027-01-02 (the planted faults that an author calls harmless): note 2a of references/fix-rounds.md gives the reader the list of the surviving faults that the author calls harmless, each with its reason, and has the reader settle each by a command. Re-apply on the next sync.",
+    "Local override, 2027-01-02 (the first page, two words back): a review's link and verdict go into the report file, and only the person or a project rule asks for a commit or a push. Re-apply on the next sync.",
 ]
 
 [[skills]]

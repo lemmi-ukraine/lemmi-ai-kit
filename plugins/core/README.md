@@ -314,8 +314,8 @@ argument, a commit message, a comment, a heredoc that no interpreter reads.
   says to repair what they report or, where that is not the session's to repair, to leave the commit undone and
   tell the person, who can skip a hook in a terminal of their own. The guard reads the repository's own files
   for that and starts no program. It does not see a hooks folder that only the person's global settings name, a
-  hook manager that is switched off by a variable (`HUSKY=0`), an alias, or another command such as
-  `git merge`. No case of a skipped hook is on record here; the option is there for a project whose hooks matter.
+  hook manager that is switched off by a variable (`HUSKY=0`), the option out of a variable, an alias, a commit in a
+  string that another program runs, or another command such as `git merge`. No case of a skipped hook is on record here; the option is there for a project whose hooks matter.
 
 A command that holds a `case` is not read by the four.
 
@@ -355,7 +355,9 @@ Taken apart, just as roughly, by the medians of the differences within a round: 
 measured. Linux: not measured.
 
 [The log below](#the-log-of-the-two-guards) came after this table. Reading and writing it takes 1 to 3 ms of a
-shell call and nothing of an edit that passes. Measured on the same busy computer with each script started 30
+shell call and nothing of an edit that passes. In a repository without a `.ai/` of its own beside hundreds of others
+the learnings guard now looks for the project of a shell call too, for a tenth of a second, while the shell-prefix hook
+does the same beside it, as before. Measured on the same busy computer with each script started 30
 times before and after, the whole start takes as long as it did (0.29 s and 0.40 s without the shell and `uv`).
 
 These times are a record and no limit. What a test holds is how many modules one start of each hook loads,

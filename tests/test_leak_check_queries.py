@@ -118,6 +118,10 @@ HOST = "https://h.example.test"
         pytest.param(f"{HOST}/?token=${{TOKEN-{VALUE}}}", id="a default, no colon"),
         pytest.param(f"{HOST}/?token=${{TOKEN:={VALUE}}}", id="a default that is set"),
         pytest.param(f"{HOST}/?token=${{A:-${{B:-{VALUE}}}}}", id="a second default"),
+        pytest.param(
+            f"{HOST}/?token=${{A:-${{B:-${{C:-${{D:-{VALUE}}}}}}}}}",
+            id="a default that stands deeper than the look goes",
+        ),
         # What opens a group of `sed` or ends a JavaScript expression hides no value by itself.
         pytest.param(f"{HOST}/?password=\\({VALUE}", id="behind a group of sed"),
         pytest.param(f"{HOST}/?password=$/{VALUE}", id="behind a dollar and a slash"),

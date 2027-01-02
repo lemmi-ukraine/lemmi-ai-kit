@@ -89,6 +89,10 @@ _IN_THE_HISTORY = (
     "that was pushed can stay as it is."
 )
 _SHALLOW = "the commits before the oldest one here, because this clone is shallow (git fetch --unshallow brings them)"
+# What `git clone` writes there without `--depth` and `--single-branch`, and for a mirror.
+_EVERY_BRANCH = frozenset(("refs/heads/*", "refs/*"))
+# The name of a remote that a line can put into a command, where a shell reads nothing in it.
+_PLAIN_NAME = re.compile(r"(?!-)[\w.-]+")
 _TOO_LARGE = f"it has more than {MOST_BYTES // 1_000_000} MB"
 _IN_CONFLICT = "its merge conflict is not solved"
 _KEPT_BY_LFS = "git-lfs keeps its content outside the commit"
@@ -272,15 +276,16 @@ def _judged(content: bytes, followed: bool = False) -> _Content:
 
 def _new_keys(
     held: _Content, older: Iterable[_Content] = ()
-) -> Iterable[tuple[int, str]]:
-    """The line and the reason of each key in `held` whose lines none of the `older` contents held. In a
-    content that is no text all are new, and the line is 0, since a number leads nobody to the place."""
+) -> dict[tuple[int, str], int]:
+    """The line and the reason of each key in `held` whose lines none of the `older` contents held, with the
+    number of these lines (`leak_check.Place.lines`). In a content that is no text all are new, and the line is
+    0, since a number leads nobody to the place."""
     if not held.is_text:
-        return dict.fromkeys((0, key.reason) for key in held.keys)
+        return {(0, key.reason): key.lines for key in held.keys}
     known = {key.lines for each in older for key in each.keys}
-    return dict.fromkeys(
-        (key.line, key.reason) for key in held.keys if key.lines not in known
-    )
+    return {
+        (key.line, key.reason): key.lines for key in held.keys if key.lines not in known
+    }
 
 
 # --- characters that nobody sees ------------------------------------------------------------------
@@ -374,13 +379,15 @@ def _unseen_said(signs: str) -> str:
 
 class _Found(NamedTuple):
     """One finding: its commit, empty for what is staged, the file or the text that holds it, the line as it
-    is printed, what it is refused for, and the way out."""
+    is printed, what it is refused for, the way out, and a number that is the same for the same lines, or for
+    the same name."""
 
     commit: str
     file: str
     line: str
     why: str
     way: str
+    lines: int
 
 
 def _name_findings(change: _Change) -> Iterator[_Found]:
@@ -392,10 +399,12 @@ def _name_findings(change: _Change) -> Iterator[_Found]:
     if why is not None:
         example = leak_check.masked_name(PurePosixPath(change.path).name)
         way = f"; keep it out of the commit, or name it {example}.example when it holds nothing secret"
-        yield _Found(change.commit, shown, "", why, way)
+        yield _Found(change.commit, shown, "", why, way, hash(change.path))
     for reason in leak_check.name_reasons(change.path):
         way = "; give it another name"
-        yield _Found(change.commit, shown, "", f"its name {reason}", way)
+        yield _Found(
+            change.commit, shown, "", f"its name {reason}", way, hash(change.path)
+        )
 
 
 # --- what git lists and holds ---------------------------------------------------------------------
@@ -544,10 +553,10 @@ class _Report:
     ) -> None:
         """What is new in `held`, the content of `file` in `commit`, beside its `older` versions."""
         place = f"{_short(commit)}{file}"
-        for line, reason in _new_keys(held, older):
+        for (line, reason), lines in _new_keys(held, older).items():
             where = f":{line}" if line else " (not a text file)"
             way = leak_check.way_out(reason)
-            self.found.append(_Found(commit, file, where, reason, way))
+            self.found.append(_Found(commit, file, where, reason, way, lines))
         known = {each.lines for one in older for each in one.passed}
         new = [each for each in held.passed if each.lines not in known]
         self.passed += [f"{place}:{each.line}" for each in new]
@@ -610,13 +619,15 @@ class _Report:
         return self._ended(_cut(found), read, way, f"{len(self.unread)} of {read}")
 
     def look_back(self, read: str, way: str) -> Look:
-        """`look` for a whole history: a line for each file and kind, with the oldest commit, because a test
-        with made-up keys shows them in many commits. None is cut: nobody asks for minutes again to see it."""
-        held: dict[tuple[str, str], list[_Found]] = {}
+        """`look` for a whole history: a line for each file and key, with the oldest commit, because a test
+        with made-up keys shows them in many commits. Another key in the same file, or in the message of another
+        commit, has a line of its own: each of them has to be replaced. None is cut: nobody asks for minutes
+        again to see it."""
+        held: dict[tuple[str, str, int], list[_Found]] = {}
         for each in self.found:
-            held.setdefault((each.file, each.why), []).append(each)
+            held.setdefault((each.file, each.why, each.lines), []).append(each)
         found: list[str] = []
-        for (file, why), (first, *more) in held.items():
+        for (file, why, _), (first, *more) in held.items():
             last = f"the last in {more[-1].commit[:10]}" if more else ""
             others = f", and {len(more)} more, {last}" if more else ""
             found.append(f"{_short(first.commit)}{file}{first.line}: {why}{others}")
@@ -731,6 +742,27 @@ def _commits_said(top: Path, ids: Sequence[str], read: int) -> str:
     return f"{_count(len(ids), 'commit')} of {top.name} ({_count(read, 'version')} of files, and each message)"
 
 
+def _not_fetched(top: Path) -> list[str]:
+    """A line for each remote of which this clone fetches some branches only, as `git clone --depth` and
+    `--single-branch` leave it: no `git fetch` brings the others, `--all` and `--unshallow` neither."""
+    try:
+        out = _git(top, "config", "-z", "--get-regexp", r"^remote\..*\.fetch$")
+    except _GitFailed:
+        return []  # there is no such line
+    asked: dict[str, set[str]] = {}
+    for row in out.decode("utf-8", "replace").split("\0")[:-1]:
+        key, _, spec = row.partition("\n")
+        name = key.removeprefix("remote.").removesuffix(".fetch")
+        asked.setdefault(name, set()).add(spec.lstrip("+").partition(":")[0])
+    some = [name for name, got in asked.items() if got.isdisjoint(_EVERY_BRANCH)]
+    shown = (name if _PLAIN_NAME.fullmatch(name) else "<its name>" for name in some)
+    return [
+        f"the branches of the remote {name} that this clone does not fetch (git remote set-branches {name} "
+        f'"*", then git fetch {name}, brings them)'
+        for name in shown
+    ]
+
+
 def _look_at_the_history(top: Path, say: Callable[[str], None]) -> Look:
     """Step by step, since thousands of commits take minutes: one that git does not answer is named, and the
     others count all the same."""
@@ -746,6 +778,7 @@ def _look_at_the_history(top: Path, say: Callable[[str], None]) -> Look:
     report = _Report()
     if _git(top, "rev-parse", "--is-shallow-repository").strip() == b"true":
         report.unread.append(_SHALLOW)
+    report.unread += _not_fetched(top)
     read = 0
     for start in range(0, len(ids), _STEP):
         step = ids[start : start + _STEP]

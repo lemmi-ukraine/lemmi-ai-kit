@@ -1437,8 +1437,8 @@ def _build_parser() -> argparse.ArgumentParser:
         help=(
             "read every commit that a branch or a tag here holds, the first ones too, those of other "
             "people's branches as last fetched; thousands of them take minutes, and a line on stderr "
-            "says how far it is. Not read: the stash, and what the host alone still has, such as the "
-            "commits of a closed pull request"
+            "says how far it is. Not read: the stash, the message of a tag itself, and what the host "
+            "alone still has, such as the commits of a closed pull request"
         ),
     )
     which_commits.add_argument(

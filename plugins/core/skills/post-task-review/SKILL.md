@@ -72,7 +72,7 @@ Owed only for:
 - Its size: more than 100 lines outside tests, or nothing but tests.
 
 The closing command knows only names and size: a reader it asks for is owed, and so is one it misses. Somebody else's written pull request review
-counts: link and verdict go into the report. One is promised? `Waiting for: <who>` there, and no agent.
+counts: link and verdict go into the report file. One is promised? `Waiting for: <who>` there, and no agent.
 
 Start one agent with no part in the work. Fill in this message with whole paths and send it alone, without your opinion:
 
@@ -101,5 +101,5 @@ Committed? [Look for keys](../commit-message/SKILL.md#commits-that-are-made-alre
 Give `--base` when it counted others' work, or part of the task is on the default branch. Several repositories: one `--repo <folder> --paths <files>
 [--base <commit>]` each. The whole report, in this order: what the person has to do; the closing lines as printed, never your own; the plan lines, also
 where you started at once; the six answers. Do what is owed, then run it again. A `Size:` line stays: the full review's report answers it.
-An uncommitted file makes the last line `no`: commit or push only when the person or a rule asks. Nothing printed? Write `Close state unknown:`
+An uncommitted file makes the last line `no`: commit or push only when the person or a project rule asks. Nothing printed? Write `Close state unknown:`
 and the error's first line.

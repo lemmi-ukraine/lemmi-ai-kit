@@ -196,6 +196,39 @@ def test_a_guard_that_fails_is_noted_with_the_kind_of_its_error(
     assert "private" not in "\n".join(_log(project))
 
 
+@pytest.mark.parametrize("guard", _GUARDS)
+def test_a_log_that_cannot_be_written_changes_no_answer(
+    guard: str, say: Say, project: Path
+) -> None:
+    """Of both guards at once: their lines for the log are held equal, so a fault there is in both."""
+    log = _write(project, "tmp/hooks.log", "an old line\n")
+    log.chmod(0o444)
+    try:
+        assert say(guard, project) == ""
+        assert _is_refused(say(guard, project, _REFUSED[guard][0]))
+    finally:
+        log.chmod(0o644)
+
+
+@pytest.mark.parametrize("guard", _GUARDS)
+def test_the_answer_is_out_before_the_log_is_touched(
+    guard: str,
+    say: Say,
+    project: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A folder that hangs, or anything else that ends the script there, must not cost the refusal."""
+    source = (_HOOKS / f"{guard}.py").read_text(encoding="utf-8")
+    ending = '\n\nif __name__ == "__main__":\n'
+    fault = "\n\ndef leave_a_line(_: object) -> None:\n    raise SystemExit(3)\n"
+    broken = tmp_path / f"{guard}.py"
+    broken.write_text(source.replace(ending, fault + ending), encoding="utf-8")
+    with pytest.raises(SystemExit):
+        say(broken, project, _REFUSED[guard][0])
+    assert _is_refused(capsys.readouterr().out)
+
+
 def test_an_edit_that_passes_leaves_no_line_and_a_refused_one_does(
     say: Say, project: Path
 ) -> None:
@@ -379,6 +412,7 @@ def test_a_guard_that_is_no_longer_called_shows_a_last_call_days_back(
         f"{_days_ago(0.05)} gate_agent_launch: not checked, refused twice",
         f"{_days_ago(0.05)} {_DRAIN}: let thr{_days_ago(0.05)} {_PREFIX}: refused",
         f"9999-99-99T99:99:99Z {_DRAIN}: let through, {rest}",
+        f"{_days_ago(-3)} {_DRAIN}: let through, {rest}",
     ]
     before = [
         f"{old} {_DRAIN}: refused, {rest}",

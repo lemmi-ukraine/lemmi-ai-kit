@@ -5921,6 +5921,13 @@ _SKIP_ROWS: list[Row] = [
         "skip",
         "",
     ),
+    (
+        "a commit, the setting twice",
+        "Bash",
+        "git -c core.hooksPath=.git/hooks -c core.hooksPath=/dev/null commit -m x",
+        "skip",
+        "",
+    ),
     ("a push, the long option", "Bash", "git push --no-verify", "skip", ""),
     (
         "a push, behind its words",
@@ -5949,6 +5956,13 @@ _SKIP_ROWS: list[Row] = [
         "",
     ),
     ("a linked worktree", "Bash", "git -C {worktree} commit -n -m x", "skip", ""),
+    (
+        "a commit, an option of git with a value before it",
+        "Bash",
+        "git --namespace a --attr-source HEAD commit -n -m x",
+        "skip",
+        "",
+    ),
     (
         "a hooks folder in the settings",
         "Bash",
@@ -6054,6 +6068,27 @@ _SKIP_ROWS: list[Row] = [
         'bash -c "git commit -n -m x"',
         "allow",
         "allowed:skipped-other-command",
+    ),
+    (
+        "PowerShell a commit in a string",
+        "PowerShell",
+        'cmd /c "git commit -n -m x"',
+        "allow",
+        "allowed:skipped-other-command",
+    ),
+    (
+        "a commit behind a program outside the list",
+        "Bash",
+        "stdbuf -oL git commit -n -m x",
+        "allow",
+        "allowed:skipped-other-command",
+    ),
+    (
+        "the option out of a variable",
+        "PowerShell",
+        "$o = '--no-verify'; git commit $o -m x",
+        "allow",
+        "allowed:skipped-by-a-switch",
     ),
     (
         "the switch of a hook manager",
@@ -6272,6 +6307,23 @@ def test_a_hook_that_git_would_not_run_is_none(tmp_path: Path) -> None:
     assert _decide_in(top, "Bash", "git commit -n -m x") == ""
 
 
+def test_the_last_hooks_folder_of_the_settings_counts_in_quotes_and_in_the_home_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As git reads them: the last of two lines, without the quotes, and `~` for the home folder."""
+    for name in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(tmp_path / "home"))
+    _add_hooks(tmp_path / "home" / "my #hooks", "pre-commit")
+    top = tmp_path / "repository"
+    top.mkdir()
+    _git_ok(top, "init", "-q")
+    _git_ok(top, "config", "core.hooksPath", ".nothing")
+    _git_ok(top, "config", "--add", "core.hooksPath", "~/my #hooks")
+    assert '"~/my #hooks"' in (top / ".git" / "config").read_text(encoding="utf-8")
+    _write_config(top, _SKIP_ON)
+    assert _family(_decide_in(top, "Bash", "git commit -n -m x")) == "skip"
+
+
 @pytest.mark.skipif(os.name != "nt", reason="the spelling of Git Bash on Windows")
 def test_a_folder_as_git_bash_spells_it_is_found(
     repositories: dict[str, Path], tmp_path: Path
@@ -6281,6 +6333,26 @@ def test_a_folder_as_git_bash_spells_it_is_found(
     command = f"git -C /{drive.lower()}{rest} commit -n -m x"
     said = _skip_verdict(repositories, tmp_path, "Bash", command, "bare_of_hooks")
     assert _family(said) == "skip"
+
+
+def test_a_folder_of_one_letter_in_a_path_is_no_drive(tmp_path: Path) -> None:
+    """`-C libs/a`, and the same from the drive on: only a `/c` at the beginning is a drive of Git Bash. Read as
+    one, the path leads nowhere, and the hooks of the repository around it are asked."""
+    _write_config(tmp_path, _SKIP_ON)
+    outer = tmp_path / "x" / "outer"
+    for name, hooks in (("libs/a", ("pre-commit",)), ("libs/b", ())):
+        inner = outer / name
+        inner.mkdir(parents=True)
+        _git_ok(inner, "init", "-q")
+        _add_hooks(inner / ".git" / "hooks", *hooks)
+    _git_ok(outer, "init", "-q")
+    _add_hooks(outer / ".git" / "hooks", "commit-msg")
+    for folder, want in (("libs/a", "pre-commit."), ("libs/b", "")):
+        for spelled in (folder, (outer / folder).as_posix()):
+            call = _payload("Bash", f"git -C {spelled} commit -n -m x", outer)
+            said = _real_decide(call, {"CLAUDE_PROJECT_DIR": str(tmp_path)})
+            assert (_reason(said) if said else "").endswith(want), spelled
+            assert bool(said) is bool(want), spelled
 
 
 @pytest.mark.skipif(
@@ -6313,6 +6385,39 @@ def test_a_folder_on_another_computer_is_not_opened(
         assert _skip_verdict(repositories, tmp_path, "Bash", command) == ""
     assert opened, "the recorder saw nothing at all"
     assert not [path for path in opened if path.startswith(far)]
+
+
+@pytest.mark.skipif(
+    os.name != "nt", reason="two slashes lead to another computer there"
+)
+@pytest.mark.parametrize("file", ["settings", "pointer"])
+def test_a_repository_that_leads_to_another_computer_is_not_followed(
+    file: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same reason holds for what the repository's own files name: an unpacked folder can bring them along."""
+    top = tmp_path / "unpacked"
+    top.mkdir()
+    if file == "settings":
+        (top / ".git").mkdir()
+        (top / ".git" / "config").write_text("[core]\n\thooksPath = //other/share\n")
+    else:
+        (top / ".git").write_text("gitdir: //other/share\n")
+    _write_config(tmp_path, _SKIP_ON)
+    opened: list[str] = []
+    for module, name in ((os.path, "isdir"), (os.path, "isfile"), (os, "open")):
+        real = getattr(module, name)
+
+        def look(path: Any, *rest: Any, real: Callable[..., Any] = real) -> Any:
+            opened.append(str(path))
+            if str(path).startswith(("//", "\\\\")):
+                raise FileNotFoundError(str(path))
+            return real(path, *rest)
+
+        monkeypatch.setattr(module, name, look)
+    call = _payload("Bash", "git commit -n -m x", top)
+    assert _real_decide(call, {"CLAUDE_PROJECT_DIR": str(tmp_path)}) == ""
+    assert opened, "the recorder saw nothing at all"
+    assert not [path for path in opened if path.startswith(("//", "\\\\"))]
 
 
 @pytest.mark.parametrize(

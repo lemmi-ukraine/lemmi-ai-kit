@@ -28,7 +28,7 @@ import subprocess
 import tempfile
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, NamedTuple, cast
 
@@ -500,15 +500,19 @@ def _when(stamp: str) -> datetime | None:
 
 def _noted(project: Path) -> dict[str, str]:
     """For each guard what its newest line says, out of the log and the one before it. A line that is not
-    whole, as two writes at one moment can leave it, is passed over."""
+    whole, as two writes at one moment can leave it, is passed over, and so is one of the days to come: a clock that
+    was set otherwise left it, and it would read as a call of just now until that day."""
     newest: dict[str, tuple[datetime, str]] = {}
+    soon = datetime.now(UTC) + timedelta(minutes=1)
     for name in (f"{LOG}.1", LOG):
         with contextlib.suppress(OSError):
             require_regular_file(project / name)
             end = (project / name).read_bytes()[-_LOG_BYTES:]
             for stamp, guard, outcome in _LINE.findall(end.decode("ascii", "replace")):
                 at = _when(stamp)
-                if at is not None and (guard not in newest or at >= newest[guard][0]):
+                if at is None or at > soon:
+                    continue
+                if guard not in newest or at >= newest[guard][0]:
                     newest[guard] = at, f"({stamp}), {outcome}"
     return {guard: f"{_ago(at)} {said}" for guard, (at, said) in newest.items()}
 

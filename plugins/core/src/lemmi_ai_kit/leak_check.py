@@ -141,7 +141,7 @@ _NAME_RE = re.compile(
     r"[:@][a-z_]\w*(?:\.[a-z_]\w*)*(?:/[gimpsuy]{1,3})?", re.IGNORECASE
 )
 # The value that a shell takes where a variable is not set, as in `${NAME:-value}` and `${NAME=value}`. One can stand in
-# another; deeper than this nobody writes them, and each level costs a reading of the whole value.
+# another; each level costs a reading of the whole value, so what stands deeper than this counts as a value unread.
 _DEFAULT_RE = re.compile(r"\$\{\w+:?[-=]([^{}\n]*)\}")
 _DEFAULTS_DEEP = 3
 _ENCODED_RE = re.compile(r"%([2-7][0-9A-Fa-f])")
@@ -210,7 +210,7 @@ _NOBODY_RE = re.compile(
 _ADDRESSES = (
     "An address passes whose password, or whose user where it has no password, is as a whole a placeholder"
     " ($NAME, ${NAME}, <a name>, {name}, {{ name }}, $(a command), ***), and so does changeme at localhost:"
-    " a real password of that form is not found."
+    " a real password of that form is not found, nor a token that stands as the user before one."
 )
 _QUERIES = (
     "In a query a value passes that reads as a variable ($NAME, $NAME!24, :name, @Name), begins as a regular"
@@ -330,7 +330,7 @@ def _in_queries(text: str) -> Iterator[re.Match[str]]:
             value = _DEFAULT_RE.sub(r" \1 ", value)
         # A space for each, so that the signs on its two sides do not read as flags together.
         rest = _FLAGS_RE.sub("", _STANDS_FOR_A_VALUE_RE.sub(" ", value))
-        if any(map(str.isalnum, rest)):
+        if _DEFAULT_RE.search(value) or any(map(str.isalnum, rest)):
             yield match
 
 
@@ -460,7 +460,7 @@ def way_out(reason: str) -> str:
     if reason == HOLDS_A_URL:
         return (
             "; write the URL without them. A placeholder passes when it is the whole password: <password>, "
-            "${DB_PASSWORD} or $DB_PASSWORD, with no default value behind the name"
+            "${DB_PASSWORD} or $DB_PASSWORD (without braces in capitals only), with no default value behind the name"
         )
     if reason == HOLDS_A_QUERY:
         return "; write <your token> in the place of the value, which passes"

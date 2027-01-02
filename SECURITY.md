@@ -109,7 +109,9 @@ Worth knowing, none of it a vulnerability report:
    command hooks, started through `uv` before tool calls, after a write to a
    memory note, at session start and, in Claude Code only, at each prompt,
    after each compaction and in the background when a session opens. Two act
-   from the start: the one that guards the learnings store, and
+   from the start: the one that guards the learnings store, which also notes in
+   `.ai/tmp/hooks.log` when your client called it and never with what
+   ([the log](plugins/core/README.md#the-log-of-the-two-guards)), and
    [the session counter](plugins/core/README.md#the-session-counter), which
    reads the earlier transcripts of that project and of its git worktrees and
    writes counts and names, never message text, to a file that git ignores.

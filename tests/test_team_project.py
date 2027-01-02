@@ -2469,8 +2469,8 @@ def holds_a_url(path: str, line: int = 1, place: str = "") -> str:
     return (
         f"refused: {path}:{line}: holds an http or https URL with user information, or a URL "
         f"with a password{place}; write the URL without them. A placeholder passes when it is the "
-        "whole password: <password>, ${DB_PASSWORD} or $DB_PASSWORD, with no default value behind the "
-        "name"
+        "whole password: <password>, ${DB_PASSWORD} or $DB_PASSWORD (without braces in capitals only), "
+        "with no default value behind the name"
     )
 
 
