@@ -72,7 +72,9 @@ _REPAIR = "update or reinstall the plugin lemmi-ai-kit-core"
 _NO_BUILD = "no build of FFF"
 
 
-@pytest.mark.parametrize("plant", ["another byte", "missing", "whole, but no program"])
+@pytest.mark.parametrize(
+    "plant", ["another byte", "missing", "not in the list", "whole, but no program"]
+)
 def test_a_pack_whose_program_does_not_start_says_what_still_works_and_what_to_do(
     tmp_path: Path, plant: str
 ) -> None:
@@ -89,7 +91,8 @@ def test_a_pack_whose_program_does_not_start_says_what_still_works_and_what_to_d
         (vendor / name).write_bytes(content)
     listed = content if plant == "whole, but no program" else b"the published bytes"
     (vendor / "SHA256SUMS").write_text(
-        f"{hashlib.sha256(listed).hexdigest()}  {name}\n", encoding="utf-8"
+        f"{hashlib.sha256(listed).hexdigest()}  {'another' if plant == 'not in the list' else name}\n",
+        encoding="utf-8",
     )
     done = subprocess.run(
         [sys.executable, "-B", str(launcher), "--version"],

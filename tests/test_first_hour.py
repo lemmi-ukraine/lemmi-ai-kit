@@ -58,6 +58,8 @@ _OURS: dict[str, tuple[str, ...]] = {
     "Do not move the shell's working directory …": (
         "plugins/core/hooks/gate_shell_prefix.py",
     ),
+    "Do not read a stored sign-in.": ("plugins/core/hooks/gate_shell_prefix.py",),
+    "Do not skip a git hook.": ("plugins/core/hooks/gate_shell_prefix.py",),
     "Cannot start bundled FFF: …": ("plugins/core/src/lemmi_ai_kit/fff.py",),
     "NOT CHECKED: …": ("plugins/core/src/lemmi_ai_kit/cli.py",),
     "NOTHING TO CHECK: …": ("plugins/core/src/lemmi_ai_kit/cli.py",),
@@ -66,6 +68,8 @@ _OURS: dict[str, tuple[str, ...]] = {
 # shows. Those are from https://code.claude.com/docs/en/plugins/troubleshooting and /hooks.
 _OF_OTHERS = {
     "uv: command not found": "a POSIX shell",
+    "uv: not found": "the sh of Debian",
+    "command not found: uv": "the zsh of macOS, which was not run for this",
     "The term 'uv' is not recognized": "PowerShell",
     "claude: command not found": "a POSIX shell",
     "The term 'claude' is not recognized": "PowerShell",
@@ -77,6 +81,7 @@ _OF_OTHERS = {
     'Cannot add marketplace "lemmi": its source doesn\'t match …': "Claude Code",
     "Invalid marketplace source format": "Claude Code",
     'Plugin "lemmi-ai-kit-…" is on in project settings but isn\'t installed here': "Claude Code",
+    "No marketplace by that name has been added": "Claude Code",
     "Unknown command: /lemmi-ai-kit-…": "Claude Code",
     "… is already at the latest version": "Claude Code",
     'Requires "lemmi-ai-kit-core@lemmi" …, installed …': "Claude Code",
@@ -141,9 +146,14 @@ def _texts(file: str) -> list[str]:
 
 
 def _prints(text: str, message: str) -> bool:
-    """Whether `text` holds the parts of `message` between its holes, in their order."""
-    at = 0
-    for part in message.split(_HOLE):
+    """Whether `text` holds the parts of `message` between its holes, in their order, and the first one not
+    behind another word: `BLOCKS NOT CHECKED: ` is no `NOT CHECKED: `."""
+    first, *parts = message.split(_HOLE)
+    start = re.search(r"(?<!\w)(?<!\w )" + re.escape(first), text)
+    if start is None:
+        return False
+    at = start.end()
+    for part in parts:
         found = text.find(part, at)
         if found < 0:
             return False
@@ -189,7 +199,8 @@ def test_a_message_that_was_reworded_on_either_side_is_found(message: str) -> No
     ), found
     planted = page.replace(f"`{message}`", f"`{message.replace(word, 'otherwise')}`")
     assert planted != page
-    assert len(_not_held(planted)) == 2, _not_held(planted)
+    # Against what is wrong already, so that one fault elsewhere turns one test red and not each of these.
+    assert len(_not_held(planted)) == len(_not_held(page)) + 2, _not_held(planted)
 
 
 def test_a_row_with_no_message_names_what_one_notices_and_gives_something_to_run() -> (
@@ -201,6 +212,12 @@ def test_a_row_with_no_message_names_what_one_notices_and_gives_something_to_run
     assert silent, "no row for somebody who sees no message"
     for first, _, last in silent:
         assert first.strip().startswith("**") and _spans(last), (first, last)
+
+
+def test_a_message_inside_a_longer_one_is_not_that_message() -> None:
+    assert _prints("NOT CHECKED: …", "NOT CHECKED: …")
+    assert _prints("{'systemMessage':'lemmi-ai-kit-core: gone", "lemmi-ai-kit-…: gone")
+    assert not _prints("BLOCKS NOT CHECKED: …", "NOT CHECKED: …")
 
 
 def test_a_message_in_a_docstring_alone_is_not_printed(tmp_path: Path) -> None:

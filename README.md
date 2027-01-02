@@ -48,20 +48,6 @@ claude plugin install lemmi-ai-kit-core@lemmi
 claude plugin install lemmi-ai-kit-planning@lemmi
 ```
 
-To undo it, run these three lines; the last one removes the other packs that Core brought along. The FAQ says
-[what stays in your project](docs/faq.md#how-do-i-remove-the-kit-from-a-project).
-
-```sh
-claude plugin uninstall lemmi-ai-kit-planning@lemmi
-claude plugin uninstall lemmi-ai-kit-core@lemmi
-claude plugin prune
-```
-
-An install holds for all your projects. With `--scope project` on both install lines, Core and Planning are written
-into the project's `.claude/settings.json`, which a team may share. Then both uninstall lines need `--scope project`
-too, and the last line is `claude plugin prune --scope local`, run in the project: the packs that Core brought along
-stand at local scope there.
-
 Start a new session in your project and type the first line. Type the second in another new session, which loads what
 the first one wrote. It is an example; name your own change:
 
@@ -94,6 +80,20 @@ Safe to close: no - 2 uncommitted task path(s): src/export.py, tests/test_export
 The first says which check ran. A "no" names what is left: here you commit the two files, or tell the agent that they
 belong to other work, and ask again. A *reader* is a second agent, for
 [a change with a risk](docs/faq.md#how-does-a-small-task-close). The last part counts the lessons saved for this task.
+
+**To undo the install,** run these three lines; the last one removes the other packs that Core brought along. The FAQ says
+[what stays in your project](docs/faq.md#how-do-i-remove-the-kit-from-a-project).
+
+```sh
+claude plugin uninstall lemmi-ai-kit-planning@lemmi
+claude plugin uninstall lemmi-ai-kit-core@lemmi
+claude plugin prune
+```
+
+An install holds for all your projects. With `--scope project` on both install lines, Core and Planning are written
+into the project's `.claude/settings.json`, which a team may share. Then both uninstall lines need `--scope project`
+too, and the last line is `claude plugin prune --scope local`, run in the project: the packs that Core brought along
+stand at local scope there.
 
 [Quick start](#quick-start) · [How it works](#how-it-works) · [Find a workflow](#choose-a-workflow) ·
 [Teams](#work-as-a-team) · [Install](#install) · [Documentation](#documentation)
@@ -451,13 +451,13 @@ pack's `codex plugin add` line again; `codex plugin list` lists the packs.
 
 | What | Tried |
 |---|---|
-| The Claude Code lines above | all on 2027-01-01, in a Linux container with Claude Code 2.1.358, no account and a copy of this repository in place of GitHub: the installed files matched it. From GitHub all but those of Learning, Planning, QA, Operations and Team on 2026-12-27, on macOS with 2.1.357, where Prior Art alone brought Core with it, and those of the first five packs on 2026-09-21 |
+| The Claude Code lines above | all on 2027-01-01, in a Linux container with Claude Code 2.1.358, no account and a copy of this repository in place of GitHub: the installed files matched it. From GitHub all but those of Learning, Planning, QA, Operations and Team on 2026-12-27, on macOS with 2.1.357, where Prior Art alone brought Core with it, and on 2026-09-21 those of the packs of that day: Core, Research, Orchestration, Skill Authoring and Python |
 | The Codex lines above | on 2026-09-21, with Codex 0.155.1. The lines of Prior Art, Learning, Planning, QA, Operations and Team are newer and have not been run |
 | The project prompt | an earlier version, in four timed sessions ([record](docs/research/2026-09-14-agent-installation.md)) |
 | The team prompt | not tried yet |
 
 The workflow [Weekly](https://github.com/lemmi-ukraine/lemmi-ai-kit/actions/workflows/weekly.yaml) is there to try the
-Claude Code lines each week; look there for how they do today.
+Claude Code lines each week; its newest run says how they do. By 2027-01-02 it had not run yet.
 [Older trials](docs/adoption-guide.md#how-verified-each-of-these-is) are in the adoption guide.
 
 ## Set up a project

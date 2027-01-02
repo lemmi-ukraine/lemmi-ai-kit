@@ -184,7 +184,7 @@ claude plugin marketplace list
    `Python 3.12.13`, or `uv` is missing, too old or cannot fetch a Python
    ([which one](faq.md#i-see-a-message-or-nothing-happens-what-do-i-do)). Without it that shows later, or never.
 2. **Is a marketplace named `lemmi` there already?** The second line lists them. In Codex it is
-   `codex plugin marketplace list`, from its documentation and not run here.
+   `codex plugin marketplace list` (run once, with no marketplace added).
    - None: go on.
    - One whose source names `lemmi-ukraine/lemmi-ai-kit` or the folder of your own clone: it is the kit's. Go on, and
      leave out the line that adds it.
@@ -468,7 +468,7 @@ writes these too:
 | `.ai/team-map.md` | The team map, one row per service, with an overview and a record of what was read in each service | the cells of the table are **yours**: what you write there stays. The overview and the record are written anew each time |
 | `.ai/team-kit.toml` | The kit release and the packs the team uses, the folder of its docs, its settings | **yours**, written once |
 | `.ai/team-rules.md`, and in a monorepo `.ai/service-folders.txt` | The rules for every session of the team; your own list of service folders | **yours**, written only when you say so |
-| The marked blocks `team-map` in `AGENTS.md` and `team-block` in `CLAUDE.md` | A short pointer to the map; the pointer with the team's rules, for a session that starts in a service | the kit's: each write makes them anew, so change `.ai/team-rules.md` or the map instead |
+| The marked blocks `team-map` in `AGENTS.md`, and `team-block` in the `CLAUDE.md` of the folder that holds the services; beside a specs repository that folder is in no repository | A short pointer to the map; the pointer with the team's rules, for a session that starts in a service | the kit's: an edit in `team-block` is lost at the next write, and a line of yours in the pointer stops that write. Change `.ai/team-rules.md` or the map instead |
 | `CONTRIBUTING.md`, `tasks/`, and the docs home with `flows/`, `journeys/`, `reference/` and `decisions/` | How a member changes a task or a doc, also without the kit; the places for both, with a `.gitkeep` in each new one | **yours**: what you have already stays as it is |
 | `.gitignore` at the top | The lines that hide the service folders from a team folder, or bring back a place that git would hide | **yours**: lines are added when you say so, none is replaced |
 | `PROGRESS.md`, once a member asks for it | The page with the status of every task | the kit's: built from the task files, never edited by hand |

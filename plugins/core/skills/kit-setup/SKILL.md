@@ -373,8 +373,10 @@ could not be detected (left as TODO), then what the measurement below found, and
 say: these files are owned by the project — edit them directly anytime; markers
 only matter for `refresh`. The report ends with these, below every offer:
 
-- **What to commit:** the lines of `git status --short -- .` for the files of this set-up, also those that an earlier run left uncommitted. Say that colleagues and CI get them
-  only by a commit. A file of this run that is missing there is ignored, and nobody else gets it: name the rule (`git check-ignore -v <file>`) and ask whether that is meant.
+- **What to commit:** the files of this set-up in `git status --short -uall -- .`, also those that an earlier run left uncommitted. Name beside them what else lies in the same
+  folders or is staged already, such as the person's own note in `.ai/`: it does not go along. Say that colleagues and CI get the files only by a commit, and that each
+  colleague installs the packs too, with Step 2's lines. A file of this run that is missing there is ignored, and nobody else gets it: name the rule
+  (`git check-ignore -v <file>`) and ask whether that is meant. No repository: say that nobody else gets the files until there is one.
 - **The restart:** `CLAUDE.md`, `AGENTS.md` and packs that are new load in a new session, not in this one.
 - **One request to type there,** after a first set-up. Claude Code: `Use the kit's file search, fff, to find AGENTS.md, and tell me in five lines what it asks of you.`
   Codex: `Use lemmi-ai-kit-core:kit-setup to show the kit's settings.`

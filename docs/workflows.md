@@ -461,7 +461,7 @@ A research brief, skill files, structural/content reviews and a real trial for n
 
 - **Skill:** Skill Authoring · [skill-creator](../plugins/skill-authoring/skills/skill-creator/SKILL.md) / [skill-reviewer](../plugins/skill-authoring/skills/skill-reviewer/SKILL.md)
 - **You type:** `/lemmi-ai-kit-skill-authoring:skill-creator`, also before you change a skill that you have, or `/lemmi-ai-kit-skill-authoring:skill-reviewer <skill>` to audit one
-- **You get:** Guided authoring or an audit of structure, portability and workflow placement. The test requests that you saved for a skill run before you change it and again after, on your yes ([how](../plugins/skill-authoring/skills/skill-creator/references/skill-patterns.md))
+- **You get:** Guided authoring or an audit of structure, portability and workflow placement. The test requests that you saved for a skill run before you change it and again after, on your yes ([how](../plugins/skill-authoring/skills/skill-creator/references/skill-patterns.md#before-a-change-and-after-it))
 
 <details>
 <summary><strong>Automatic and internal skills — what runs inside these workflows</strong></summary>
