@@ -13,7 +13,7 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[1]
 _PAGE = _ROOT / "docs" / "migrating-to-1.6.0.md"
 _SEEDED = _ROOT / "plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md"
-_HEADING = "## New sentences for your rules"
+_HEADING = "### New sentences for your rules"
 _ROW = re.compile(r"\| (?P<section>[^|`]+) \| `(?P<begins>[^`|]+)` \| [^|]+ \|")
 
 
@@ -21,7 +21,7 @@ def _rows(page: str) -> list[str]:
     """The rows of the page's table, without its head."""
     _, found, below = page.partition(f"\n{_HEADING}\n")
     assert found, f"the page has no heading {_HEADING!r}"
-    section = below.split("\n## ")[0]
+    section = re.split(r"\n#+ ", below)[0]
     return [line for line in section.splitlines() if line.startswith("|")][2:]
 
 

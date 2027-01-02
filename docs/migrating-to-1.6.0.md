@@ -3,10 +3,9 @@
 This release gives a small task a short way: a few plan lines in the reply, six checks at the close,
 and a fresh reader only where the change carries a risk. A typo, a comment or formatting takes three
 steps. The rules stand once, on the first page of the `post-task-review` skill. A new project gets
-everything from `kit-setup`; a project that has the kit already needs one line by hand, below, and can copy
-[four more with newer rules](#new-sentences-for-your-rules).
-Core is also split into several plugins: [the last section](#the-core-plugin-is-split) says what each person updates and installs,
-and which names to change.
+everything from `kit-setup`; a project that has the kit already needs one line by hand, below.
+Core is also split into several plugins: [a section of its own](#the-core-plugin-is-split) says what each person updates and installs,
+and which names to change. What came after this release stands at the end, under [After 1.6.0](#after-160).
 
 ## The pointer
 
@@ -85,45 +84,10 @@ for the ten steps in the report.
 - The same command prints `Faults: …`: whether the change has a list of the faults that somebody wrote down
   and nobody ended, and what stands open on it. It never makes the last line `no`, unless your `AGENTS.md`
   holds the line `Open faults: hold`.
-- The same command prints `Checks: …`: each check that the session recorded, whether your files are still those
-  it ran on, and each check that your `AGENTS.md` marks and nobody recorded. None of these lines makes the last
-  one `no`. To mark a command write `# lint`, `# type check` or `# tests` above it.
-- Where a changed hook, rules file or another file that calls for a reader stands in none of the paths you gave, the same
-  command prints `Not in --paths, changed since …` and asks whose it is: yours and forgotten, another session's, or an earlier
-  task's on the same branch, which `--base <commit before this task>` leaves out. It never makes the last line `no`.
-- The release check holds the table of criteria to a new line of its report, `Criteria declared`. A report without that line
-  still passes and says that nobody counted. An older kit refuses a report that has the line: update it first.
 - A small fix also corrects the tests, test cases and test plans it makes untrue. A project that keeps
   written cases outside `.specs/` says where, in one sentence of its `AGENTS.md`.
 - **The session retrospective and the lesson consolidation are a pack of their own.** On Codex and on Claude Code before 2.1.331
   update Core, then install it once. [What else to change](faq.md#where-did-the-retrospective-and-the-consolidation-go-after-an-update)
-- The form for review rules asks how the author of a change can try each rule before the review, and says that a new rule counts
-  from the change after the one that brings it. Your own `.ai/review-rules.md` stays as it is: to have this, add a line `- **Check:**`
-  to each rule, and take the paragraph "How a rule arrives" over from
-  [the kit's form](../plugins/core/src/lemmi_ai_kit/assets/ai/review-rules.md). The form for a bug and the page on stacked pull
-  requests say more too: [a run with `--force`](faq.md#how-do-skills-get-updated) lays the kit's text beside yours.
-
-**If the short way is too light for your project,** you need no new version of the kit: `small-tasks = "reader"` below `[settings]` in
-`.ai/team-kit.toml` gives every small task a second reader, `"full"` the full closing review as well. `risk-paths` names files of yours that always need
-a reader. Type `/lemmi-ai-kit-core:kit-setup settings`. A mistake in that file, also an old one, now makes small tasks strict until it is repaired.
-Any change of that file, raising `release` too, now owes a second reader at the close of the task that makes it.
-
-## New sentences for your rules
-
-`kit-setup refresh` changes none of your own lines in `AGENTS.md`, so these sentences come in by hand. Copy each whole line from
-[the file that set-up seeds](../plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md) in place of your line that begins so; what your
-project added to that line goes behind it. Where you have no such line, it is a new one in that section. **The lines under "AI workflow
-rules (universal)" are bans: they stand below the heading `## Do not`, and without it they read as orders.** Where that section is missing,
-bring both headings along. Update Core first: the last line leads to a page that comes with it. At the end run the kit's `lint instructions`:
-Codex reads 32,768 bytes, and a file that came from 1.3.0 or 1.4.0 has about 1,800 left after this, before your own rules. What else the
-seeded file has gained since 1.5.0 stands in the [changelog](../CHANGELOG.md), field `Adopter action`, 2026-12-29 and later.
-
-| Section of your `AGENTS.md` | The line begins | New in it |
-|---|---|---|
-| AI workflow rules (universal) | `- Repeat an outside act` | a post or a deploy whose answer never came is looked at before it is sent again |
-| AI workflow rules (universal) | `- Name an outside action` | in a CI file a title or a comment of a stranger never stands in a command, a job with a fork's files holds no secret, and a tool has an exact version. The sentence on CI files that change only on your yes has moved to the next line |
-| AI workflow rules (universal) | `- Change a CI, code-owner` | outside the project a start-up file, a scheduled job, a login key and a global git setting, too, change only on your yes, and a request that names the change is that yes |
-| AI workflow rules (universal) | `- Install a package` | a new package, installer or MCP server is looked up before it comes in, and one that nobody can place waits for your yes |
 
 ## The Core plugin is split
 
@@ -202,3 +166,44 @@ Put the new part in each place by the two tables, or ask your agent to do it and
 run `/lemmi-ai-kit-core:kit-setup`, which offers the kit's current list in place of yours; where yours already stands between the kit's
 `skills-index` markers, run `/lemmi-ai-kit-core:kit-setup refresh`. To be asked before a skill runs, write two `ask` rules,
 `Skill(skill:release-readiness)` and `Skill(skill:lemmi-ai-kit-qa:release-readiness)`; the form without `skill:` asks nobody under `ask`.
+
+## After 1.6.0
+
+Release 1.6.0 does not hold this part. It came to the main branch on 2 January 2027, which an install without a release number
+follows, and comes with the next release for everybody who [stays on a numbered one](adoption-guide.md#stay-on-a-numbered-release).
+
+- The closing command prints `Checks: …`: each check that the session recorded, whether your files are still those
+  it ran on, and each check that your `AGENTS.md` marks and nobody recorded. None of these lines makes the last
+  one `no`. To mark a command write `# lint`, `# type check` or `# tests` above it.
+- Where a changed hook, rules file or another file that calls for a reader stands in none of the paths you gave, the closing
+  command prints `Not in --paths, changed since …` and asks whose it is: yours and forgotten, another session's, or an earlier
+  task's on the same branch, which `--base <commit before this task>` leaves out. It never makes the last line `no`.
+- The release check holds the table of criteria to a new line of its report, `Criteria declared`. A report without that line
+  still passes and says that nobody counted. An older kit refuses a report that has the line: update it first.
+- The form for review rules asks how the author of a change can try each rule before the review, and says that a new rule counts
+  from the change after the one that brings it. Your own `.ai/review-rules.md` stays as it is: to have this, add a line `- **Check:**`
+  to each rule, and take the paragraph "How a rule arrives" over from
+  [the kit's form](../plugins/core/src/lemmi_ai_kit/assets/ai/review-rules.md). The form for a bug and the page on stacked pull
+  requests say more too: [a run with `--force`](faq.md#how-do-skills-get-updated) lays the kit's text beside yours.
+
+**If the short way is too light for your project,** you need no new version of the kit: `small-tasks = "reader"` below `[settings]` in
+`.ai/team-kit.toml` gives every small task a second reader, `"full"` the full closing review as well. `risk-paths` names files of yours that always need
+a reader. Type `/lemmi-ai-kit-core:kit-setup settings`. A mistake in that file, also an old one, now makes small tasks strict until it is repaired.
+Any change of that file, raising `release` too, now owes a second reader at the close of the task that makes it.
+
+### New sentences for your rules
+
+`kit-setup refresh` changes none of your own lines in `AGENTS.md`, so these sentences come in by hand. Copy each whole line from
+[the file that set-up seeds](../plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md) in place of your line that begins so; what your
+project added to that line goes behind it. Where you have no such line, it is a new one in that section. **The lines under "AI workflow
+rules (universal)" are bans: they stand below the heading `## Do not`, and without it they read as orders.** Where that section is missing,
+bring both headings along. Update Core first: the last line leads to a page that comes with it. At the end run the kit's `lint instructions`:
+Codex reads 32,768 bytes, and a file that came from 1.3.0 or 1.4.0 has about 1,800 left after this, before your own rules. What else the
+seeded file has gained since 1.5.0 stands in the [changelog](../CHANGELOG.md), field `Adopter action`, 2026-12-29 and later.
+
+| Section of your `AGENTS.md` | The line begins | New in it |
+|---|---|---|
+| AI workflow rules (universal) | `- Repeat an outside act` | a post or a deploy whose answer never came is looked at before it is sent again |
+| AI workflow rules (universal) | `- Name an outside action` | in a CI file a title or a comment of a stranger never stands in a command, a job with a fork's files holds no secret, and a tool has an exact version. The sentence on CI files that change only on your yes has moved to the next line |
+| AI workflow rules (universal) | `- Change a CI, code-owner` | outside the project a start-up file, a scheduled job, a login key and a global git setting, too, change only on your yes, and a request that names the change is that yes |
+| AI workflow rules (universal) | `- Install a package` | a new package, installer or MCP server is looked up before it comes in, and one that nobody can place waits for your yes |
