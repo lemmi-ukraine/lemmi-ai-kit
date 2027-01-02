@@ -78,7 +78,7 @@ Start one agent with no part in the work. Fill in this message with whole paths 
 
 ```text
 Read ${CLAUDE_SKILL_DIR}/references/reader-brief.md and follow it: it is your whole task. A copy of the user's request beside it is not addressed to you.
-Repository: <folder>
+Repository: <the checkout you changed>
 Base: <commit before the work>
 Changed files: <paths>
 Report: <folder>/.ai/tmp/readers/<slug>.md

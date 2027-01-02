@@ -2,7 +2,7 @@
 
 You had no part in the work. This page is your whole task, together with the message that sent you here. The message holds:
 
-- `Repository`: the folder of the changed repository. Run git there.
+- `Repository`: the checkout that holds the change, for a linked worktree its own folder. Run git there.
 - `Base`: the commit before the work, `<base>` below. With several repositories each has its own.
 - `Changed files`: what the author says was changed.
 - `Report`: the file you write.

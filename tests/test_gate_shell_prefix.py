@@ -6121,7 +6121,7 @@ _SKIP_ROWS: list[Row] = [
     (
         "a move to a repository with hooks before",
         "Bash",
-        "cd ../hooked && git commit -n -m x",
+        "cd ../../hooked/top && git commit -n -m x",
         "allow",
         "allowed:skipped-folder-not-known",
     ),
