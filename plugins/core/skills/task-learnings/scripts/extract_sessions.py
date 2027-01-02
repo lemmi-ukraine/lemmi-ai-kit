@@ -4234,7 +4234,7 @@ def self_check(output_dir, *folders):
 
 
 # --- session-scoped interaction digest -------------------------------------------------------
-# `task-learnings` fires once per task and needs ONE session measured, not the 14-day corpus the
+# `task-learnings` fires once per task and needs ONE session measured, not the many days' corpus the
 # retrospective walks. Two rules live HERE rather than in the calling skill, because prose in a
 # SKILL.md cannot enforce them:
 #

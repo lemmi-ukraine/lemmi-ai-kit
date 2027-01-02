@@ -391,7 +391,7 @@ stay in the plugin. [What each language gets](../plugins/operations/README.md#fl
 
 - **Skill:** Learning · [session-retrospective](../plugins/learning/skills/session-retrospective/SKILL.md)
 - **You type:** `/lemmi-ai-kit-learning:session-retrospective <period>`
-- **You get:** A behavioral report grounded in Claude Code session history
+- **You get:** A behavioral report grounded in Claude Code session history, over the period you name or, without one, over the days since the last retrospective that the project's changelog records (the last 14 days the first time)
 
 ### See which kit skills your sessions use
 

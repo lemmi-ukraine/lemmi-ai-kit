@@ -1418,7 +1418,7 @@ def _readme_thresholds(readme: str) -> dict[str, list[int]]:
 
 
 def _retrospective_window(skill: str) -> list[int]:
-    """The days session-retrospective states as its default window, in its Input paragraph."""
+    """The days session-retrospective states as its window on a first run, in its Input paragraph."""
     paragraph = _item(skill, "Optional date range")
     return _stated(
         paragraph,

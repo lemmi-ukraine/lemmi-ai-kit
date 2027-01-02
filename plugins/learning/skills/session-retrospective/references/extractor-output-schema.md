@@ -1042,8 +1042,8 @@ Pure stdlib (no third-party deps), so it needs no project environment: the print
 not sync or rebuild one, which a bare `uv run` may.
 
 `--since`/`--until` filter on date **overlap** (a session straddling a boundary is included), not
-strict containment. With neither flag, ALL history is processed (the 14-day default is applied by
-the calling skill, not the extractor).
+strict containment. With neither flag, ALL history is processed (the calling skill sets the window,
+not the extractor: `session-retrospective` starts where its last recorded window ended, 14 days back on a first run).
 
 `--digest-cap <KB>` cuts the digests of sessions and sub-agents at that size instead of 120 KB, for a
 reader who needs what lies behind the cut. What it adds is masked like the rest. Give the first run's

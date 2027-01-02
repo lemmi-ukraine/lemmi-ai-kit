@@ -158,7 +158,7 @@ no regular file (a pipe would hold the session start until the hook's timeout), 
 THE FIVE NUMBERS, 25 and 7 for the drain arm, 14 for the retrospective arm, 25 days for the verdict arm
 and 14 for the update arm.
 The first two are the ones `task-learnings` (the buffer-pressure check) and `learning-consolidator`
-(the cadence guard) state, the first 14 is the default window of `session-retrospective`, and the
+(the cadence guard) state, the first 14 is the window `session-retrospective` reads on a first run, and the
 update arm takes the same window as a starting value, uncalibrated, as the verdict arm's 25 days are. A
 hook is one file that imports
 only the standard library, so this file holds its own copy, and a test reads the three skills and

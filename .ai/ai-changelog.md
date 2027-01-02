@@ -10,6 +10,15 @@
 
 ---
 
+## 2027-01-02
+
+### SKILL-MODIFIED: the look back starts where the last one ended, and a change to a skill first looks for the sentence behind the fault
+- **What:** session-retrospective: lines 34, 95-98 and 137 of `SKILL.md` (the window starts on the latest end date, not after today, of a window that a changelog title names, and the run says which; each run names its window in its title; the reader of a session that began on or before that day is told what the last report owns), one line each of `references/extractor-output-schema.md` and `references/report-gate.md`; learning-consolidator: a new step 2 of UPDATE_SKILL and one paragraph under PROMOTE_TO_RULE in `references/consolidation-actions.md`, lines 296 and 303 of `SKILL.md`; the window as it now is in task-learnings' `SKILL.md`, a comment of its `scripts/extract_sessions.py`, Core's `README.md`, the drain-nudge hook's docstring and one test's docstring; `docs/workflows.md` and the Learning pack's `README.md`.
+- **Why:** a look back with no range read the last 14 days whatever day the last one ended; two of eight deep readings of one run went to sessions that the report before had read; and a fault caused by a sentence of the kit's own prompt was cured by another wording of that sentence, not by one more.
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title: above all, no run has tried these sentences.
+- **Files:** the list of the `CHANGELOG.md` entry of this title.
+- **Affected workflows:** `session-retrospective` (its window, its entry's title, the readers of sessions that began on or before the last window's end); `learning-consolidator` (the rows that change a skill or add a rule on conduct, and Phase 4)
+
 ## 2027-01-01
 
 ### SKILL-MODIFIED: a search that finds nothing has to show that it can find, a count is said before the run, and a brief is written from the rules as they stand
