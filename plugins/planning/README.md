@@ -11,7 +11,7 @@ A small task needs neither.
 
 ## What it needs
 
-Requires core 1.5.0 or newer. Claude Code installs it with this pack. On Codex, install and enable
+Requires core 1.6.0 or newer. Claude Code installs it with this pack. On Codex, install and enable
 `lemmi-ai-kit-core@lemmi` before `lemmi-ai-kit-planning@lemmi`. The skills run core's commands and read core's pages: set
 `KIT_CORE_PLUGIN_ROOT` to core's installed folder: in Claude Code the `installPath` of the enabled `lemmi-ai-kit-core@lemmi` in
 `claude plugin list --json`, from the entry without `projectPath`, else from this project's; in Codex the path of

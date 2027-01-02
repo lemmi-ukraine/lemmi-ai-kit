@@ -6,11 +6,11 @@ there is no kit selection file, preset engine, or separate installer.
 | Plugin | Provides | Prerequisite |
 |---|---|---|
 | `lemmi-ai-kit-core` | Setup, review of plans and finished work, project learnings | None |
-| `lemmi-ai-kit-planning` | Turning an idea into a task, and a larger task into a reviewed spec before code | Core 1.5.0 or newer |
-| `lemmi-ai-kit-qa` | Test plans, reviews of requirements and test cases, and what a release has not verified | Core 1.5.0 or newer |
-| `lemmi-ai-kit-operations` | Finding a cause in logs, mapping how a flow runs, testing whether a metric means anything | Core 1.5.0 or newer |
-| `lemmi-ai-kit-team` | One page with the status of every task of a team, and shared docs checked against the code | Core 1.5.0 or newer |
-| `lemmi-ai-kit-learning` | Session retrospective, and saved lessons turned into rules | Core 1.5.0 or newer |
+| `lemmi-ai-kit-planning` | Turning an idea into a task, and a larger task into a reviewed spec before code | Core 1.6.0 or newer |
+| `lemmi-ai-kit-qa` | Test plans, reviews of requirements and test cases, and what a release has not verified | Core 1.6.0 or newer |
+| `lemmi-ai-kit-operations` | Finding a cause in logs, mapping how a flow runs, testing whether a metric means anything | Core 1.6.0 or newer |
+| `lemmi-ai-kit-team` | One page with the status of every task of a team, and shared docs checked against the code | Core 1.6.0 or newer |
+| `lemmi-ai-kit-learning` | Session retrospective, and saved lessons turned into rules | Core 1.6.0 or newer |
 | `lemmi-ai-kit-research` | Source planning, ownership and parallel research | None |
 | `lemmi-ai-kit-orchestration` | Delegation, initiatives, stacked-work coordination and reviews | Core 1.4.0 or newer |
 | `lemmi-ai-kit-skill-authoring` | Research, create and review reusable skills | Core 0.2.0 or newer |
