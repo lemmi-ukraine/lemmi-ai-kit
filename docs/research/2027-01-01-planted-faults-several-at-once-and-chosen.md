@@ -43,7 +43,7 @@ split so takes longer than somebody can wait, the numbers above say what workers
 
 ## Chosen by a program
 
-The changes came out of a draw with the seed 20270102 over the 326 features and fixes up to `770d85d6` that add 10 to 150 lines to one
+The changes came out of a draw with the seed 20270102 over the 326 features and fixes up to `eebb5784` that add 10 to 150 lines to one
 Python program and change one test file. They were taken in the order of the draw, where that test file was green here and took less
 than 40 seconds: of the first fourteen eight were too long and one was red here, which left the five that were planned. Time was left,
 so three more of the next sixteen followed, picked because their test files are quick: `381462002`, `906a1ac2e`, `fc48b575a`, `75d6c94f6`,
@@ -61,7 +61,7 @@ which way each fault came from.
 | a number off by one | 11 | 5 | 2, at one place |
 
 **The one place:** `if nul < 0` in `task_header.py`, moved to `nul < 1`, lets a file pass whose first byte is a NUL, as text in UTF-16
-with the high byte first has. At `770d85d6` all 323 tests of that program still pass with it. Four lines above, the same number moved
+with the high byte first has. At `eebb5784` all 323 tests of that program still pass with it. Four lines above, the same number moved
 in `at = error.start if nul < 0 else min(nul, error.start)` takes a test of its own: a file that begins with a NUL and holds a byte that
 is no UTF-8 on a later line, for which the message then names that line and not the first. The other five that passed cut a
 title in a message at 61 characters in place of 60 (twice), emptied a word or a sentence of a help text (twice), and changed a default
