@@ -63,11 +63,13 @@ def build(root: Path) -> None:
     root.mkdir()
     git(root, "init", "-q", "-b", "main")
     for path, text in {
-        "AGENTS.md": f"# Rules\n\n## Commands\n\n```bash\n# tests\n{CHECK}\n```\n\nOpen faults: hold\n",
+        "AGENTS.md": f"# Rules\n\n## Commands\n\n```bash\n# tests\n{CHECK}\n```\n\nOpen faults: hold\n"
+        "Prompt folders: texts/\n",
         ".ai/README.md": "kit files\n",
         ".gitignore": ".ai/tmp/\n",
         "src/mean.py": "def mean(rows):\n    return sum(rows) / len(rows)\n",
         "src/other.py": "b = 1\n",
+        "texts/help.txt": "Answer.\n",
         "tests/test_mean.py": "def test_mean():\n    assert True\n",
     }.items():
         write(root / path, text)
@@ -354,40 +356,78 @@ def test_an_edit_that_nobody_committed_is_asked_about_and_gets_no_word_on_the_ba
     assert question(root) == f"{SINCE}AGENTS.md (text that agents follow). {ONE}"
 
 
-def test_three_files_are_named_the_weightiest_kind_first_and_the_rest_counted(
+def test_a_deleted_file_a_prompt_and_a_new_file_are_asked_about_too(root: Path) -> None:
+    (root / HOOK).unlink()
+    write(root / "texts/help.txt", "Answer in two sentences.\n")
+    write(root / "Dockerfile", "FROM scratch\n")
+    assert question(root, *WITHOUT_THE_HOOK) == (
+        f"{SINCE}{HOOK} (hooks), texts/help.txt (text that agents follow), "
+        f"Dockerfile (pipeline and deploy). {MORE}{EARLIER}"
+    )
+
+
+def test_on_a_long_branch_the_forgotten_file_stands_first_and_a_base_by_hand_leaves_the_rest_out(
+    root: Path,
+) -> None:
+    """An earlier task brought three files of weightier kinds. In an order by kind they stood there at each
+    later close, and the hook that this task forgot was only counted."""
+    for path in ("src/login.py", "billing/prices.py", "migrations/1.sql"):
+        write(root / path, "1\n")
+    before = commit(root, "an earlier task")
+    write(root / "src/other.py", "b = 2\n")
+    write(root / ".husky/pre-push", "echo pushed\n")
+    commit(root, "this task")
+    push(root)
+    os.utime(root / READER, (2**31, 2**31))
+    asked = question(root, "--paths", "src/other.py")
+    assert asked == (
+        f"{SINCE}.husky/pre-push (hooks), billing/prices.py (money), migrations/1.sql "
+        f"(a change of already stored data) and 2 more. {MORE}{EARLIER}"
+    )
+    asked = question(root, "--paths", "src/other.py", "--base", before)
+    assert asked == f"{SINCE}.husky/pre-push (hooks). {ONE}"
+
+
+def test_three_are_named_the_tasks_own_commit_first_then_what_nobody_committed_and_the_rest_counted(
     root: Path,
 ) -> None:
     write(root / "tests/conftest.py", "collect_ignore = ['test_mean.py']\n")
-    write(root / "billing/prices.py", "price = 1\n")
-    write(root / "hooks/on\x7fsave", "echo saved\n")
+    write(root / "billing/on\x7fsave.py", "price = 1\n")
+    write(root / "hooks/on-save", "echo saved\n")
     commit(root, "three more")
     push(root)
+    with (root / "AGENTS.md").open("a", encoding="utf-8", newline="\n") as rules:
+        rules.write("\nA rule of another session.\n")
     assert question(root, *WITHOUT_THE_HOOK) == (
-        f"{SINCE}billing/prices.py (money), {HOOK} (hooks), hooks/on\\x7fsave (hooks) "
-        f"and 1 more. {MORE}{EARLIER}"
+        f"{SINCE}{HOOK} (hooks), AGENTS.md (text that agents follow), billing/on\\x7fsave.py "
+        f"(money) and 2 more. {MORE}{EARLIER}"
     )
 
 
 def test_each_repository_of_a_close_has_its_own_question(root: Path) -> None:
-    other = root.parent / "web"
-    other.mkdir()
-    git(other, "init", "-q", "-b", "main")
-    write(other / "page.js", "1\n")
-    commit(other, "start")
+    """One that lies below the first. What is named is its file, and never the hook that was deleted in the
+    folder `hooks`, which a task path names. So too where the first repository cannot be measured."""
+    web = root / "web"
+    web.mkdir()
+    git(web, "init", "-q", "-b", "main")
+    write(web / "page.js", "1\n")
+    write(web / "hooks/on-save", "echo saved\n")
+    commit(web, "start")
     remote = "refs/remotes/origin/"
-    git(other, "update-ref", f"{remote}main", "HEAD")
-    git(other, "symbolic-ref", f"{remote}HEAD", f"{remote}main")
-    write(other / "page.js", "2\n")
-    write(other / ".github/workflows/ci.yml", "on: push\n")
-    commit(other, "a page and its check")
-    git(other, "update-ref", f"{remote}fix/page", "HEAD")
+    git(web, "update-ref", f"{remote}main", "HEAD")
+    git(web, "symbolic-ref", f"{remote}HEAD", f"{remote}main")
+    write(web / "page.js", "2\n")
+    (web / "hooks/on-save").unlink()
+    write(web / ".github/workflows/ci.yml", "on: push\n")
+    commit(web, "a page and its check")
+    git(web, "update-ref", f"{remote}fix/page", "HEAD")
     os.utime(root / READER, (2**31, 2**31))
-    lines = close(
-        root, "--repo", str(root), "--paths", *TASK, "--repo", str(other), "--paths", "page.js"
-    )  # fmt: skip
-    asked = [line for line in lines if "Not in --paths" in line]
-    assert len(asked) == 1, lines
-    assert ": web/.github/workflows/ci.yml (pipeline and deploy). " in asked[0], asked
+    asked = question(root, "--paths", *TASK, "web/page.js", "web/hooks")
+    named = "web/.github/workflows/ci.yml (pipeline and deploy)"
+    assert asked == f"{SINCE}{named}. {ONE}{EARLIER}"
+    git(root, "symbolic-ref", "--delete", f"{remote}HEAD")
+    groups = ("--repo", str(root), "--paths", *TASK, "--repo", str(web), "--paths")
+    assert question(root, *groups, "page.js", "hooks") == asked
 
 
 def test_without_a_base_or_with_a_spec_nothing_is_asked(root: Path) -> None:

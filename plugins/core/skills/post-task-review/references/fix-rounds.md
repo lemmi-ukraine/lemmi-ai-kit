@@ -162,7 +162,8 @@ claims stands.
   (`expect_tests`) kills, or whose named test is not found is a test gap until a test pins it or you
   have shown it equivalent ([claim-boundaries.md](claim-boundaries.md)). The reader gets the list of those
   that the author calls harmless, each with its reason, and settles each by a command: the author gains by
-  that word. Before you call a survivor
+  that word. Those marked `kind = "harmless"` are on it too, because with that mark the script of note 2g
+  ends with 0 over a survivor. Before you call a survivor
   harmless, suspect a fixture the fix emptied: three new rules of one round had each emptied one, so 3
   of the 44 mutants that still applied survived. Observed once on a final tree: 2 of 86 mutants were
   such gaps, and the gate and five reviews had shown neither (all 86, one after the other, took 34

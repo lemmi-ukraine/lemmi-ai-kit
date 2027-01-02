@@ -206,8 +206,8 @@ did the zero mean anything.
 Write down for each input what it owes, then what was shown for it. What is owed and not shown fails, and
 so does what was shown and nobody owes. The number that is owed comes from outside the list under
 judgement: this kit's release checker held the changes, items and waivers of a report to such a number,
-but until 2027-01-01 not its criteria, and any one of seven out of eight could be missing while the
-report still passed. A file that was read whole and holds nothing of its kind says so in words, because a
+but until 2027-01-01 not its criteria, and a trial report still passed with any one of seven of its
+eight criteria gone. A file that was read whole and holds nothing of its kind says so in words, because a
 bare 0 is also what a reader prints that understood nothing.
 
 ## 5. A tool that MATCHES source text must normalise line endings first
@@ -570,8 +570,9 @@ shares the guard's blind spots, and a clean run over that table proves neither h
   not seen the assertions, every test let 25 through.
 - **Take the evidence of a run that really passed away, one piece at a time.** A program leaves out a
   line, a cell, a file, a record or an argument of the call, keeps the file times, and runs the gate on
-  each variant. Each has to be refused, or named, for its own reason. One that changes no word of the
-  output is a finding, unless the gate's help names it as a limit. Two gates of this kit with 1,125 test
+  each variant. Each has to be refused, or named, for its own reason. Read every one that still passes,
+  also where a count in the output moved: it is a finding, unless the piece was no evidence (a title, an
+  empty line) or the gate's help names it as a limit. Two gates of this kit with 1,125 test
   cases of their own let three pieces go (2027-01-01): a criterion of a report, all that a reader wrote
   beside the verdict, and a changed file that the call did not name.
 - **Give each part of a condition a mutant of its own, beside the revert of the whole change.** Drop

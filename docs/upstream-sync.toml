@@ -889,6 +889,7 @@ note = [
     "Local override, 2027-01-02 (the planted faults that an author calls harmless): note 2a of references/fix-rounds.md gives the reader the list of the surviving faults that the author calls harmless, each with its reason, and has the reader settle each by a command. Re-apply on the next sync.",
     "Local override, 2027-01-02 (the first page, two words back): a review's link and verdict go into the report file, and only the person or a project rule asks for a commit or a push. Re-apply on the next sync.",
     "Local override, 2027-01-02 (the way to the old file): step 3 of section 2 in references/tests-that-can-fail.md leads somebody who just fixed a bug to note 2g of references/fix-rounds.md. Re-apply on the next sync.",
+    "Local override, 2027-01-02 (the closing pages, after their review): scripts/close_state.py names first what was committed together with the task's files when it asks about a changed file that no task path names; references/full-review.md says which sections always have something to say; references/fixture-design.md has each variant read that still passes; references/fix-rounds.md puts what is marked harmless on the reader's list; references/review-checklist.md asks for a run with `--base` where that line ends with a count. Re-apply on the next sync.",
 ]
 
 [[skills]]

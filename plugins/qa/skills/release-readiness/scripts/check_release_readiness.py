@@ -3045,7 +3045,7 @@ def check_counts(ctx: Ctx, rep: Report) -> None:
             ctx.cannot_measure(
                 "C13",
                 f"Criteria declared is {int(declared)}, and the Criteria table holds "
-                f"{len(criteria.rows)} rows",
+                f"{len(criteria.rows)} rows: count again in the standard, never in the table",
             )
     ranges, changes = rep.tables[S_RANGES], rep.tables[S_CHANGES]
     if ranges.has_table and (changes.has_table or changes.item):

@@ -312,9 +312,13 @@ Above the reader's line stands, for each measured repository with such files,
     Not in --paths, changed since <commit>: <file> (<kind>), <file> (<kind>) and <n> more. Whose are they?
         If they are this task's, name them and run this again
 
-It names changed files, committed since the base or not, that the list knows by a kind and no task path
-names, and it only asks: in a checkout that several sessions share they are often another one's. Without
-`--base` a long branch brings its earlier tasks along, and the line says so. It changes nothing else.
+It asks about changed files, committed since the base or not, that the list knows by a kind and no task path
+names; any other file left out of `--paths` is not named. Three stand there by name: first those that a commit
+holds together with a task path, then those that nobody committed, then the file changed last. It only asks: in
+a checkout that several sessions share they are often another one's. Without `--base` a long branch brings its
+earlier tasks along, and the line says so: with `--base` all that is left is the task's, or of somebody who
+worked beside it. A file of the person's own that git lists as untracked is asked about at every close, until a
+line in `.git/info/exclude` names it. The question changes nothing else.
 
 THE CHECKS AT A FINISHED TASK
 -----------------------------
@@ -3027,44 +3031,71 @@ def beside_the_paths(
 ) -> list[str]:
     """For each measured place the question on its changed files that the reader's list knows by a kind
     and that are not `known`, neither in the task paths nor a team's file, which has a line of its own;
-    the weightiest kind first. It asks and decides nothing: whose a file is cannot be seen here, and
-    where git cannot tell there is no line. `based` holds the base of each place that the size was
-    measured from, by `id`; git is asked for the others."""
-    weight = [kind for kind, _ in review_weight.READER_KINDS]
+    the likeliest first (`likeliest_first`). It asks and decides nothing: whose a file is cannot be seen
+    here, and where git cannot tell there is no line. `based` holds the base of each place that the size
+    was measured from, by `id`; git is asked for the others, and there also for what was deleted in a
+    folder that a task path names, which no listing of that folder holds any more."""
     lines: list[str] = []
     for place in places:
         if not place.pathspecs:
             continue
+        own = known
         try:
-            base = based.get(id(place)) or review_weight.size_base(
-                place.folder, place.given, slug, looked
-            )[0]
-            committed = {*review_weight.diff_paths(place.folder, base, "HEAD")}
-            changed = {*committed, *review_weight.status_paths(place.folder)}
+            base = based.get(id(place))
+            if base is None:
+                base, _ = review_weight.size_base(place.folder, place.given, slug, looked)
+                named = review_weight.diff_paths(
+                    place.folder, base, "HEAD", "--", *place.pathspecs
+                )
+                own = known | {place.folder / path for path in named}
+            changed, committed = likeliest_first(review_weight, place.folder, base, own)
             prompts = review_weight.prompt_folders(place.folder)
         except review_weight.Unmeasured:
             continue
-        found = sorted(
-            (weight.index(kind), path)
+        found = [
+            (path, kind)
             for path in changed
-            if place.folder / path not in known
+            if place.folder / path not in own
             and review_weight.tried_by_name(path)
             and (kind := review_weight.reader_kind(path, prompts)) is not None
-        )
+        ]
         if not found:
             continue
-        named = f"{place.name}/" if len(places) > 1 or place.role != TOP else ""
-        shown = ", ".join(f"{named}{path} ({weight[kind]})" for kind, path in found[:3])
+        where = f"{place.name}/" if len(places) > 1 or place.role != TOP else ""
+        shown = ", ".join(f"{where}{path} ({kind})" for path, kind in found[:3])
         more = f" and {len(found) - 3} more" if len(found) > 3 else ""
         whose = "Whose is it? If it is this task's, name it and run this again"
         if len(found) > 1:
             whose = "Whose are they? If they are this task's, name them and run this again"
-        earlier = place.given is None and any(path in committed for _, path in found)
+        earlier = place.given is None and any(path in committed for path, _ in found)
         hint = "; for earlier work give --base <commit before this task>" if earlier else ""
         lines.append(
             one_line(f"Not in --paths, changed since {base[:8]}: {shown}{more}. {whose}{hint}")
         )
     return lines
+
+
+def likeliest_first(
+    review_weight: ModuleType, folder: Path, base: str, known: set[Path]
+) -> tuple[list[str], set[str]]:
+    """The files of a repository that differ from `base`, and which of them are committed. First stands
+    what a commit holds together with a `known` file, then what nobody committed, then the rest, and in
+    each the file that was changed last: on a branch that holds earlier tasks, an order by kind named
+    the same three files of theirs at each close and hid the one that was forgotten."""
+    committed = {*review_weight.diff_paths(folder, base, "HEAD")}
+    edited = review_weight.status_paths(folder)
+    log = ("log", "-z", "--format=%x01", "--name-only", "--no-renames", "--no-show-signature")
+    together: list[str] = []
+    others: list[str] = []
+    for commit in review_weight.text(
+        review_weight.git(folder, *log, f"{base}..HEAD")
+    ).split("\x01\0"):
+        files = [path.removeprefix("\n") for path in commit.split("\0") if path]
+        beside = any(folder / path in known for path in files)
+        (together if beside else others).extend(files)
+    order = dict.fromkeys([*together, *edited, *others, *sorted(committed)])
+    changed = {*committed, *edited}
+    return [path for path in order if path in changed], committed
 
 
 # What `measured_size` found in each place for the reader (`reader_needs`), by `id` of the place:

@@ -1852,6 +1852,11 @@ def test_the_number_of_criteria_is_held_to_the_table_alone(tmp_path, capsys):
     assert code == 2 and out.startswith(
         "cannot measure: C13: Criteria declared is 8, and the Criteria table holds 9 rows"
     ), out
+    empty = _plant(example, _CRITERIA_DECLARED, "- **Criteria declared:**")
+    code, out = _check(capsys, _write(tmp_path, empty))
+    assert code == 2 and out.startswith(
+        "cannot measure: C13: Criteria declared is not a whole number ('')"
+    ), out
     word = _plant(example, _CRITERIA_DECLARED, "- **Criteria declared:** eight")
     unread = _section(word, "Criteria", "- standard not read\n")
     for text in (word, unread):
@@ -1891,6 +1896,8 @@ def test_an_older_report_without_the_number_stays_valid_and_says_what_nobody_cou
     assert exported.pop("not_checked")[1] == _NOBODY_COUNTED
     counted.pop("not_checked")
     assert exported == counted
+    code, out = _check(capsys, _write(tmp_path, older))
+    assert code == 0 and note in out.split("\n"), out
     # Without the number a lost row still passes: that is what the note says.
     code, out, _ = _gate(capsys, tmp_path, _without_line(older, "| EC-4 |"))
     assert code == 0 and note in out.split("\n"), out

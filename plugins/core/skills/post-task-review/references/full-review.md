@@ -346,7 +346,7 @@ and nothing else in this pipeline detects the difference — which is precisely 
 
 ## Output Format
 
-Present the review results using this structure, and **say each fact once**: a section whose facts stand above names the place ("point 2 above"), and lines with nothing to say share one, `Nothing under: <their names>`. Fill in section 0 last and keep it on top (where the project's rule files set the words that open every report to its operator, that rule stands above this order: those words first; then the reply's status lines, `Needed from you:` before the others; then the close line and the Step Inventory):
+Present the review results using this structure, and **say each fact once**: a section whose facts stand above names the place ("point 2 above"), and lines with nothing to say share one, `Nothing under: <their names>`. Sections 3, 6, 7 and 9 always have something to say: what was read, run, checked and not looked at. Fill in section 0 last and keep it on top (where the project's rule files set the words that open every report to its operator, that rule stands above this order: those words first; then the reply's status lines, `Needed from you:` before the others; then the close line and the Step Inventory):
 
 ```
 ## Post-Task Review
@@ -429,7 +429,6 @@ Present the review results using this structure, and **say each fact once**: a s
   never runs. Treat each approved stage as a completion for gate purposes, or say in the stage report
   which gates are deferred and to when.
 - Be thorough but efficient — focus on real issues, not nitpicks
-- If no issues are found in a step, say so: "No issues found", or its name in the line `Nothing under:`
 - Always run the check commands as the final step of code review (step 6) before proceeding to docs; a later edit to a file a gate reads voids that gate, so run it again
 - **Coverage audit for research/spec-driven tasks** (step 1/4): verify that EACH adopted research or
   spec finding actually shipped in the edited files — not just that what shipped is correct. "Is it
