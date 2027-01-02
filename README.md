@@ -457,7 +457,8 @@ pack's `codex plugin add` line again; `codex plugin list` lists the packs.
 | The team prompt | not tried yet |
 
 The workflow [Weekly](https://github.com/lemmi-ukraine/lemmi-ai-kit/actions/workflows/weekly.yaml) is there to try the
-Claude Code lines each week; its newest run says how they do. By 2027-01-02 it had not run yet.
+Claude Code lines each week; its newest run says how they do. The first one, on 2027-01-02, passed on Linux, macOS
+and Windows.
 [Older trials](docs/adoption-guide.md#how-verified-each-of-these-is) are in the adoption guide.
 
 ## Set up a project
