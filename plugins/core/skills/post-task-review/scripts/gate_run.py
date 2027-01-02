@@ -457,6 +457,11 @@ def marks_line(found: Marked, ran: Iterable[str]) -> str:
             f"{source} still holds the kit's example commands (the line `TODO(project)`), so none counts "
             "as a check: write the project's own there, then take that line out"
         )
+    if not found.commands:
+        return (
+            f"{source} holds no command below a heading `## Commands`, the only place that is read: put the "
+            "project's checks there, with `# lint`, `# type check` or `# tests` above each"
+        )
     if not checks:
         return (
             f"{source} marks no command as a check ({len(found.commands)} read): write `# lint`, "

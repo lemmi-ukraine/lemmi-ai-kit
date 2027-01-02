@@ -46,6 +46,7 @@ set -o pipefail; (<the command>) > "<file>" 2>&1; uv tool run --python "~=3.11" 
 | `every check that AGENTS.md marks stands above` | none of them lacks a line; how each one ended, its own line says | read those lines |
 | … `in another form: <command> for <marked command>` | the marked command did not run as it is written; one with the same name stands for it, such as the tests of one file | say in the report what of it did not run |
 | … `not marked: <commands>` | `AGENTS.md` holds these too, and nothing calls them a check | write `# tests` or `# lint` above one that is a check |
+| `AGENTS.md holds no command below a heading ## Commands …` | only that section is read for marks | put the project's checks there, each with its mark |
 
 None of them makes the last line `no`. A check that failed on the files as they are, or has no result to trust, is named among the notes of
 that line.

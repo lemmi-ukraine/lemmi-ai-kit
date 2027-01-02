@@ -175,7 +175,7 @@ blocks.
   - `hook-check --project "<absolute project root>"` shows the newest line of each guard, and when the session counter last counted a session, such as `6 days ago (2026-12-26T09:12:40Z), let through`. Without the option it takes the folder in which it was started, or says that it does not know which one is meant.
   - It hands each guard a second call, `ls -la`, that has to pass. The exit codes mean what they did: a guard that refuses everything now counts as not working.
 - **Why:** the command proved the scripts and not that the client calls them, and the way to see that was a list of things to provoke by hand. A guard that refused every call gave the right answer to the one planted call, and read `confirmed`.
-- **Limits:** a line says that the client called the guard, not that it held the refusal. Nothing is written without the folder `.ai/tmp/`, as in a fresh git worktree, with a link in its place, or while the shell guard is switched off. An edit that the learnings guard lets through is not noted, because finding the project for it took a tenth of a second beside 300 other repositories. A shell call costs 1 to 3 ms more, in a repository without a `.ai/` of its own beside hundreds of others a tenth of a second, and the start of a guard takes as long as before (30 starts each, on one busy Windows computer). On Windows two guards that write at one moment can lose a line; in 60 starts of both together none was lost. No client was unregistered for a trial: the log of six days ago was written by hand
+- **Limits:** a line says that the client called the guard, not that it held the refusal. Nothing is written without the folder `.ai/tmp/` and the `.gitignore` that set-up puts into it, as in a fresh git worktree or a project without set-up, because git would list the log there; nor with a link in the place of that folder or of `.ai`, or while the shell guard is switched off. An edit that the learnings guard lets through is not noted, because finding the project for it took a tenth of a second beside 300 other repositories. A shell call costs 1 to 3 ms more, in a repository without a `.ai/` of its own beside hundreds of others a tenth of a second, and the start of a guard takes as long as before (30 starts each, on one busy Windows computer). On Windows two guards that write at one moment can lose a line; in 60 starts of both together none was lost. No client was unregistered for a trial: the log of six days ago was written by hand
 - **Files:** core: `plugins/core/hooks/` (`gate_learnings_drain.py`, `gate_shell_prefix.py`), `plugins/core/src/lemmi_ai_kit/` (`hook_check.py`, `cli.py`), `plugins/core/README.md`; `docs/working-on-the-kit.md`, `tests/` (`test_hook_log.py` (new), `test_hook_check_command.py`, `test_hook_registration.py`)
 - **Affected workflows:** every session with Core on, which leaves the lines; whoever runs `hook-check` after an update
 - **Adopter action:** none
@@ -278,7 +278,7 @@ blocks.
 - **Limits:** a record is written by the same session that reports: it helps against forgetting, not against deceit. A program behind the check, such as `| tail`, hides its exit code. In Bash the printed line keeps the code all the same; where that line is not used, a check that failed is recorded as passed unless its last line counts failures. No session has used it yet, and it was tried on Windows only. It does not see files that git ignores. A tool that found nothing to read passes too: its last line is shown for that reason.
 - **Files:** core: `post-task-review/` (`SKILL.md`, `scripts/`: `gate_run.py` (new), `close_state.py`, `mutant_run.py`; `references/`: `recording-checks.md` (new), `effort-weights.md`, `reading-gate-output.md`, `review-checklist.md`), `assets/templates/AGENTS.md`; `docs/migrating-to-1.6.0.md`, `docs/upstream-sync.toml`, `tests/` (`test_gate_run.py` (new), `test_close_state_checks.py` (new), `test_close_state.py`, `test_mutant_run.py`, `test_settings.py`), both `plugin.json` files of Core
 - **Affected workflows:** `post-task-review`, at each check that is run for a close and in the closing lines of every finished task; a run of planted faults
-- **Adopter action:** write `# lint`, `# type check` or `# tests` above each command of your `AGENTS.md` that is a check, unless set-up did; without a mark the close says that none is marked, and with some it names the commands that nothing marks
+- **Adopter action:** write `# lint`, `# type check` or `# tests` above each command in the section `## Commands` of your `AGENTS.md` that is a check, unless set-up did; only that section is read; without a mark the close says that none is marked, and with some it names the commands that nothing marks
 
 ### INFRA-MODIFIED: a run of the kit's own tests starts with an empty home, a test that hangs ends and is named, and CI says which skip nobody expected
 - **What:**
@@ -449,8 +449,6 @@ blocks.
 - **Affected workflows:** whoever runs `lint`, above all in a new project; `task-learnings`, `session-retrospective` and `usage sweep`, where Claude Code's settings folder was moved; `session-retrospective`, in the Coverage part of its usage table; a session that writes or takes up a blocked hand-off
 - **Adopter action:** none; a script of your own that searches the output of `lint` for `LINT PASSED` meets `NOTHING TO CHECK` in a project without an entry, with exit 0
 
-## 2027-01-01
-
 ### SECURITY: the permission rules that the FAQ prints keep three more kit scripts asking
 - **What:**
   - the block has two new `ask` rules: one for `mutant_run.py`, which runs your project's tests with the interpreter it is given, and one for the option `--core-root` in any short form, with which `validate_flow_map.py` and `validate_register.py` start a script in the folder it names. A plain check of a flow document asks nothing, as before;
@@ -468,6 +466,8 @@ blocks.
 - **Files:** `plugins/prior-art/skills/extension-plan/assets/next-session-prompt.md`
 - **Affected workflows:** `prior-art-review`, phase 9; `extension-plan`
 - **Adopter action:** none
+
+## 2027-01-01
 
 ### SKILL-MODIFIED: a search that finds nothing has to show that it can find, a count is said before the run, and a brief is written from the rules as they stand
 - **What:**

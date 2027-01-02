@@ -89,6 +89,11 @@ for the ten steps in the report.
 - **The session retrospective and the lesson consolidation are a pack of their own.** On Codex and on Claude Code before 2.1.331
   update Core, then install it once. [What else to change](faq.md#where-did-the-retrospective-and-the-consolidation-go-after-an-update)
 
+**If the short way is too light for your project,** you need no new version of the kit: `small-tasks = "reader"` below `[settings]` in
+`.ai/team-kit.toml` gives every small task a second reader, `"full"` the full closing review as well. `risk-paths` names files of yours that always need
+a reader. Type `/lemmi-ai-kit-core:kit-setup settings`. A mistake in that file, also an old one, now makes small tasks strict until it is repaired.
+Any change of that file, raising `release` too, now owes a second reader at the close of the task that makes it.
+
 ## The Core plugin is split
 
 **Why.** Core had grown to more than twenty skills for very different work. Now you can switch off what you do not use, and each part has its
@@ -174,7 +179,8 @@ follows, and comes with the next release for everybody who [stays on a numbered 
 
 - The closing command prints `Checks: …`: each check that the session recorded, whether your files are still those
   it ran on, and each check that your `AGENTS.md` marks and nobody recorded. None of these lines makes the last
-  one `no`. To mark a command write `# lint`, `# type check` or `# tests` above it.
+  one `no`. To mark a command write `# lint`, `# type check` or `# tests` above it,
+  in the section `## Commands`: nothing else of the file is read for this.
 - Where a changed hook, rules file or another file that calls for a reader stands in none of the paths you gave, the closing
   command prints `Not in --paths, changed since …` and asks whose it is: yours and forgotten, another session's, or an earlier
   task's on the same branch, which `--base <commit before this task>` leaves out. It never makes the last line `no`.
@@ -185,11 +191,6 @@ follows, and comes with the next release for everybody who [stays on a numbered 
   to each rule, and take the paragraph "How a rule arrives" over from
   [the kit's form](../plugins/core/src/lemmi_ai_kit/assets/ai/review-rules.md). The form for a bug and the page on stacked pull
   requests say more too: [a run with `--force`](faq.md#how-do-skills-get-updated) lays the kit's text beside yours.
-
-**If the short way is too light for your project,** you need no new version of the kit: `small-tasks = "reader"` below `[settings]` in
-`.ai/team-kit.toml` gives every small task a second reader, `"full"` the full closing review as well. `risk-paths` names files of yours that always need
-a reader. Type `/lemmi-ai-kit-core:kit-setup settings`. A mistake in that file, also an old one, now makes small tasks strict until it is repaired.
-Any change of that file, raising `release` too, now owes a second reader at the close of the task that makes it.
 
 ### New sentences for your rules
 

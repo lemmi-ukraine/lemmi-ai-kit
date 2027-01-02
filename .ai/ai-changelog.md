@@ -69,7 +69,7 @@
 - **Affected workflows:** `kit-setup`, at the end of each run
 
 ### INFRA-MODIFIED: the README says what this round of changes brought, and three pages lead to it
-- **What:** the README read whole against the joined branch at 253c42ea; the pages of Core, QA and Python beside it; one sentence each in the guide, the FAQ and the card on skills
+- **What:** the README read whole against the joined branch at 4cd4e699; the pages of Core, QA and Python beside it; one sentence each in the guide, the FAQ and the card on skills
 - **Why:** as in `CHANGELOG.md`, entry of this title
 - **Files:** `README.md`, `docs/adoption-guide.md`, `docs/faq.md`, `docs/workflows.md`, `plugins/core/README.md`, `plugins/qa/README.md`, `plugins/python/README.md`, the `plugin.json` files of Core, QA and Python
 - **Affected workflows:** no skill

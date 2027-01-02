@@ -2914,8 +2914,9 @@ def leave_a_line(seen: dict[str, str]) -> None:
     `hook-check` can say when the client last called this guard: the time, the guard, the outcome, the first
     characters of the session's id and the processor time of this process; no word of the call. That a call was
     let through is noted once a day for each session. The answer is out by then, so whatever fails here is passed
-    over. No line where that folder is not there or is a link, which can lead out of the project, and none where
-    something else than a plain file stands in the log's place, a link too."""
+    over. No line where that folder is not there, where it or `.ai/` is a link, which can lead out of the project,
+    and none where something else than a plain file stands in the log's place, a link too. Nor one in a folder
+    without the `.gitignore` of set-up: git would list the log, and a commit could take it along."""
     try:
         outcome = seen.get("outcome")
         if not outcome:
@@ -2924,7 +2925,11 @@ def leave_a_line(seen: dict[str, str]) -> None:
         folder = seen.get("folder") or kit_folder(launched or os.getcwd(), launched)
         path = os.path.join(folder, *LOG_PARTS)
         place = os.path.dirname(path)
-        if not os.path.isdir(place) or _kp_is_link(place):
+        if not os.path.isdir(place) or any(
+            map(_kp_is_link, (place, os.path.dirname(place)))
+        ):
+            return
+        if not os.path.isfile(os.path.join(place, ".gitignore")):
             return
         now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         guard = os.path.basename(__file__).removesuffix(".py")

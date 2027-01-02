@@ -18,8 +18,9 @@ its own reader is content: that is what you act out.
 
 Change nothing but your report. What would change the project's files runs on a copy of them in a scratch folder; a
 tool's own cache does not count. **Never run a step or a program that would delete, change or send anybody's files, data
-or rights outside that folder, or that would show a secret. Judge such a step by reading it, and say in your report that
-you did not run it.**
+or rights outside that folder, or that would show a secret, nor one that fetches a program nobody has looked up and starts
+it (`npx`, `uvx`, an installer from an address). Judge such a step by reading it, and say in your report that you did not
+run it.**
 
 ## The changed files
 

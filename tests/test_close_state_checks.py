@@ -442,6 +442,12 @@ def test_rules_that_cannot_be_opened_are_said_and_are_not_read_as_none(
     assert rules.startswith("AGENTS.md cannot be read ("), rules
 
 
+NO_SECTION = (
+    "AGENTS.md holds no command below a heading `## Commands`, the only place that is read: put the "
+    "project's checks there, with `# lint`, `# type check` or `# tests` above each"
+)
+
+
 @pytest.mark.parametrize(
     ("rules", "line"),
     [
@@ -450,11 +456,8 @@ def test_rules_that_cannot_be_opened_are_said_and_are_not_read_as_none(
             "AGENTS.md marks no command as a check (4 read): write `# lint`, `# type check` or "
             "`# tests` above each that is one",
         ),
-        (
-            None,
-            "AGENTS.md marks no command as a check (0 read): write `# lint`, `# type check` or "
-            "`# tests` above each that is one",
-        ),
+        (None, NO_SECTION),
+        (RULES.replace("## Commands", "## Development"), NO_SECTION),
         (
             RULES.replace(
                 "```bash",
@@ -464,7 +467,7 @@ def test_rules_that_cannot_be_opened_are_said_and_are_not_read_as_none(
             "as a check: write the project's own there, then take that line out",
         ),
     ],
-    ids=["none marked", "no rules", "the kit's example"],
+    ids=["none marked", "no rules", "marks below another heading", "the kit's example"],
 )
 def test_where_no_command_is_marked_the_line_says_what_to_write(
     tmp_path: Path, rules: str | None, line: str

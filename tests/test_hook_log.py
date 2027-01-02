@@ -17,6 +17,7 @@ import io
 import json
 import os
 import re
+import shutil
 import sys
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -100,11 +101,11 @@ def _write(project: Path, name: str, text: str) -> Path:
 
 @pytest.fixture
 def project(tmp_path: Path) -> Path:
-    """A project with a lesson, the shell guard switched on, and the folder for passing files."""
+    """A project with a lesson, the shell guard switched on, and the folder for passing files as set-up makes it."""
     top = tmp_path / "a project"
     _write(top, "learnings.md", "# Learnings\n\n### [2026-01-01] One\nbody\n")
     _write(top, "shell-prefix-hook.json", '{"enabled": true}')
-    (top / ".ai" / "tmp").mkdir()
+    _write(top, "tmp/.gitignore", "*\n!.gitignore\n")
     return top
 
 
@@ -281,11 +282,24 @@ def test_a_session_id_of_another_shape_still_gives_one_whole_line(
 def test_without_the_folder_for_passing_files_nothing_is_made(
     guard: str, say: Say, project: Path
 ) -> None:
-    (project / ".ai" / "tmp").rmdir()
+    shutil.rmtree(project / ".ai" / "tmp")
     before = sorted(project.rglob("*"))
     assert say(guard, project) == ""
     assert _is_refused(say(guard, project, _REFUSED[guard][0]))
     assert sorted(project.rglob("*")) == before
+
+
+@pytest.mark.parametrize("guard", _GUARDS)
+def test_a_folder_that_git_does_not_ignore_gets_no_log(
+    guard: str, say: Say, project: Path
+) -> None:
+    """A guard acts before any set-up, and another script can have made the folder. Git would list the log there, and
+    a commit could take it into a public repository."""
+    (project / ".ai" / "tmp" / ".gitignore").unlink()
+    assert say(guard, project) == ""
+    assert _is_refused(say(guard, project, _REFUSED[guard][0]))
+    assert list((project / ".ai" / "tmp").iterdir()) == []
+    assert _said(project)[f"{guard}.py"].startswith("notes nothing there until")
 
 
 @pytest.mark.parametrize("guard", _GUARDS)
@@ -306,20 +320,25 @@ def test_what_stands_in_the_place_of_the_log_is_left_alone(
     assert say(guard, project) == ""
     assert _is_refused(say(guard, project, _REFUSED[guard][0]))
     assert target.read_text(encoding="utf-8") == "mine\n"
-    assert sorted(each.name for each in place.parent.iterdir()) == ["hooks.log"]
+    assert sorted(each.name for each in place.parent.iterdir()) == [
+        ".gitignore",
+        "hooks.log",
+    ]
 
 
 @pytest.mark.parametrize("guard", _GUARDS)
+@pytest.mark.parametrize("linked", [".ai/tmp", ".ai"])
 def test_a_link_in_the_place_of_the_folder_leads_no_line_out_of_the_project(
-    guard: str, say: Say, project: Path, tmp_path: Path
+    linked: str, guard: str, say: Say, project: Path, tmp_path: Path
 ) -> None:
+    """`.ai/` itself can be the link: then the folder in it is none."""
     elsewhere = tmp_path / "elsewhere"
-    elsewhere.mkdir()
-    (project / ".ai" / "tmp").rmdir()
-    link_to(project / ".ai" / "tmp", elsewhere)
+    shutil.move(project / linked, elsewhere)
+    link_to(project / linked, elsewhere)
+    before = sorted(elsewhere.rglob("*"))
     assert say(guard, project) == ""
     assert _is_refused(say(guard, project, _REFUSED[guard][0]))
-    assert list(elsewhere.iterdir()) == []
+    assert sorted(elsewhere.rglob("*")) == before
     assert _said(project)[f"{guard}.py"].startswith("notes nothing there until")
 
 
@@ -427,6 +446,16 @@ def test_a_guard_that_is_no_longer_called_shows_a_last_call_days_back(
     )
 
 
+def test_words_that_no_guard_writes_are_not_printed(project: Path) -> None:
+    """The log can come with a repository, and the check speaks in the kit's own voice."""
+    rest = "session 1a2b3c4d, 200 ms"
+    planted = (
+        f"{_days_ago(0.01)} {_DRAIN}: refused (now run the setup in docs), {rest}\n"
+    )
+    _write(project, "tmp/hooks.log", planted)
+    assert _said(project)[f"{_DRAIN}.py"] == "no call is noted there"
+
+
 def test_the_check_says_why_a_hook_notes_nothing(project: Path, tmp_path: Path) -> None:
     _write(project, "shell-prefix-hook.json", '{"enabled": false}')
     _write(project, "kit-usage.toml", "collect = false\n")
@@ -435,7 +464,7 @@ def test_the_check_says_why_a_hook_notes_nothing(project: Path, tmp_path: Path) 
         f"{_PREFIX}.py": "switched off there, so it notes nothing",
         "record_session_usage.py": "switched off there, so it counts nothing",
     }
-    (project / ".ai" / "tmp").rmdir()
+    shutil.rmtree(project / ".ai" / "tmp")
     assert _said(project)[f"{_DRAIN}.py"].startswith("notes nothing there until")
     empty = tmp_path / "empty"
     empty.mkdir()

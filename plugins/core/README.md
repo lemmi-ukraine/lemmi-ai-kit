@@ -384,8 +384,9 @@ lines in `.ai/tmp/hooks.log` of the project whose `.ai/` files they read:
 
 Behind that stand the first characters of the session's id and the processor time of Python and the script. No
 word of the call is in it. The shell-prefix hook writes nothing while it is switched off. Set-up makes the folder
-`.ai/tmp/`, and git ignores it. Where it is missing, as in a fresh git worktree, nothing is written, and neither
-where a link stands in the place of the folder or of the file, because it could lead out of the project. A file of
+`.ai/tmp/` with a `.gitignore`, so git lists no log. Where one of the two is missing, as in a fresh git worktree or
+before the set-up, nothing is written, and neither
+where a link stands in the place of `.ai/`, of the folder or of the file, because it could lead out of the project. A file of
 more than 64 KB becomes `hooks.log.1`, in the place of an older one. A line that cannot be written is left out, and
 the guard answers all the same. On Windows two guards that write at one moment can lose a line. The launch gate of
 the pack Orchestration writes to this file too.

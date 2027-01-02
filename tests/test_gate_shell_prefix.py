@@ -6324,7 +6324,9 @@ def test_the_last_hooks_folder_of_the_settings_counts_in_quotes_and_in_the_home_
     assert _family(_decide_in(top, "Bash", "git commit -n -m x")) == "skip"
 
 
-@pytest.mark.skipif(os.name != "nt", reason="the spelling of Git Bash on Windows")
+@pytest.mark.skipif(
+    os.name != "nt", reason="only Windows has the drive as Git Bash spells it"
+)
 def test_a_folder_as_git_bash_spells_it_is_found(
     repositories: dict[str, Path], tmp_path: Path
 ) -> None:
@@ -6356,7 +6358,7 @@ def test_a_folder_of_one_letter_in_a_path_is_no_drive(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(
-    os.name != "nt", reason="two slashes lead to another computer there"
+    os.name != "nt", reason="only Windows opens another computer behind two slashes"
 )
 @pytest.mark.parametrize(
     "folder", ["//other/share", "'\\\\other\\share'", "//./pipe/x"]
@@ -6388,7 +6390,7 @@ def test_a_folder_on_another_computer_is_not_opened(
 
 
 @pytest.mark.skipif(
-    os.name != "nt", reason="two slashes lead to another computer there"
+    os.name != "nt", reason="only Windows opens another computer behind two slashes"
 )
 @pytest.mark.parametrize("file", ["settings", "pointer"])
 def test_a_repository_that_leads_to_another_computer_is_not_followed(

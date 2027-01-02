@@ -24,7 +24,7 @@ brings along; several go into one table. Ask in this order:
 
 | Registry | Read this, it installs nothing |
 |---|---|
-| npm | `npm view "<name>"` (maintainers, number of versions, who published the newest one), and `npm view "<name>" time.created repository.url`; without the quotes PowerShell stops at a name such as `@scope/name` |
+| npm | `npm view '<name>'` (maintainers, number of versions, who published the newest one), and `npm view '<name>' time.created repository.url`; single quotes, because in double ones a shell runs a `$(…)` that stands in a name, and without any PowerShell stops at a name such as `@scope/name` |
 | PyPI | `https://pypi.org/pypi/<name>/json`: `ownership` (the accounts behind it), `releases` (each with its day), `project_urls`. The answer can have megabytes (6 for `ruff`): save it to a file and take these out of it, never print it whole |
 | another | its page for the package shows the same (none was tried for this page) |
 

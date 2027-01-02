@@ -466,8 +466,11 @@ def _runner(base: Path) -> tuple[str, str | None]:
 
 LOG = ".ai/tmp/hooks.log"  # `leave_a_line` of the two guards writes it
 _LOG_BYTES = 1_000_000  # so much of its end is read: a guard begins a new one before
+# The outcomes that the guards write and no other words: the file can have come with the repository.
 _LINE = re.compile(
-    r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) (\w+): ([\w ()]{1,60}), session \S{1,8}, \d+ ms\r?$",
+    r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) (\w+): "
+    r"(let through|switch file not usable|refused(?: \(\w{1,12}\))?|failed \(\w{1,60}\))"
+    r", session \S{1,8}, \d+ ms\r?$",
     re.MULTILINE,
 )
 _SWITCH = ".ai/shell-prefix-hook.json"
@@ -574,8 +577,12 @@ def last_calls(folder: Path | None) -> list[str]:
     noted = _noted(project)
     quiet = "no call is noted there"
     place = (project / LOG).parent
-    if not place.is_dir() or is_link(place):
-        quiet = "notes nothing there until the project has a folder .ai/tmp/ of its own"
+    own = place.is_dir() and not is_link(place) and not is_link(place.parent)
+    if not own or not (place / ".gitignore").is_file():
+        quiet = (
+            "notes nothing there until the project has a folder .ai/tmp/ of its own with the .gitignore that "
+            "set-up puts there"
+        )
     lines = [f"Last calls in {project}:"]
     for guard in ("gate_learnings_drain", "gate_shell_prefix"):
         said = noted.get(guard, quiet)
